@@ -1,0 +1,63 @@
+# The analyzer, the Dart unit tests and the C++ core tests, on every pull
+# request and every push to main (designs D256 to D260 of the
+# ci-unit-and-core-tests change).
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  dart:
+    name: Analyzer and Dart unit tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.47.5
+          channel: stable
+      - name: Analyze the workspace
+        run: flutter analyze --fatal-infos
+      - name: Run the unit tests
+        run: |
+          for package in flutter_mapigrade demo test_harness; do
+            echo "::group::$package"
+            args=()
+            if [[ $package == flutter_mapigrade ]]; then args+=(--coverage); fi
+            (cd "packages/$package" && flutter test "${args[@]}")
+            echo "::endgroup::"
+          done
+      - name: Write the line coverage to the summary
+        run: |
+          awk -F: '/^LF:/ { found += $2 } /^LH:/ { hit += $2 }
+            END {
+              if (found == 0) { print "lcov.info has no lines"; exit 1 }
+              printf "Line coverage of flutter_mapigrade: %.1f%% (%d of %d lines)\n", 100 * hit / found, hit, found
+            }' packages/flutter_mapigrade/coverage/lcov.info | tee -a "$GITHUB_STEP_SUMMARY"
+
+  native:
+    name: C++ core tests
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch the FFI release
+        run: scripts/fetch_ffi_release.sh
+      - name: Build the core tests
+        working-directory: packages/flutter_mapigrade
+        run: |
+          cmake -S test/native -B build/native-tests
+          cmake --build build/native-tests
+      - name: Run the core tests
+        working-directory: packages/flutter_mapigrade
+        run: ctest --test-dir build/native-tests --output-on-failure
