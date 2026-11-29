@@ -36,7 +36,7 @@ third_party/                             fetched FFI release, and the local FFI 
 
 | Component | Version |
 | --- | --- |
-| MapLibre Native FFI | commit `4371ff607e0bd22115d390de27d72a54987cc6c7` on `main`, which no release contains, so every build needs a local FFI build of the presets `macos-arm64`, `ios-arm64`, `ios-simulator-arm64` and `android-arm64` (`packages/mapigrade/maplibre_ffi.lock`) |
+| MapLibre Native FFI | commit `b8074e8f51c68087d9fea30250bacfaa49b871e3` on `main`, which no release contains, so every build needs a local FFI build of the presets `macos-arm64`, `ios-arm64`, `ios-simulator-arm64` and `android-arm64` (`packages/mapigrade/maplibre_ffi.lock`) |
 | Flutter | 3.47.5 stable (framework `6a19cca564`, engine `ab598368592d`), Dart 3.13.4 |
 | Xcode | 26.6 (17F113), macOS and iOS SDKs; deployment targets macOS 14.3 and iOS 15.0 |
 | Android NDK | 30.0.16248370, the version that the FFI's `mise.toml` pins; `minSdk` 24 (the map needs API level 29), ABIs `arm64-v8a`, `armeabi-v7a` and `x86_64` |

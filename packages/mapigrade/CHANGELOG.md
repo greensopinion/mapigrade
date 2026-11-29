@@ -8,3 +8,4 @@
   - `MapigradePolylineLayer`, whose polylines the map draws among the style's layers, and `MapigradeController`, for feature queries and feature state.
   - `Mapigrade.isSupported` and `Mapigrade.maximumCacheSizeBytes`.
 - The map is drawn by mln-rs, the Rust port of MapLibre Native, through MapLibre Native FFI <release>.
+- A style with a `terrain` property draws 3D terrain. Markers, polylines, `MapigradeFrame` and the coordinates of taps still assume the ground at altitude 0, so over terrain they aren't on the drawn ground.
