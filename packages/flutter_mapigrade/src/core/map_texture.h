@@ -240,7 +240,16 @@ class MapTexture : public std::enable_shared_from_this<MapTexture> {
   // what a style load removed already, or updating a source it removed, is
   // no failure.
   mln_completion OverlayCompletion(const char* what, const std::string& target,
-                                   bool ignore_not_found);
+                                   bool ignore_not_found,
+                                   std::function<void()> on_failure = nullptr);
+  struct RejectedLayers {
+    int64_t id;
+    uint64_t version;
+    uint64_t style_loads;
+  };
+  // Records that MapLibre rejected a layer of overlay `rejected.id`; on any
+  // thread.
+  void RejectOverlayLayers(const RejectedLayers& rejected);
   void RemoveOverlayLayer(const std::string& id);
   void RemoveOverlaySource(const std::string& id);
   struct Overlay;
@@ -458,6 +467,10 @@ class MapTexture : public std::enable_shared_from_this<MapTexture> {
     std::vector<int32_t> layer_sources;
     uint64_t layers_version = 0;
     uint64_t layers_submitted = 0;
+    // The layers version that MapLibre rejected a layer of since the last
+    // style load, or 0. The overlay isn't installed again until its layers
+    // change or a style loads, so the rejection is reported once.
+    uint64_t layers_rejected = 0;
     Placement placement;
     OrderKey order;
   };
@@ -490,6 +503,9 @@ class MapTexture : public std::enable_shared_from_this<MapTexture> {
   // Written by the query's completion, on any thread.
   std::mutex layer_list_mutex_;
   std::optional<LayerList> layer_list_;
+  // The RejectOverlayLayers() calls that the map thread hasn't applied.
+  std::mutex rejected_layers_mutex_;
+  std::vector<RejectedLayers> rejected_layers_;
   // The sequence number of the newest camera that a rendered frame includes,
   // and when Dart set it.
   int64_t applied_seq_ = 0;

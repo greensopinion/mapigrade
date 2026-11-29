@@ -1264,8 +1264,24 @@ void MapTexture::SyncOverlays() {
     for (auto& [id, overlay] : overlays_) {
       for (auto& [index, source] : overlay.sources) source.submitted = false;
       overlay.sources_to_remove.clear();
+      overlay.layers_rejected = 0;
     }
     overlay_sources_to_remove_.clear();
+    overlays_dirty_ = true;
+  }
+  // Before the layer list, which MapLibre completed after the rejected adds.
+  std::vector<RejectedLayers> rejected;
+  {
+    std::lock_guard lock(rejected_layers_mutex_);
+    rejected.swap(rejected_layers_);
+  }
+  for (const RejectedLayers& layers : rejected) {
+    auto it = overlays_.find(layers.id);
+    if (it == overlays_.end() || it->second.layers_version != layers.version ||
+        layers.style_loads != style_loads_seen_) {
+      continue;
+    }
+    it->second.layers_rejected = layers.version;
     overlays_dirty_ = true;
   }
   std::optional<LayerList> list;
@@ -1326,6 +1342,11 @@ void MapTexture::RequestLayerList() {
 void MapTexture::ReconcileOverlays(const std::vector<StyleLayer>& layers) {
   std::vector<OverlayLayout> layouts;
   for (auto& [id, overlay] : overlays_) {
+    // Its layers in the style are removed as stale.
+    if (overlay.layers_rejected != 0 &&
+        overlay.layers_rejected == overlay.layers_version) {
+      continue;
+    }
     bool shown = !overlay.layers.empty();
     for (int32_t index : overlay.layer_sources) {
       shown = shown && overlay.sources.count(index) > 0;
@@ -1389,7 +1410,15 @@ void MapTexture::ReconcileOverlays(const std::vector<StyleLayer>& layers) {
       bool move = step.action == OverlayAction::kMove;
       const char* what =
           move ? "mln_map_move_style_layer" : "mln_map_add_style_layer_json";
-      mln_completion done = OverlayCompletion(what, layer_id, false);
+      std::function<void()> on_failure;
+      if (!move) {
+        on_failure = [this, rejected = RejectedLayers{step.id,
+                                                      overlay.layers_version,
+                                                      style_loads_seen_}] {
+          RejectOverlayLayers(rejected);
+        };
+      }
+      mln_completion done = OverlayCompletion(what, layer_id, false, on_failure);
       mln_diagnostic diagnostic = NewDiagnostic();
       mln_status status =
           move ? mln_map_move_style_layer(map_, View(layer_id), View(step.before),
@@ -1400,6 +1429,7 @@ void MapTexture::ReconcileOverlays(const std::vector<StyleLayer>& layers) {
       if (status != MLN_STATUS_OK) {
         DiscardFunctionCompletion(done);
         ReportStatus(what, status, &diagnostic);
+        if (on_failure) on_failure();
       }
     }
     overlay.layers_submitted = overlay.layers_version;
@@ -1457,10 +1487,12 @@ void MapTexture::AddOverlaySource(int64_t id, int32_t index,
 
 mln_completion MapTexture::OverlayCompletion(const char* what,
                                              const std::string& target,
-                                             bool ignore_not_found) {
+                                             bool ignore_not_found,
+                                             std::function<void()> on_failure) {
   std::string operation = std::string(what) + " (" + target + ")";
   return FunctionCompletion([this, operation = std::move(operation),
-                             ignore_not_found](const mln_completion_result& result) {
+                             ignore_not_found, on_failure = std::move(on_failure)](
+                                const mln_completion_result& result) {
     if (result.status == MLN_STATUS_OK ||
         (ignore_not_found && result.status == MLN_STATUS_NOT_FOUND)) {
       return;
@@ -1469,7 +1501,16 @@ mln_completion MapTexture::OverlayCompletion(const char* what,
          StatusMessage(operation.c_str(), static_cast<mln_status>(result.status),
                        std::string(ViewOf(result.diagnostic)).c_str())
              .c_str());
+    if (on_failure) on_failure();
   });
+}
+
+void MapTexture::RejectOverlayLayers(const RejectedLayers& rejected) {
+  {
+    std::lock_guard lock(rejected_layers_mutex_);
+    rejected_layers_.push_back(rejected);
+  }
+  Signal();
 }
 
 void MapTexture::RemoveOverlayLayer(const std::string& id) {

@@ -2461,6 +2461,9 @@ void RejectedLayerJsonIsReportedAsRenderError() {
   SetOverlaySource(handle, 1, LineGeoJson(1));
   SetOverlayLayers(handle, 1, LineLayersJson(1, 1, R"("wide")"));
   CHECK(WaitFor([] { return !RenderErrors().empty(); }));
+  // A later reconcile doesn't add the rejected layers again.
+  SetOverlaySource(handle, 1, LineGeoJson(2));
+  Sleep(500);
   auto errors = RenderErrors();
   CHECK(errors.size() == 1);
   if (!errors.empty()) {
