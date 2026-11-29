@@ -839,13 +839,15 @@ std::optional<RenderedView> MapTexture::LastRenderedViewForTesting() {
 std::optional<ScreenPoint> MapTexture::ProjectForTesting(double latitude,
                                                          double longitude) {
   std::optional<mln_map_view> view;
+  mln_map map = MLN_HANDLE_NULL;
   {
     std::lock_guard lock(rendered_view_mutex_);
     view = rendered_mln_view_;
+    map = rendered_map_;
   }
   if (!view) return std::nullopt;
   mln_map_projection projection = MLN_HANDLE_NULL;
-  if (mln_map_projection_create(&*view, &projection, nullptr) !=
+  if (mln_map_projection_create(map, &*view, &projection, nullptr) !=
       MLN_STATUS_OK) {
     return std::nullopt;
   }
@@ -2693,6 +2695,7 @@ void MapTexture::HandleFrameResult(const mln_render_frame_result& result,
     const mln_map_view& view = result.view;
     std::lock_guard lock(rendered_view_mutex_);
     rendered_mln_view_ = view;
+    rendered_map_ = map_;
     rendered_view_ = RenderedView{CameraOf(view.camera),
                                   static_cast<double>(view.extent.width),
                                   static_cast<double>(view.extent.height),

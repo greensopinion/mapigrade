@@ -486,10 +486,11 @@ class MapTexture : public std::enable_shared_from_this<MapTexture> {
   uint64_t next_frame_id_ = 1;
   // The view of the last frame the session rendered, published or not: the
   // view that a rendered query reads. Written on the map thread; the mutex is
-  // for LastRenderedViewForTesting().
+  // for LastRenderedViewForTesting() and ProjectForTesting().
   std::mutex rendered_view_mutex_;
   std::optional<RenderedView> rendered_view_;
   std::optional<mln_map_view> rendered_mln_view_;
+  mln_map rendered_map_ = MLN_HANDLE_NULL;
   // Map thread: frame results with the disposition RENDERED.
   uint64_t rendered_results_ = 0;
   // Queries that the map thread hasn't run yet, in the order of the calls.

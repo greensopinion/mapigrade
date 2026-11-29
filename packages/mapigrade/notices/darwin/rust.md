@@ -1478,7 +1478,7 @@ Used by: smoothutf8 0.2.3
 
 ## Apache License 2.0 (Apache-2.0)
 
-Used by: fsst-rs 0.6.0, sys-locale 0.3.2, unicode-linebreak 0.1.5, zune-core 0.5.3, zune-jpeg 0.5.15
+Used by: fsst-rs 0.7.0, sys-locale 0.3.2, unicode-linebreak 0.1.5, zune-core 0.5.3, zune-jpeg 0.5.15
 
 ```
                                  Apache License
@@ -4096,7 +4096,7 @@ third-party archives.
 
 ## Apache License 2.0 (Apache-2.0)
 
-Used by: ab_glyph_rasterizer 0.1.10, enum_dispatch 0.3.13, etagere 0.3.0, fast-mvt 0.7.3, fdeflate 0.3.7, geo 0.33.1, geo-index 0.4.0, geo-traits 0.3.0, i_overlay 4.5.2, image-webp 0.2.4, itoa 1.0.18, libc 0.2.191, miniz_oxide 0.8.9, miniz_oxide 0.9.1, mlt-core 0.22.1, num_enum 0.7.6, num_enum_derive 0.7.6, objc2-core-foundation 0.3.2, objc2-core-graphics 0.3.2, objc2-core-text 0.3.2, objc2-io-surface 0.3.2, objc2-metal 0.3.2, objc2-quartz-core 0.3.2, proc-macro2 1.0.107, quote 1.0.47, rand 0.10.3, raw-window-handle 0.6.2, rstar 0.12.2, rustc-hash 2.1.3, rustversion 1.0.23, serde 1.0.229, serde_core 1.0.229, serde_derive 1.0.229, serde_json 1.0.154, sif-itree 0.4.1, simdutf8 0.1.5, syn 2.0.119, syn 3.0.9, thiserror 1.0.69, thiserror 2.0.21, thiserror-impl 1.0.69, thiserror-impl 2.0.21, unicode-ident 1.0.27, usize_cast 1.1.0, wide 0.7.33
+Used by: ab_glyph_rasterizer 0.1.10, earcut 0.4.12, enum_dispatch 0.3.13, etagere 0.3.0, fast-mvt 0.7.3, fast-mvt 0.8.1, fdeflate 0.3.7, geo 0.33.1, geo-index 0.4.0, geo-traits 0.3.0, i_overlay 4.5.2, image-webp 0.2.4, itoa 1.0.18, libc 0.2.191, miniz_oxide 0.8.9, miniz_oxide 0.9.1, mlt-core 0.24.0, num_enum 0.7.6, num_enum_derive 0.7.6, objc2-core-foundation 0.3.2, objc2-core-graphics 0.3.2, objc2-core-text 0.3.2, objc2-io-surface 0.3.2, objc2-metal 0.3.2, objc2-quartz-core 0.3.2, proc-macro2 1.0.107, quote 1.0.47, rand 0.10.3, raw-window-handle 0.6.2, rstar 0.12.2, rustc-hash 2.1.3, rustversion 1.0.23, serde 1.0.229, serde_core 1.0.229, serde_derive 1.0.229, serde_json 1.0.154, sif-itree 0.4.1, simdutf8 0.1.5, syn 2.0.119, syn 3.0.9, thiserror 1.0.69, thiserror 2.0.21, thiserror-impl 1.0.69, thiserror-impl 2.0.21, unicode-ident 1.0.27, usize_cast 1.1.0, wide 0.7.33
 
 ```
 Apache License
@@ -4177,7 +4177,7 @@ limitations under the License.
 
 ## BSD 2-Clause "Simplified" License (BSD-2-Clause)
 
-Used by: mln-rs-conversion 0.0.15, mln-rs-expression 0.0.15, mln-rs-frame-pacer 0.0.15, mln-rs-geojson 0.0.15, mln-rs-gestures 0.0.15, mln-rs-gfx 0.0.15, mln-rs-image 0.0.15, mln-rs-map 0.0.15, mln-rs-map-types 0.0.15, mln-rs-math 0.0.15, mln-rs-mtl 0.0.15, mln-rs-renderer 0.0.15, mln-rs-sprite 0.0.15, mln-rs-storage 0.0.15, mln-rs-storage-offline 0.0.15, mln-rs-style 0.0.15, mln-rs-style-types 0.0.15, mln-rs-system-fonts 0.0.15, mln-rs-text 0.0.15, mln-rs-tile 0.0.15, mln-rs-tile-id 0.0.15, mln-rs-util 0.0.15, mln-rs-vec-map 0.0.15, mln-rs-wire 0.0.15, mln-rs-wire-derive 0.0.15
+Used by: mln-rs-builtins 0.0.19, mln-rs-engine 0.0.19, mln-rs-gfx 0.0.19, mln-rs-location-puck 0.0.19, mln-rs-mtl 0.0.19, mln-rs-style 0.0.19, mln-rs-wire 0.0.19, mln-rs-wire-derive 0.0.19
 
 ```
 BSD 2-Clause License
@@ -4212,7 +4212,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ## BSD 2-Clause "Simplified" License (BSD-2-Clause)
 
-Used by: mln-rs-c 0.0.15
+Used by: mln-rs-c 0.0.19
 
 ```
 BSD 2-Clause License
@@ -4244,7 +4244,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ## BSD 2-Clause "Simplified" License (BSD-2-Clause)
 
-Used by: mln-rs-runtime 0.0.15
+Used by: mln-rs-runtime 0.0.19
 
 ```
 Copyright (c) <year> <owner> 
@@ -4312,7 +4312,7 @@ DEALINGS IN THE SOFTWARE.
 
 ## ISC License (ISC)
 
-Used by: mln-rs-feature 0.0.15, mln-rs-geometry 0.0.15
+Used by: mln-rs-geometry 0.0.19, mln-rs-style 0.0.19
 
 ```
 Copyright (c) 2016, Mapbox
@@ -4328,30 +4328,6 @@ ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
 WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
 ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-```
-
-## ISC License (ISC)
-
-Used by: earcut 0.4.5
-
-```
-ISC License
-
-Copyright (c) 2016, Mapbox
-Copyright (c) 2023, Taku Fukada
-
-Permission to use, copy, modify, and/or distribute this software for any purpose
-with or without fee is hereby granted, provided that the above copyright notice
-and this permission notice appear in all copies.
-
-THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH
-REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND
-FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT,
-INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS
-OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER
-TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
-THIS SOFTWARE.
-
 ```
 
 ## ISC License (ISC)
@@ -4380,48 +4356,16 @@ THIS SOFTWARE.
 
 ## ISC License (ISC)
 
-Used by: mln-rs-polylabel 0.0.15
+Used by: mln-rs-builtins 0.0.19
 
 ```
 ISC License
-Copyright (c) 2016 Mapbox
 
-Permission to use, copy, modify, and/or distribute this software for any purpose
-with or without fee is hereby granted, provided that the above copyright notice
-and this permission notice appear in all copies.
+Copyright <year> <owner> 
 
-THE SOFTWARE IS PROVIDED "AS IS" AND ISC DISCLAIMS ALL WARRANTIES WITH REGARD TO
-THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS.
-IN NO EVENT SHALL ISC BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR
-CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA
-OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS
-ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS
-SOFTWARE.
+Permission to use, copy, modify, and/or distribute this software for any purpose with or without fee is hereby granted, provided that the above copyright notice and this permission notice appear in all copies.
 
-```
-
-## ISC License (ISC)
-
-Used by: mln-rs-geojson 0.0.15
-
-```
-The tiling follows geojson-vt (https://github.com/mapbox/geojson-vt), and the
-clustering supercluster (https://github.com/mapbox/supercluster), both under
-this license:
-
-Copyright (c) 2015-2016, Mapbox
-
-Permission to use, copy, modify, and/or distribute this software for any
-purpose with or without fee is hereby granted, provided that the above
-copyright notice and this permission notice appear in all copies.
-
-THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
-WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
-MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
-ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
-WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
-ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
-OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ```
 
@@ -4837,7 +4781,7 @@ SOFTWARE.
 
 ## MIT License (MIT)
 
-Used by: block2 0.6.2, hotpath 0.29.2, hotpath-macros 0.29.2, i_key_sort 0.10.3, libm 0.2.16, objc2 0.6.5, objc2-encode 4.1.0, objc2-foundation 0.3.2, wuff 0.2.10
+Used by: block2 0.6.2, hotpath 0.32.1, hotpath-macros 0.32.1, i_key_sort 0.10.3, libm 0.2.16, objc2 0.6.5, objc2-encode 4.1.0, objc2-foundation 0.3.2, wuff 0.2.10
 
 ```
 MIT License
@@ -5097,7 +5041,59 @@ SOFTWARE.
 
 ## Unicode License v3 (Unicode-3.0)
 
-Used by: mln-rs-text 0.0.15, unicode-ident 1.0.27
+Used by: mln-rs-engine 0.0.19
+
+```
+The Unicode tables in src/text (arabic_tables.rs, bidi_mirroring.rs) are
+generated from the Unicode Character Database, which is under this license:
+
+UNICODE LICENSE V3
+
+COPYRIGHT AND PERMISSION NOTICE
+
+Copyright © 1991-2024 Unicode, Inc.
+
+NOTICE TO USER: Carefully read the following legal agreement. BY
+DOWNLOADING, INSTALLING, COPYING OR OTHERWISE USING DATA FILES, AND/OR
+SOFTWARE, YOU UNEQUIVOCALLY ACCEPT, AND AGREE TO BE BOUND BY, ALL OF THE
+TERMS AND CONDITIONS OF THIS AGREEMENT. IF YOU DO NOT AGREE, DO NOT
+DOWNLOAD, INSTALL, COPY, DISTRIBUTE OR USE THE DATA FILES OR SOFTWARE.
+
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of data files and any associated documentation (the "Data Files") or
+software and any associated documentation (the "Software") to deal in the
+Data Files or Software without restriction, including without limitation
+the rights to use, copy, modify, merge, publish, distribute, and/or sell
+copies of the Data Files or Software, and to permit persons to whom the
+Data Files or Software are furnished to do so, provided that either (a)
+this copyright and permission notice appear with all copies of the Data
+Files or Software, or (b) this copyright and permission notice appear in
+associated Documentation.
+
+THE DATA FILES AND SOFTWARE ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY
+KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT OF
+THIRD PARTY RIGHTS.
+
+IN NO EVENT SHALL THE COPYRIGHT HOLDER OR HOLDERS INCLUDED IN THIS NOTICE
+BE LIABLE FOR ANY CLAIM, OR ANY SPECIAL INDIRECT OR CONSEQUENTIAL DAMAGES,
+OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS,
+WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION,
+ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THE DATA
+FILES OR SOFTWARE.
+
+Except as contained in this notice, the name of a copyright holder shall
+not be used in advertising or otherwise to promote the sale, use or other
+dealings in these Data Files or Software without prior written
+authorization of the copyright holder.
+
+SPDX-License-Identifier: Unicode-3.0
+
+```
+
+## Unicode License v3 (Unicode-3.0)
+
+Used by: unicode-ident 1.0.27
 
 ```
 UNICODE LICENSE V3
@@ -5321,23 +5317,4 @@ the following restrictions:
     misrepresented as being the original software.
 
 3. This notice may not be removed or altered from any source distribution.
-```
-
-## zlib License (Zlib)
-
-Used by: mln-rs-util 0.0.15
-
-```
-zlib License
-
-This software is provided 'as-is', without any express or implied warranty.  In no event will the authors be held liable for any damages arising from the use of this software.
-
-Permission is granted to anyone to use this software for any purpose, including commercial applications, and to alter it and redistribute it freely, subject to the following restrictions:
-
-     1. The origin of this software must not be misrepresented; you must not claim that you wrote the original software. If you use this software in a product, an acknowledgment in the product documentation would be appreciated but is not required.
-
-     2. Altered source versions must be plainly marked as such, and must not be misrepresented as being the original software.
-
-     3. This notice may not be removed or altered from any source distribution.
-
 ```
