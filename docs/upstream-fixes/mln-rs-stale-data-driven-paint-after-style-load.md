@@ -1,6 +1,6 @@
 # mln-rs: a layer with feature-state paint keeps the previous style's colors after a style load
 
-This document describes a suspected defect in mln-rs (github.com/maplibre/mln-rs), the Rust port of MapLibre Native that MapLibre Native FFI uses. The OpenSpec change `update-ffi-b8074e8` found it. On 2026-11-29 we confirmed its cause with a headless reproduction in mln-rs and wrote a fix with a test. We haven't reported it upstream.
+This document describes a suspected defect in mln-rs (github.com/maplibre/mln-rs), the Rust port of MapLibre Native that MapLibre Native FFI uses. The OpenSpec change `update-ffi-b8074e8` found it. On 2026-11-29 we confirmed its cause with a headless reproduction in mln-rs, reported it as maplibre/mln-rs#1150, and opened the fix with a test as the draft pull request maplibre/mln-rs#1151.
 
 ## Summary
 
@@ -65,40 +65,20 @@ We also ran it with inline data, rendering at once after the style load, as mapi
 
 So `71769bb` has the defect too. With inline data, the description arrived before the first frame at `71769bb` and after it at `576b7b7`, which matches mapigrade's results on macOS. We haven't found which change between the two commits changed that order.
 
-The tests are in local clones, not pushed:
+The tests at the older commits are in local clones, not pushed:
 
 - `576b7b7`: `crates/mln_headless/tests/source_tiles/geojson.rs` in `/Users/dgreen/git/mln-rs-576b7b7`, with the inline-data loop;
 - `71769bb`: `crates/mln_runtime/tests/style_load_relayout.rs` in `/Users/dgreen/git/mln-rs-71769bb`, where `tile_store/` didn't exist yet (the same code is in `mln_renderer/src/sources/render_tile_source.rs` and `mln_renderer/src/tile/source_tiles.rs`);
-- `main`: `a_new_style_lays_out_the_tiles_its_source_keeps` in `crates/mln_runtime/tests/source_tiles/geojson.rs`, on the branch `fix-geojson-relayout-after-style-load` in `/Users/dgreen/git/mln-rs-main`, with the fix. On `main`, `mln_headless` no longer exists; its tests moved to `mln_runtime`.
+- `main`: `a_new_style_lays_out_the_tiles_its_source_keeps` in `crates/mln_runtime/tests/source_tiles/geojson.rs`, with the fix in maplibre/mln-rs#1151. On `main`, `mln_headless` no longer exists; its tests moved to `mln_runtime`.
 
 ## Fix
 
-On the branch `fix-geojson-relayout-after-style-load` (uncommitted), `RenderTileSource` keeps a `needs_relayout` that arrives while its origin returns no cover, and passes it to the next update that has a cover (`crates/mln_engine/src/source/render_tile_source.rs`, field `relayout_pending`). It applies to every tile source whose origin returns no cover, not only GeoJSON.
+maplibre/mln-rs#1151 (commit `ff5be29`, branch `fix-geojson-relayout-after-style-load` of greensopinion/mln-rs): `RenderTileSource` keeps a `needs_relayout` that arrives while its origin returns no cover, and passes it to the next update that has a cover (`crates/mln_engine/src/source/render_tile_source.rs`, field `relayout_pending`). It applies to every tile source whose origin returns no cover, not only GeoJSON.
 
 With the fix, `cargo nextest run -p mln-rs-engine -p mln-rs-runtime -p mln-rs-builtins` passed (2197 tests), and `CI=true mise run check` passed. We ran `mise run test`, the whole suite, twice. In the first run, `terrain_dem_tiles::a_continuous_map_over_far_dem_tiles_that_flip_settles` failed: a frame rendered within 300 ms after the map went idle. That test passed 15 of 15 runs alone with the fix and 15 of 15 without it, and the second whole-suite run passed all 3238 tests. We take the first run's failure to be timing under the suite's load, not the fix. We haven't run mapigrade's integration test with the fix, because that needs an FFI build from the patched mln-rs.
 
-## Draft issue
-
-Title: Tiles a GeoJSON source keeps after a style load stay laid out with the previous style
-
-> When a map loads a style whose GeoJSON source has the same ID and type as the previous style's, and a frame renders before the new source's data is described, the source's tiles keep the previous style's data-driven paint. For example, a line whose `line-color` is `["case", ["boolean", ["feature-state", "selected"], false], "#ff0000", "#0000ff"]` stays at the previous style's default color. Constant paint, such as a background color, changes.
->
-> The style diff marks the layer `Relaid`, but in that frame `GeoJsonOrigin::update` has no description and returns no cover, and `RenderTileSource::update` returns before `update_cover`, so the update's `needs_relayout` is lost. When the description arrives, `needs_relayout` is false, and `SourceTiles` doesn't give the tiles the new style.
->
-> With inline data, whether the frame renders before the description depends on timing. A test can control it with data at a URL whose request it holds.
-
-## Draft pull request
-
-Title: `fix(engine): lay out the tiles a source keeps for a style that loads before its data`
-
-> A source's update that needs its tiles laid out again could come while the source's origin returned no cover, such as the first frame after a style load, before a GeoJSON source has its data. `RenderTileSource::update` then returned before it updated the cover, and the relayout was lost: the kept tiles loaded the new data with the previous style, so data-driven paint, such as a `feature-state` color, kept the previous style's values.
->
-> `RenderTileSource` now keeps such a relayout and applies it with the next update that has a cover.
-
-The commit message ends with `Assisted-by: Claude Opus 5.5 <noreply@anthropic.com>`, as mln-rs's `AGENTS.md` asks. mln-rs's `AGENTS.md` also asks a pull request that changes what users see for before and after screenshots, and asks to open it as a draft.
-
 ## Next steps
 
-1. Decide whether to file the issue and open the pull request, with the drafts above.
-2. Before the pull request: commit the fix with its test.
+1. Follow maplibre/mln-rs#1151 through review, and mark it ready for review when CI passes.
+2. When it is merged, update mapigrade's FFI to a version with the fix, and run the integration test "state is kept when switching from a dark to a light style" on macOS.
 3. Optionally, find the change between `71769bb` and `576b7b7` that made the frame come before the description with inline data.
