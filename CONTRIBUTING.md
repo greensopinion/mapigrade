@@ -57,6 +57,8 @@ flutter run --release -d <Android id>     # Android device or emulator, API leve
 
 ## Tests
 
+The `Tests` workflow (`.github/workflows/tests.yml`) runs on every pull request and every push to `main`. It runs `flutter analyze --fatal-infos` at the repository root, which analyzes every package of the workspace; the Dart unit tests of `flutter_mapigrade`, `demo` and `test_harness`; and the C++ core tests on macOS against the pinned FFI release. It writes the line coverage of the `flutter_mapigrade` unit tests to the run summary. The `Consumer build` workflow runs the integration tests on an Android x86_64 emulator, only for pull requests that change the package's sources. Run the integration tests on macOS, the iOS simulator and devices locally; CI doesn't run them.
+
 ```sh
 # C++ unit tests for the core, on the real FFI with headless Metal targets.
 # They link the pinned release's framework, which scripts/fetch_ffi_release.sh
