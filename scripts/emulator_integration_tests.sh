@@ -12,8 +12,8 @@
 # The script first waits until the device shows no lock screen. Each test file
 # runs in its own flutter test call, which installs the test harness's APK,
 # with a timeout of 15 minutes where the timeout command exists. A file in
-# which no test finished runs once more; a file in which a test failed
-# doesn't. For a failed file the script saves the logcat, the lock screen and
+# which no test finished, including one that failed to load, runs once more;
+# a file in which a test failed doesn't. For a failed file the script saves the logcat, the lock screen and
 # power state, and the JSON results in build/logcat/<file>-<run>*. It runs
 # every file and fails if one of them failed.
 set -uo pipefail
@@ -107,9 +107,22 @@ started_a_test() {
   grep '"type":"testStart"' "$1" 2> /dev/null | grep -qv '"name":"loading '
 }
 
-# Whether the JSON results in $1 report a finished test.
+# Whether the JSON results in $1 report a finished test. The test runner
+# reports a file that it failed to load as a failed "loading <file>" test,
+# which doesn't count.
 ran_a_test() {
-  grep '"type":"testDone"' "$1" 2> /dev/null | grep -q '"hidden":false'
+  [[ -f $1 ]] || return 1
+  awk '
+    /"type":"testStart"/ && /"name":"loading / {
+      match($0, /"test":[{]"id":[0-9]+/)
+      loading[substr($0, RSTART + 13, RLENGTH - 13)] = 1
+    }
+    /"type":"testDone"/ && /"hidden":false/ {
+      match($0, /"testID":[0-9]+/)
+      if (!(substr($0, RSTART + 9, RLENGTH - 9) in loading)) found = 1
+    }
+    END { exit !found }
+  ' "$1"
 }
 
 # Saves the logcat, the lock screen and power state, the JSON results ($2) and
