@@ -40,7 +40,7 @@ The package requires Flutter 3.47.0 and Dart 3.13.4. Many production apps use ol
 
 ### Map features
 
-`LayerController` queries the features rendered at a point or in a rectangle, and sets and removes feature state. The package has no API to show or hide style layers, set filters, add a GeoJSON source, or download offline regions. `flutter_map` overlays cover markers and polylines, but apps that move from `maplibre_gl` need runtime style changes.
+`MapigradeController` queries the features rendered at a point or in a rectangle, and sets and removes feature state. Its `style` sets and reads root, layer and global-state properties of the loaded style, so an app can show or hide style layers, set filters and change the terrain without a style reload; the app sets these properties again after each style load. The package has no API to add or remove sources, layers or images, such as a GeoJSON source, or to download offline regions. `flutter_map` overlays cover markers and polylines.
 
 Query results don't name the style layer that drew a feature. Three defects in MapLibre Native limit the queries further: results of several layers aren't in style order, features of symbol layers have no feature state, and a removal and a change of feature state in one source layer before the same render lose a change. `docs/upstream-fixes/` describes the defects, with the upstream PRs where they exist. The `feature-query` spec and the `LayerController` documentation don't state these limits yet.
 

@@ -58,6 +58,9 @@ void main() {
       MapigradeRenderException,
       MapigradeCreateException,
       MapigradeQueryException,
+      MapigradeStyle,
+      MapigradeStyleException,
+      MapigradeStyleFailure,
       MapigradeController,
       QueriedFeature,
       MapigradePolyline,
@@ -65,6 +68,6 @@ void main() {
       OverlayPlacement,
       MaterialApp,
       HttpHeaderRule,
-    ], hasLength(14));
+    ], hasLength(17));
   });
 }

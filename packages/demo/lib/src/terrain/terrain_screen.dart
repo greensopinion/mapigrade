@@ -25,6 +25,10 @@ const _summits = [
 
 const _liberty = 'https://tiles.openfreemap.org/styles/liberty';
 
+const _terrainSource = 'terrain';
+const _hillshadeLayer = 'terrain-hillshade';
+const _initialExaggeration = 1.3;
+
 const _attributions = [
   ('OpenFreeMap', 'https://openfreemap.org'),
   ('© OpenMapTiles', 'https://www.openmaptiles.org'),
@@ -46,7 +50,7 @@ Future<String> fetchTerrainStyle() async {
     final style = jsonDecode(
       await response.transform(utf8.decoder).join(),
     ) as Map<String, dynamic>;
-    (style['sources'] as Map<String, dynamic>)['terrain'] = {
+    (style['sources'] as Map<String, dynamic>)[_terrainSource] = {
       'type': 'raster-dem',
       'url': 'https://tiles.mapterhorn.com/tilejson.json',
     };
@@ -55,15 +59,18 @@ Future<String> fetchTerrainStyle() async {
       (layer) => (layer as Map<String, dynamic>)['id'] == 'building',
     );
     layers.insert(building < 0 ? layers.length : building, {
-      'id': 'terrain-hillshade',
+      'id': _hillshadeLayer,
       'type': 'hillshade',
-      'source': 'terrain',
+      'source': _terrainSource,
       'paint': {
         'hillshade-exaggeration': 0.3,
         'hillshade-shadow-color': '#473b24',
       },
     });
-    style['terrain'] = {'source': 'terrain', 'exaggeration': 1.3};
+    style['terrain'] = {
+      'source': _terrainSource,
+      'exaggeration': _initialExaggeration,
+    };
     return jsonEncode(style);
   } finally {
     client.close();
@@ -71,7 +78,8 @@ Future<String> fetchTerrainStyle() async {
 }
 
 /// The "Terrain" showcase: a `MapigradeMap` that draws terrain, with pins on
-/// summits and the coordinate of a tap.
+/// summits, the coordinate of a tap, and controls that change the terrain
+/// exaggeration and the hillshade through `MapigradeController.style`.
 class TerrainScreen extends StatefulWidget {
   const TerrainScreen({super.key});
 
@@ -83,6 +91,9 @@ class _TerrainScreenState extends State<TerrainScreen> {
   String? _style;
   Object? _error;
   String? _tapped;
+  final _controller = MapigradeController();
+  double _exaggeration = _initialExaggeration;
+  bool _hillshade = true;
 
   @override
   void initState() {
@@ -107,6 +118,39 @@ class _TerrainScreenState extends State<TerrainScreen> {
     });
   }
 
+  // Style changes belong to the loaded style, so the screen sets them again
+  // after each style load.
+  void _onStyleLoaded() {
+    _setExaggeration();
+    _setHillshade();
+  }
+
+  void _setExaggeration() => _styleCall(
+    _controller.style.setRootProperty('terrain', {
+      'source': _terrainSource,
+      'exaggeration': _exaggeration,
+    }),
+  );
+
+  void _setHillshade() => _styleCall(
+    _controller.style.setLayerProperty(
+      _hillshadeLayer,
+      'visibility',
+      _hillshade ? 'visible' : 'none',
+    ),
+  );
+
+  // A call without a loaded style or map fails; onStyleLoaded sets the
+  // properties once the style has loaded.
+  void _styleCall(Future<void> call) {
+    call.catchError((Object error) {
+      if (error is MapigradeStyleException &&
+          error.failure != MapigradeStyleFailure.styleNotLoaded) {
+        _showError(error);
+      }
+    });
+  }
+
   void _onTap(MapigradeTap tap) {
     final c = tap.coordinate;
     setState(
@@ -128,7 +172,9 @@ class _TerrainScreenState extends State<TerrainScreen> {
             MapigradeMap(
               styleJson: style,
               initialCamera: _vancouver,
+              controller: _controller,
               onError: _showError,
+              onStyleLoaded: _onStyleLoaded,
               onTap: _onTap,
               children: [
                 MapigradeMarkers(
@@ -158,6 +204,30 @@ class _TerrainScreenState extends State<TerrainScreen> {
                 'terrain from Mapterhorn. Tilt and turn with two fingers; the '
                 'pins stay on the summits.',
                 style: small,
+              ),
+              const Divider(),
+              Text(
+                'Exaggeration: ${_exaggeration.toStringAsFixed(1)}',
+                style: small,
+              ),
+              Slider(
+                value: _exaggeration,
+                max: 3,
+                divisions: 30,
+                onChanged: (value) {
+                  setState(() => _exaggeration = value);
+                  _setExaggeration();
+                },
+              ),
+              SwitchListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Hillshade'),
+                value: _hillshade,
+                onChanged: (value) {
+                  setState(() => _hillshade = value);
+                  _setHillshade();
+                },
               ),
               if (_tapped != null) ...[
                 const Divider(),

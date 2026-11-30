@@ -7,8 +7,8 @@ import 'mapigrade_exception.dart';
 import 'queried_feature.dart';
 
 /// Controls everything about a map except its camera: in this version, it
-/// queries the features that the map renders and sets their feature state.
-/// Create one, give it to a map widget, such as `MapigradeMap` through its
+/// queries the features that the map renders, sets their feature state, and
+/// changes the properties of the loaded style through [style]. Create one, give it to a map widget, such as `MapigradeMap` through its
 /// `controller`, and call it while that widget is in the tree.
 ///
 /// A controller is attached to the widget it was given to while that widget
@@ -18,6 +18,10 @@ import 'queried_feature.dart';
 final class MapigradeController {
   /// A controller to give to one map widget.
   MapigradeController();
+
+  /// Sets and reads the properties of the style that the attached map has
+  /// loaded.
+  late final MapigradeStyle style = MapigradeStyle._(this);
 
   Object? _owner;
   MapTextureController? _map;
@@ -182,6 +186,21 @@ final class MapigradeController {
     }
   }
 
+  Future<Object?> _styleCall(
+    Future<Object?> Function(MapTextureController map) call,
+  ) async {
+    final map = _attachedMap();
+    try {
+      return await call(map);
+    } on MapTextureStyleException catch (e) {
+      throw styleErrorOf(e.status, e.message);
+    } on MapTextureDisposedException {
+      throw _detached();
+    } on MapTextureException catch (e) {
+      throw StateError(e.message);
+    }
+  }
+
   void _call(void Function(MapTextureController map) call) {
     final map = _attachedMap();
     try {
@@ -202,6 +221,216 @@ final class MapigradeController {
         ? 'the MapigradeController is not attached to a map widget in the tree'
         : 'the map widget of the MapigradeController has no map',
   );
+}
+
+/// Sets and reads the properties of the style that a [MapigradeController]'s
+/// attached map has loaded, without reloading the style: root properties,
+/// such as `terrain`; properties of style layers, such as `visibility`,
+/// `fill-color` or `filter`; and global-state properties, which the style's
+/// `["global-state", name]` expressions read. [MapigradeController.style]
+/// returns it.
+///
+/// A property set here belongs to the style that was loaded when the call
+/// ran. Each style load discards it: the new style has only the properties
+/// that its style document sets. Mapigrade doesn't store these properties or
+/// set them again, because a value can name sources and layers that a new
+/// style doesn't have. Set them again from the map widget's `onStyleLoaded`,
+/// which is called after each style load:
+///
+/// ```dart
+/// MapigradeMap(
+///   controller: controller,
+///   style: styleUrl,
+///   onStyleLoaded: () => controller.style
+///       .setLayerProperty('hillshade', 'visibility',
+///           showHillshade ? 'visible' : 'none')
+///       .catchError((Object _) {},
+///           test: (e) => e is MapigradeStyleException &&
+///               e.failure == MapigradeStyleFailure.styleNotLoaded),
+/// )
+/// ```
+///
+/// Feature state, which [MapigradeController.setFeatureState] sets, and
+/// overlays, such as a `MapigradePolylineLayer`, are different: the map
+/// keeps them across style loads.
+///
+/// Values are JSON values: null, a `bool`, a `num`, a `String`, a `List` of
+/// JSON values, or a `Map` with `String` keys and JSON values. A getter
+/// completes with the value as MapLibre encodes it, which can differ in form
+/// from the value that was set: a color set as `"#ff0000"` reads back as
+/// `["rgba", 255, 0, 0, 1]`. To use the value that you set, keep it in your
+/// application.
+///
+/// Every call returns a `Future`. Calls of one map take effect in the order
+/// in which they were made. A setter's `Future` completes when the map has
+/// applied the change; a later displayed map frame shows it. When the map
+/// rejects a call, its `Future` completes with a [MapigradeStyleException],
+/// and the map widget's `onError` isn't called. A call fails with
+/// [MapigradeStyleFailure.styleNotLoaded] while the map has no loaded style:
+/// before `onStyleLoaded` is first called, and while a new style loads. On a
+/// controller that isn't attached, or whose widget has no map, and when the
+/// map is disposed before the result arrives, the `Future` completes with a
+/// [StateError].
+///
+/// An empty name or layer ID, or a value that isn't a JSON value, throws an
+/// [ArgumentError] from the call, without a call to the map.
+final class MapigradeStyle {
+  MapigradeStyle._(this._controller);
+
+  final MapigradeController _controller;
+
+  /// Sets the [root property](https://maplibre.org/maplibre-style-spec/root/)
+  /// [name] to [value]. The properties that change are `light`, `sky`,
+  /// `terrain`, `projection`, `transition` and `state`, and extension members
+  /// named `<namespace>:<name>`. Setting `state` sets every global-state
+  /// property to its new default. A null [value] resets the property to its
+  /// default, as if the style didn't set it: a null `terrain` turns terrain
+  /// off.
+  ///
+  /// Fails with [MapigradeStyleFailure.unsupported] for a root property that
+  /// only a style load sets, such as `center`, `zoom`, `sprite`, `glyphs` or
+  /// `metadata`, and with [MapigradeStyleFailure.invalidValue] for `sources`,
+  /// `layers`, a name that isn't a root property, or a value that MapLibre
+  /// rejects.
+  Future<void> setRootProperty(String name, Object? value) {
+    _checkName(name, 'name');
+    final valueJson = _encodeValue(value);
+    return _controller._styleCall(
+      (map) => map.setStyleProperty(
+        StyleTarget.root,
+        name: name,
+        valueJson: valueJson,
+      ),
+    );
+  }
+
+  /// The value of the root property [name], or null when neither the style
+  /// nor MapLibre sets it. MapLibre gives some properties a value of its own,
+  /// such as a default `transition`.
+  Future<Object?> rootProperty(String name) {
+    _checkName(name, 'name');
+    return _controller._styleCall(
+      (map) => map.styleProperty(StyleTarget.root, name: name),
+    );
+  }
+
+  /// Sets the property [name] of the style layer [layerId] to [value]. [name]
+  /// is one of the layer's layout or paint properties, `filter`, `minzoom`,
+  /// `maxzoom`, `source` or `source-layer`, or an extension member named
+  /// `<namespace>:<name>`. A null [value] resets the property to the default
+  /// of the style specification, not to the value that the style document
+  /// sets: a null `fill-color` draws black. `source` and `source-layer` can't
+  /// be reset.
+  ///
+  /// Fails with [MapigradeStyleFailure.notFound] when the loaded style has no
+  /// layer [layerId], and with [MapigradeStyleFailure.invalidValue] for a
+  /// name that isn't a property of the layer or a value that MapLibre
+  /// rejects. The layers that mapigrade adds for its overlays, whose IDs
+  /// start with `mapigrade-overlay-`, can't be changed: such a [layerId]
+  /// throws an [ArgumentError].
+  Future<void> setLayerProperty(String layerId, String name, Object? value) {
+    _checkLayerId(layerId);
+    _checkName(name, 'name');
+    final valueJson = _encodeValue(value);
+    return _controller._styleCall(
+      (map) => map.setStyleProperty(
+        StyleTarget.layer,
+        layerId: layerId,
+        name: name,
+        valueJson: valueJson,
+      ),
+    );
+  }
+
+  /// The value of the property [name] of the style layer [layerId], or null
+  /// when the layer doesn't set it. Fails as [setLayerProperty] does.
+  ///
+  /// `visibility` reads back as null, also after [setLayerProperty] set it,
+  /// because of a defect in mln-rs, which draws the map.
+  Future<Object?> layerProperty(String layerId, String name) {
+    _checkLayerId(layerId);
+    _checkName(name, 'name');
+    return _controller._styleCall(
+      (map) =>
+          map.styleProperty(StyleTarget.layer, layerId: layerId, name: name),
+    );
+  }
+
+  /// Sets the global-state property [name], which the style's
+  /// `["global-state", name]` expressions read, to [value]. A null [value]
+  /// sets the property to null; it doesn't restore the default that the
+  /// style's root `state` gives it. To restore every default, set the root
+  /// property `state` with [setRootProperty].
+  Future<void> setGlobalStateProperty(String name, Object? value) {
+    _checkName(name, 'name');
+    final valueJson = _encodeValue(value);
+    return _controller._styleCall(
+      (map) => map.setStyleProperty(
+        StyleTarget.globalState,
+        name: name,
+        valueJson: valueJson,
+      ),
+    );
+  }
+
+  /// Every global-state property of the loaded style, by name.
+  Future<Map<String, Object?>> globalState() async {
+    final state = await _controller._styleCall(
+      (map) => map.styleProperty(StyleTarget.globalState),
+    );
+    return state == null ? {} : (state as Map).cast<String, Object?>();
+  }
+
+  static void _checkName(String name, String argument) {
+    if (name.isEmpty) {
+      throw ArgumentError.value(name, argument, 'must not be empty');
+    }
+  }
+
+  static void _checkLayerId(String layerId) {
+    _checkName(layerId, 'layerId');
+    if (layerId.startsWith(_overlayLayerPrefix)) {
+      throw ArgumentError.value(
+        layerId,
+        'layerId',
+        'names a layer of a mapigrade overlay, which the map sets again when '
+            'the overlay changes and after each style load',
+      );
+    }
+  }
+
+  static String _encodeValue(Object? value) {
+    try {
+      return jsonEncode(value);
+    } on JsonUnsupportedObjectError catch (e) {
+      throw ArgumentError.value(value, 'value', 'is not a JSON value: $e');
+    }
+  }
+}
+
+const _overlayLayerPrefix = 'mapigrade-overlay-';
+
+// mln_status values of the FFI's style calls.
+const _mlnStatusInvalidArgument = -1;
+const _mlnStatusInvalidState = -2;
+const _mlnStatusUnsupported = -4;
+const _mlnStatusNotFound = -10;
+
+/// The error of a style call that the map rejected with the `mln_status`
+/// [status]: a [MapigradeStyleException], or a [StateError] for a status that
+/// the FFI doesn't document for these calls.
+Object styleErrorOf(int status, String message) {
+  final failure = switch (status) {
+    _mlnStatusInvalidState => MapigradeStyleFailure.styleNotLoaded,
+    _mlnStatusInvalidArgument => MapigradeStyleFailure.invalidValue,
+    _mlnStatusUnsupported => MapigradeStyleFailure.unsupported,
+    _mlnStatusNotFound => MapigradeStyleFailure.notFound,
+    _ => null,
+  };
+  if (failure == null) {
+    return StateError('the style call failed with status $status: $message');
+  }
+  return MapigradeStyleException(failure, message);
 }
 
 void _checkSourceId(String sourceId) {

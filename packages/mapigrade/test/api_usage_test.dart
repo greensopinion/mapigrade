@@ -19,6 +19,12 @@ void main() {
       _ => const MapigradeCreateException('create'),
     };
     expect(exception.message, isNotEmpty);
+    final MapigradeStyle style = controller.style;
+    const styleException = MapigradeStyleException(
+      MapigradeStyleFailure.styleNotLoaded,
+      'loading',
+    );
+    expect(<Object>[style, styleException], hasLength(2));
     const feature = QueriedFeature(sourceId: 'roads', id: 1);
     expect(feature.sourceLayerId, isNull);
     const placement = OverlayPlacement.belowLabels();

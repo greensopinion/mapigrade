@@ -121,6 +121,35 @@ class FakeMapController implements MapTextureController {
     return queryResult;
   }
 
+  /// The style calls, in order: the target, layer ID, name, and for a set
+  /// the value's JSON.
+  final styleCalls = <(StyleTarget, String?, String?, String?)>[];
+
+  /// The result of each style call; null by default.
+  Future<Object?> Function(StyleTarget target, String? layerId, String? name)
+  onStyleCall = (_, _, _) async => null;
+
+  @override
+  Future<void> setStyleProperty(
+    StyleTarget target, {
+    String? layerId,
+    required String name,
+    required String valueJson,
+  }) {
+    styleCalls.add((target, layerId, name, valueJson));
+    return onStyleCall(target, layerId, name);
+  }
+
+  @override
+  Future<Object?> styleProperty(
+    StyleTarget target, {
+    String? layerId,
+    String? name,
+  }) {
+    styleCalls.add((target, layerId, name, null));
+    return onStyleCall(target, layerId, name);
+  }
+
   @override
   void cameraCommand(
     int requestId,

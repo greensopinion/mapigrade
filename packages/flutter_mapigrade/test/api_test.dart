@@ -29,6 +29,9 @@ const expectedNames = {
   'MapigradeRenderException',
   'MapigradeCreateException',
   'MapigradeQueryException',
+  'MapigradeStyle',
+  'MapigradeStyleException',
+  'MapigradeStyleFailure',
   'HttpHeaderRule',
   'MapigradeMetrics',
   'MapigradeMetricsSnapshot',
@@ -232,6 +235,8 @@ void main() {
   test('exported classes are closed to applications', () {
     final violations = <String>[];
     for (final MapEntry(key: name, :value) in exportsOf(library).entries) {
+      // Applications can't extend or implement an enum.
+      if (value is EnumElement) continue;
       if (value is! ClassElement) {
         violations.add('$name is not a class');
         continue;

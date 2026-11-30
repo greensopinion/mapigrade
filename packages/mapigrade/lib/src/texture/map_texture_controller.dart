@@ -797,6 +797,33 @@ class MapTextureException implements Exception {
   String toString() => 'MapTextureException: $message';
 }
 
+/// A style call that the map rejected, with the call's `mln_status` and the
+/// message that describes the failure.
+class MapTextureStyleException implements Exception {
+  /// A rejection with [status] and [message].
+  const MapTextureStyleException(this.status, this.message);
+
+  /// The `mln_status` of the call.
+  final int status;
+
+  /// Describes the failure.
+  final String message;
+  @override
+  String toString() => 'MapTextureStyleException($status): $message';
+}
+
+/// What a style call of [MapTextureController] acts on.
+enum StyleTarget {
+  /// A root property of the style.
+  root,
+
+  /// A property of a style layer.
+  layer,
+
+  /// A global-state property.
+  globalState,
+}
+
 /// Header names and values for requests whose URL matches the glob [url].
 typedef HeaderRule = ({String url, Map<String, String> headers});
 
@@ -963,6 +990,29 @@ abstract interface class MapTextureController {
     String? sourceLayerId,
     String? featureId,
     String? key,
+  });
+
+  /// Sets the property [name] of [target] in the loaded style to the JSON
+  /// value [valueJson]; for [StyleTarget.layer], of the style layer
+  /// [layerId]. Completes when the map has applied the change, with a
+  /// [MapTextureStyleException] when the map rejects it, and with a
+  /// [StateError] when the controller is disposed before the result arrives.
+  Future<void> setStyleProperty(
+    StyleTarget target, {
+    String? layerId,
+    required String name,
+    required String valueJson,
+  });
+
+  /// Reads the property [name] of [target] in the loaded style, as
+  /// [setStyleProperty] sets it, and completes with its decoded JSON value,
+  /// or null when it has no value. For [StyleTarget.globalState], [name] is
+  /// ignored and the value is a map of every global-state property. Fails as
+  /// [setStyleProperty] does.
+  Future<Object?> styleProperty(
+    StyleTarget target, {
+    String? layerId,
+    String? name,
   });
 
   /// Gives the source [sourceIndex] of the overlay [overlayId] the UTF-8

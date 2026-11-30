@@ -10,19 +10,19 @@ Defines the Dart API that the package offers to applications: which names the ma
 The repository SHALL publish two packages, each with one public library:
 
 - `package:mapigrade/mapigrade.dart`, for applications that display a MapLibre map without depending on `flutter_map`. It SHALL export exactly these names:
-  - shared with `flutter_mapigrade`: `MapigradeController`, `MapigradeException`, `MapigradeLoadException`, `MapigradeRenderException`, `MapigradeCreateException`, `MapigradeQueryException`, `HttpHeaderRule`, `MapigradeMetrics`, `MapigradeMetricsSnapshot`, `QueriedFeature`, `MapigradePolyline`, `MapigradePolylineLayer` and `OverlayPlacement`;
+  - shared with `flutter_mapigrade`: `MapigradeController`, `MapigradeException`, `MapigradeLoadException`, `MapigradeRenderException`, `MapigradeCreateException`, `MapigradeQueryException`, `MapigradeStyle`, `MapigradeStyleException`, `MapigradeStyleFailure`, `HttpHeaderRule`, `MapigradeMetrics`, `MapigradeMetricsSnapshot`, `QueriedFeature`, `MapigradePolyline`, `MapigradePolylineLayer` and `OverlayPlacement`;
   - for `MapigradeMap`: `MapigradeMap`, `Mapigrade`, `MapigradeCameraController`, `MapigradeCamera`, `CameraChange`, `CameraChangeSource`, `CameraTransitionOutcome`, `CameraLimits`, `GeoBounds`, `MapigradeGestures`, `MapigradeTap`, `MapigradeFrame`, `MapigradeMarkers`, `MapigradeMarker` and `MarkerAlignment`.
-- `package:flutter_mapigrade/flutter_mapigrade.dart`, for applications that display the map in a `flutter_map` map. It SHALL export exactly `MapigradeLayer` and `LayerAlignment`, and the thirteen names that `mapigrade` shares with it, which it re-exports from `mapigrade`.
+- `package:flutter_mapigrade/flutter_mapigrade.dart`, for applications that display the map in a `flutter_map` map. It SHALL export exactly `MapigradeLayer` and `LayerAlignment`, and the sixteen names that `mapigrade` shares with it, which it re-exports from `mapigrade`.
 
 Every export directive of either library SHALL list the names it exports. Neither package SHALL contain another library outside `lib/src/`.
 
 #### Scenario: Export namespace
 - **WHEN** the API test of `mapigrade` resolves its main library
-- **THEN** the names the library exports are exactly the twenty-eight names above, and each export directive lists the names it exports
+- **THEN** the names the library exports are exactly the thirty-one names above, and each export directive lists the names it exports
 
 #### Scenario: Export namespace of flutter_mapigrade
 - **WHEN** the API test of `flutter_mapigrade` resolves its main library
-- **THEN** the names the library exports are exactly the fifteen names above, and each of the thirteen shared names is the declaration that `mapigrade` exports
+- **THEN** the names the library exports are exactly the eighteen names above, and each of the sixteen shared names is the declaration that `mapigrade` exports
 
 #### Scenario: Declaration added to an exported file
 - **WHEN** a developer adds a top-level declaration to a source file that a main library exports from, without adding its name to that export's list

@@ -1,3 +1,7 @@
+## Unreleased
+
+- `MapigradeController.style` returns a `MapigradeStyle`, which sets and reads root properties (such as `terrain`), style layer properties (such as `visibility`, paint properties and `filter`) and global-state properties of the loaded style, without a style reload. These properties belong to the loaded style: each style load discards them, so set them again from `onStyleLoaded`. A call that the map rejects completes with a `MapigradeStyleException`, whose `MapigradeStyleFailure` says why.
+
 ## 0.2.0-beta.2
 
 - Supports Android again. The map is drawn by mln-rs, the Rust port of MapLibre Native, at commit `34f4215`, through MapLibre Native FFI at commit `769990a`: FFI `main` at `06a6848`, with mln-rs moved to `34f4215`. No FFI release contains them yet. mln-rs `34f4215` formats numbers without ICU's C library, which App Store Connect doesn't accept in iOS apps (maplibre/mln-rs#1181). The Android, iOS and macOS builds download a build of that commit from this repository's GitHub release [`maplibre-native-ffi-769990a`](https://github.com/greensopinion/mapigrade/releases/tag/maplibre-native-ffi-769990a), which MapLibre didn't publish.

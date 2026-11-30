@@ -28,6 +28,11 @@ const int mapTextureEventFrameReady = 5;
 const int mapTextureEventQueryResult = 6;
 const int mapTextureEventCameraTransitionEnded = 7;
 const int mapTextureEventCameraSettled = 8;
+const int mapTextureEventStyleResult = 9;
+
+const int mapTextureStyleRoot = 0;
+const int mapTextureStyleLayer = 1;
+const int mapTextureStyleGlobalState = 2;
 
 const int mapTextureCameraCenter = 1;
 const int mapTextureCameraZoom = 2;
@@ -626,6 +631,36 @@ external int mapTextureRemoveFeatureState(
   Pointer<Utf8> sourceLayerId,
   Pointer<Utf8> featureId,
   Pointer<Utf8> key,
+);
+
+@Native<
+  Int32 Function(
+    Int64,
+    Int64,
+    Int32,
+    Pointer<Utf8>,
+    Pointer<Utf8>,
+    Pointer<Utf8>,
+  )
+>(symbol: 'map_texture_style_set')
+external int mapTextureStyleSet(
+  int handle,
+  int requestId,
+  int target,
+  Pointer<Utf8> layerId,
+  Pointer<Utf8> name,
+  Pointer<Utf8> valueJson,
+);
+
+@Native<Int32 Function(Int64, Int64, Int32, Pointer<Utf8>, Pointer<Utf8>)>(
+  symbol: 'map_texture_style_get',
+)
+external int mapTextureStyleGet(
+  int handle,
+  int requestId,
+  int target,
+  Pointer<Utf8> layerId,
+  Pointer<Utf8> name,
 );
 
 /// `MAP_TEXTURE_SOURCE_LINE_METRICS` of `map_texture_overlay_set_source`.

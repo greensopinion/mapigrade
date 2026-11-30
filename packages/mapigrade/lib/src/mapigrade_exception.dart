@@ -1,6 +1,6 @@
 /// A failure of a map widget's map, passed to its `onError`, or for a
-/// [MapigradeQueryException], to the `Future` of the failed query. Later
-/// versions may add subclasses.
+/// [MapigradeQueryException] or a [MapigradeStyleException], to the `Future`
+/// of the failed call. Later versions may add subclasses.
 abstract final class MapigradeException implements Exception {
   /// A failure with [message].
   const MapigradeException(this.message);
@@ -58,4 +58,48 @@ final class MapigradeQueryException extends MapigradeException {
 
   @override
   String get _typeName => 'MapigradeQueryException';
+}
+
+/// Why the map rejected a call of a `MapigradeStyle`.
+enum MapigradeStyleFailure {
+  /// The map had no loaded style when the call ran: the first style hadn't
+  /// loaded yet, or a new style was loading. Set the property again from
+  /// `onStyleLoaded`.
+  styleNotLoaded,
+
+  /// The name isn't a property that the call takes, or MapLibre rejected the
+  /// value for it.
+  invalidValue,
+
+  /// MapLibre can't change the property while the style is loaded, such as
+  /// the root property `sprite`. Load a style that sets it instead.
+  unsupported,
+
+  /// The loaded style has no layer with the given ID.
+  notFound,
+}
+
+/// A call of a `MapigradeStyle` that the map rejected. It completes only the
+/// call's `Future`, and isn't passed to the map widget's `onError`.
+final class MapigradeStyleException extends MapigradeException {
+  /// A rejection of kind [failure] with [message].
+  const MapigradeStyleException(this.failure, super.message);
+
+  /// Why the map rejected the call.
+  final MapigradeStyleFailure failure;
+
+  @override
+  bool operator ==(Object other) =>
+      other is MapigradeStyleException &&
+      other.failure == failure &&
+      other.message == message;
+
+  @override
+  int get hashCode => Object.hash(runtimeType, failure, message);
+
+  @override
+  String toString() => 'MapigradeStyleException(${failure.name}): $message';
+
+  @override
+  String get _typeName => 'MapigradeStyleException';
 }

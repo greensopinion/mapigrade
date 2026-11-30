@@ -8,7 +8,7 @@ Renders a [MapLibre Native](https://github.com/maplibre/maplibre-native) map on 
 
 `MapigradeMap` displays the map, with MapLibre's gestures and camera. The package also contains:
 
-- `MapigradeController`, which controls everything about a map except its camera: in this version, feature queries and feature state;
+- `MapigradeController`, which controls everything about a map except its camera: in this version, feature queries, feature state, and the properties of the loaded style (`MapigradeController.style`);
 - `MapigradePolylineLayer` and `MapigradePolyline`, which the map draws among the style's own layers, and `OverlayPlacement`;
 - `MapigradeMetrics`, `HttpHeaderRule`, `QueriedFeature`, and `MapigradeException` with its subclasses.
 
@@ -52,7 +52,7 @@ MapigradeMap(
 Create the controllers in a `State`, and give them to the map:
 
 - `MapigradeCameraController` (`cameraController`) has the camera commands, the camera and the camera streams.
-- `MapigradeController` (`controller`) has everything else: feature queries and feature state.
+- `MapigradeController` (`controller`) has everything else: feature queries, feature state, and the properties of the loaded style, which each style load discards, so set them again from `onStyleLoaded`.
 
 Each controller is attached to one map at a time, while that map is in the tree. A call on a controller that isn't attached, or whose map doesn't exist yet, fails with a `StateError`.
 
