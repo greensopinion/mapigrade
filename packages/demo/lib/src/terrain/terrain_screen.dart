@@ -151,6 +151,7 @@ class _TerrainScreenState extends State<TerrainScreen> {
             ),
           DemoPanel(
             title: 'Terrain',
+            collapsible: true,
             children: [
               Text(
                 'Downtown Vancouver and the North Shore mountains, with '
