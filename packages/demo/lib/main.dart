@@ -7,6 +7,7 @@ import 'src/gallery.dart';
 import 'src/inspect/inspect_screen.dart';
 import 'src/pitch/pitch_screen.dart';
 import 'src/polylines/polyline_screen.dart';
+import 'src/terrain/terrain_screen.dart';
 
 void main() {
   final recording = Recording.fromEnvironment();
@@ -37,6 +38,12 @@ final _showcases = [
         'and wind arrows lie on the ground, tap for a coordinate and '
         'long-press to drop a pin.',
     (context) => const PitchScreen(),
+  ),
+  Showcase(
+    'Terrain',
+    'Look across Burrard Inlet to the North Shore mountains in 3D, tilt and '
+        'turn the map, and see pins stay on the summits.',
+    (context) => const TerrainScreen(),
   ),
 ];
 

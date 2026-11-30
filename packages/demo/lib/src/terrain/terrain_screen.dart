@@ -1,0 +1,226 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:latlong2/latlong.dart';
+import 'package:mapigrade/mapigrade.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../common/panel.dart';
+
+/// The camera above downtown Vancouver, looking north across Burrard Inlet
+/// to the North Shore mountains.
+const _vancouver = MapigradeCamera(
+  center: LatLng(49.2968, -123.1220),
+  zoom: 13.45,
+  bearing: 13.1,
+  pitch: 75.9,
+);
+
+const _summits = [
+  ('Cypress Mountain', LatLng(49.4153, -123.1953)),
+  ('Grouse Mountain', LatLng(49.3801, -123.0812)),
+  ('Mount Seymour', LatLng(49.3667, -122.9433)),
+];
+
+const _liberty = 'https://tiles.openfreemap.org/styles/liberty';
+
+const _attributions = [
+  ('OpenFreeMap', 'https://openfreemap.org'),
+  ('© OpenMapTiles', 'https://www.openmaptiles.org'),
+  ('© OpenStreetMap contributors', 'https://www.openstreetmap.org/copyright'),
+  ('© Mapterhorn', 'https://mapterhorn.com/attribution'),
+];
+
+/// Fetches the OpenFreeMap Liberty style and returns it as JSON with
+/// Mapterhorn's terrain and a hillshade of the terrain below Liberty's
+/// buildings.
+Future<String> fetchTerrainStyle() async {
+  final client = HttpClient();
+  try {
+    final request = await client.getUrl(Uri.parse(_liberty));
+    final response = await request.close();
+    if (response.statusCode != HttpStatus.ok) {
+      throw HttpException('HTTP ${response.statusCode}', uri: request.uri);
+    }
+    final style = jsonDecode(
+      await response.transform(utf8.decoder).join(),
+    ) as Map<String, dynamic>;
+    (style['sources'] as Map<String, dynamic>)['terrain'] = {
+      'type': 'raster-dem',
+      'url': 'https://tiles.mapterhorn.com/tilejson.json',
+    };
+    final layers = style['layers'] as List<dynamic>;
+    final building = layers.indexWhere(
+      (layer) => (layer as Map<String, dynamic>)['id'] == 'building',
+    );
+    layers.insert(building < 0 ? layers.length : building, {
+      'id': 'terrain-hillshade',
+      'type': 'hillshade',
+      'source': 'terrain',
+      'paint': {
+        'hillshade-exaggeration': 0.3,
+        'hillshade-shadow-color': '#473b24',
+      },
+    });
+    style['terrain'] = {'source': 'terrain', 'exaggeration': 1.3};
+    return jsonEncode(style);
+  } finally {
+    client.close();
+  }
+}
+
+/// The "Terrain" showcase: a `MapigradeMap` that draws terrain, with pins on
+/// summits and the coordinate of a tap.
+class TerrainScreen extends StatefulWidget {
+  const TerrainScreen({super.key});
+
+  @override
+  State<TerrainScreen> createState() => _TerrainScreenState();
+}
+
+class _TerrainScreenState extends State<TerrainScreen> {
+  String? _style;
+  Object? _error;
+  String? _tapped;
+
+  @override
+  void initState() {
+    super.initState();
+
+    fetchTerrainStyle().then(
+      (style) {
+        if (mounted) setState(() => _style = style);
+      },
+      onError: (Object error) {
+        if (mounted) setState(() => _error = error);
+      },
+    );
+  }
+
+  void _showError(MapigradeException exception) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(exception.message)));
+    });
+  }
+
+  void _onTap(MapigradeTap tap) {
+    final c = tap.coordinate;
+    setState(
+      () => _tapped = c == null
+          ? 'above the horizon'
+          : '${c.latitude.toStringAsFixed(5)}, '
+                '${c.longitude.toStringAsFixed(5)}',
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final small = Theme.of(context).textTheme.bodySmall;
+    final style = _style;
+    return Scaffold(
+      body: Stack(
+        children: [
+          if (style != null)
+            MapigradeMap(
+              styleJson: style,
+              initialCamera: _vancouver,
+              onError: _showError,
+              onTap: _onTap,
+              children: [
+                MapigradeMarkers(
+                  markers: [
+                    for (final (name, point) in _summits)
+                      MapigradeMarker(
+                        coordinate: point,
+                        alignment: Alignment.bottomCenter,
+                        child: _Pin(label: name),
+                      ),
+                  ],
+                ),
+              ],
+            )
+          else
+            Center(
+              child: _error == null
+                  ? const CircularProgressIndicator()
+                  : Text('The style failed to load: $_error'),
+            ),
+          DemoPanel(
+            title: 'Terrain',
+            children: [
+              Text(
+                'Downtown Vancouver and the North Shore mountains, with '
+                'terrain from Mapterhorn. Tilt and turn with two fingers; the '
+                'pins stay on the summits.',
+                style: small,
+              ),
+              if (_tapped != null) ...[
+                const Divider(),
+                Text('Tap: $_tapped', style: small),
+              ],
+            ],
+          ),
+          const Positioned(
+            right: 4,
+            bottom: 4,
+            child: SafeArea(child: _Attribution()),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A pin whose tip is its bottom center, with a label above it.
+class _Pin extends StatelessWidget {
+  const _Pin({required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      DecoratedBox(
+        decoration: BoxDecoration(
+          color: Colors.white.withValues(alpha: 0.85),
+          borderRadius: BorderRadius.circular(4),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+          child: Text(label, style: const TextStyle(fontSize: 11)),
+        ),
+      ),
+      const Icon(Icons.location_pin, size: 36, color: Colors.red),
+    ],
+  );
+}
+
+class _Attribution extends StatelessWidget {
+  const _Attribution();
+
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: BoxDecoration(
+      color: Colors.white.withValues(alpha: 0.8),
+      borderRadius: BorderRadius.circular(4),
+    ),
+    child: Wrap(
+      children: [
+        for (final (text, url) in _attributions)
+          TextButton(
+            style: TextButton.styleFrom(
+              visualDensity: VisualDensity.compact,
+              textStyle: const TextStyle(fontSize: 11),
+            ),
+            onPressed: () => launchUrl(Uri.parse(url)),
+            child: Text(text),
+          ),
+      ],
+    ),
+  );
+}

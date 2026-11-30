@@ -8,6 +8,7 @@ import 'dart:typed_data';
 import 'dart:ui';
 
 import 'package:ffi/ffi.dart';
+import 'package:latlong2/latlong.dart';
 
 import 'bindings.dart';
 import 'engine_token.dart';
@@ -684,6 +685,89 @@ class _FfiMapTextureController implements MapTextureController {
     if (_disposed) throw const MapTextureDisposedException();
     _check(mapTextureGestureTick(_handle, timeMs, _gestureResult));
     return _gestureResultOf(_gestureResult.ref);
+  }
+
+  @override
+  int setMarkers(int list, List<LatLng> coordinates) {
+    if (_disposed) throw const MapTextureDisposedException();
+    return using((arena) {
+      final count = coordinates.length;
+      final latLngs = arena<Double>(count == 0 ? 1 : 2 * count);
+      for (var i = 0; i < count; ++i) {
+        latLngs[2 * i] = coordinates[i].latitude;
+        latLngs[2 * i + 1] = coordinates[i].longitude;
+      }
+      final version = mapTextureSetMarkers(_handle, list, latLngs, count);
+      if (version < 0) _check(version);
+      return version;
+    });
+  }
+
+  @override
+  ({Float64List points, int version})? markerPositions(
+    int frameId,
+    int list,
+    int capacity,
+  ) {
+    if (_disposed || capacity <= 0) return null;
+    return using((arena) {
+      final out = arena<Double>(3 * capacity);
+      final count = arena<Int32>(), version = arena<Int64>();
+      final status = mapTextureMarkerPositions(
+        _handle,
+        frameId,
+        list,
+        out,
+        capacity,
+        count,
+        version,
+      );
+      if (status != mapTextureOk) return null;
+      return (
+        points: Float64List.fromList(out.asTypedList(3 * count.value)),
+        version: version.value,
+      );
+    });
+  }
+
+  @override
+  ({double x, double y, double elevation})? frameProject(
+    int frameId,
+    LatLng coordinate,
+  ) {
+    if (_disposed) return null;
+    return using((arena) {
+      final x = arena<Double>(), y = arena<Double>(), e = arena<Double>();
+      final status = mapTextureFrameProject(
+        _handle,
+        frameId,
+        coordinate.latitude,
+        coordinate.longitude,
+        x,
+        y,
+        e,
+      );
+      if (status != mapTextureOk) return null;
+      return (x: x.value, y: y.value, elevation: e.value);
+    });
+  }
+
+  @override
+  LatLng? frameUnproject(int frameId, Offset position) {
+    if (_disposed) return null;
+    return using((arena) {
+      final latitude = arena<Double>(), longitude = arena<Double>();
+      final status = mapTextureFrameUnproject(
+        _handle,
+        frameId,
+        position.dx,
+        position.dy,
+        latitude,
+        longitude,
+      );
+      if (status != mapTextureOk) return null;
+      return LatLng(latitude.value, longitude.value);
+    });
   }
 
   @override

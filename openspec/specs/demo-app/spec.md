@@ -26,11 +26,11 @@ The repository SHALL contain a demo app in `packages/demo/` that is a member of 
 - **THEN** the demo shows the failure's message and continues to run
 
 ### Requirement: Gallery
-The demo SHALL open at a gallery that lists its showcases in this order: "Flyover", "Inspect features", "Polylines" and "Pitch and markers". Each entry SHALL show the showcase's title and a sentence that states what the developer can try on its screen. Choosing an entry SHALL open the showcase's screen. Each showcase screen SHALL have its own map, which the screen creates when it opens and disposes when it closes. Each showcase screen SHALL have a control that goes back to the gallery, and the platform's back navigation SHALL also go back to the gallery. The gallery SHALL list only showcases of features that a user of an application sees or does; it SHALL NOT list settings such as HTTP headers, the layer's alignment or the tile cache size.
+The demo SHALL open at a gallery that lists its showcases in this order: "Flyover", "Inspect features", "Polylines", "Pitch and markers" and "Terrain". Each entry SHALL show the showcase's title and a sentence that states what the developer can try on its screen. Choosing an entry SHALL open the showcase's screen. Each showcase screen SHALL have its own map, which the screen creates when it opens and disposes when it closes. Each showcase screen SHALL have a control that goes back to the gallery, and the platform's back navigation SHALL also go back to the gallery. The gallery SHALL list only showcases of features that a user of an application sees or does; it SHALL NOT list settings such as HTTP headers, the layer's alignment or the tile cache size.
 
 #### Scenario: Launch
 - **WHEN** the demo starts without the recording mode
-- **THEN** it shows the gallery with "Flyover", then "Inspect features", then "Polylines", then "Pitch and markers", each with a sentence that states what to try, and no map
+- **THEN** it shows the gallery with "Flyover", then "Inspect features", then "Polylines", then "Pitch and markers", then "Terrain", each with a sentence that states what to try, and no map
 
 #### Scenario: Open and close a showcase
 - **WHEN** the developer chooses "Inspect features", and then uses the screen's control to go back
@@ -146,11 +146,15 @@ The demo SHALL display the latitude and longitude of the map's center, in degree
 - **THEN** the displayed center changes on every frame and the displayed zoom is 16.00
 
 ### Requirement: Attribution
-Each showcase screen SHALL show on the map the attribution that the chosen style requires, and an OpenStreetMap attribution with a link to its copyright page. For the OpenFreeMap styles the attribution SHALL name OpenFreeMap, OpenMapTiles and OpenStreetMap.
+Each showcase screen SHALL show on the map the attribution that the chosen style requires, and an OpenStreetMap attribution with a link to its copyright page. For the OpenFreeMap styles the attribution SHALL name OpenFreeMap, OpenMapTiles and OpenStreetMap. A screen that draws Mapterhorn's terrain SHALL also show Mapterhorn's attribution with a link to its attribution page.
 
 #### Scenario: OpenFreeMap style
 - **WHEN** the style is Liberty on either showcase screen
 - **THEN** the map shows an attribution that names OpenFreeMap, OpenMapTiles and OpenStreetMap, and opening the OpenStreetMap entry leads to its copyright page
+
+#### Scenario: Terrain attribution
+- **WHEN** the developer opens the "Terrain" screen
+- **THEN** the map shows the OpenFreeMap attribution and Mapterhorn's attribution, and opening the Mapterhorn entry leads to its attribution page
 
 ### Requirement: Inspect features
 The inspect screen SHALL display the map with `MapigradeLayer` as the base layer of a `flutter_map` map, with the `flutter_map` gestures for panning, zooming and rotating enabled. A tap on the map SHALL query the features that the style's own layers draw at the tap, with `MapigradeController`'s query at a point and its default radius, and SHALL select a feature of the topmost style layer that draws a feature at the tap; the highlight layers of the requirement "Inspect highlight" SHALL NOT be queried. Among the features of that layer, the demo SHALL select the first that the query returns. The selection SHALL NOT depend on the order in which MapLibre returns the features of several layers, because MapLibre Native doesn't return them in style order (`docs/upstream-fixes/maplibre-query-result-order.md`). The screen SHALL show a panel that states the ID of the style layer that draws the selected feature, and the feature's source ID, source-layer ID, ID, geometry type, number of parts for a multi geometry, its feature state, and properties, with the properties as key and value rows sorted by key. After it sets the feature state of a newly selected feature, the demo SHALL query the selected feature's style layer again at the tap and show the feature state that this query returns, so that the panel shows `selected: true` without a second tap. For a feature of a symbol layer, the panel SHALL state that MapLibre Native doesn't return feature state for labels and icons (`docs/upstream-fixes/maplibre-symbol-query-feature-state.md`) in place of the state. Below the selected feature, the panel SHALL list the other features at the tap, topmost style layer first, each with its style layer ID, source-layer ID and ID. Choosing an entry of the list SHALL select that feature as a tap selects one, and the list SHALL then contain the other features of the same tap, including the feature that was selected before. The demo SHALL deselect the feature that was selected before by setting its feature state `selected: false`, not by removing the state, because MapLibre Native drops one of the changes when a removal and a change in one source layer arrive before the same render (`docs/upstream-fixes/maplibre-feature-state-coalescing.md`). When the newly selected feature has an ID, the demo SHALL then set the feature state `selected: true` on it. When it has no ID, the panel SHALL state that the feature has no ID and so can't be highlighted. A tap where the query returns no feature SHALL deselect the feature that was selected before and clear the panel. A query that fails SHALL show the failure's message and keep the selection. The screen SHALL state that a tap selects the topmost feature.
@@ -323,3 +327,18 @@ The "Pitch and markers" screen SHALL display a `MapigradeMap`, without `flutter_
 #### Scenario: Tap and long press
 - **WHEN** the developer taps a road and then long-presses another place
 - **THEN** the screen shows the road's coordinate and name, and a pin appears at the long-pressed place
+
+### Requirement: Terrain
+The "Terrain" screen SHALL display a `MapigradeMap`, without `flutter_map`, with every gesture of the `map-gestures` capability on, showing OpenFreeMap Liberty with Mapterhorn's terrain (a `raster-dem` source and the style's `terrain` property) and a hillshade of it. When the screen opens, the camera SHALL be over downtown Vancouver, BC, looking north across Burrard Inlet to the North Shore mountains, at a pitch at which the mountains rise against the sky. The screen SHALL draw upright pins with `MapigradeMarkers` at the summits of North Shore mountains, such as Grouse Mountain, Mount Seymour and Cypress Mountain, each labelled with the mountain's name. A tap on the map SHALL show the tap's coordinate.
+
+#### Scenario: Open the screen
+- **WHEN** the developer chooses "Terrain" in the gallery
+- **THEN** the map shows downtown Vancouver in front and the North Shore mountains rising close behind Burrard Inlet, with pins on the named summits in view, and panning brings the pins on the other named summits into view
+
+#### Scenario: Pins stay on the summits
+- **WHEN** the developer pans, tilts and turns the map
+- **THEN** each pin stays on its summit as the drawn terrain moves
+
+#### Scenario: Tap a mountainside
+- **WHEN** the developer taps a mountainside
+- **THEN** the screen shows the coordinate on the mountainside at the tap

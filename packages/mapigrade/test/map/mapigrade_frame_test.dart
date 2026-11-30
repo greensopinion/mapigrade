@@ -1,6 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:mapigrade/src/map/mapigrade_frame.dart';
 
+import 'fake_map_controller.dart';
 import 'test_matrix.dart';
 
 void main() {
@@ -58,5 +60,57 @@ void main() {
     expect(east.dx, greaterThan(200));
     final back = frame.unproject(east)!;
     expect(back.longitude, closeTo(-179, 1e-9));
+  });
+
+  group('on the drawn ground (terrain-markers D262, D263)', () {
+    const summit = LatLng(48.21, 16.37);
+
+    test('a coordinate converts to where the map draws it', () {
+      final ground = FakeMapController()
+        ..onFrameProject = (frameId, coordinate) {
+          expect(frameId, 7);
+          return (x: 123.0, y: 45.0, elevation: 800.0);
+        };
+      final frame = testFrame(pitch: 60, id: 7, ground: ground);
+      expect(frame.project(summit), const Offset(123, 45));
+    });
+
+    test('an altitude is above the drawn ground', () {
+      final ground = FakeMapController()
+        ..onFrameProject = (_, _) => (x: 123.0, y: 45.0, elevation: 800.0);
+      final frame = testFrame(pitch: 60, ground: ground);
+      final expected = frame.positionOfClip(
+        frame.clipOf(summit, altitude: 850),
+      );
+      final p = frame.project(summit, altitude: 50)!;
+      expect((p - expected).distance, lessThan(1e-9));
+    });
+
+    test('a coordinate behind the camera has no position', () {
+      final ground = FakeMapController()
+        ..onFrameProject = (_, _) => (x: 1.0, y: 2.0, elevation: 0.0);
+      final frame = testFrame(pitch: 80, ground: ground);
+      expect(frame.project(const LatLng(47, 16.37)), isNull);
+    });
+
+    test('a position converts to the coordinate on the drawn ground', () {
+      final ground = FakeMapController()
+        ..onFrameUnproject = (frameId, position) => summit;
+      final frame = testFrame(pitch: 60, ground: ground);
+      expect(frame.unproject(const Offset(200, 300)), summit);
+    });
+
+    test('without a result from the map, a position below the horizon uses '
+        'the plane at altitude 0', () {
+      final plain = testFrame(pitch: 60);
+      final frame = testFrame(pitch: 60, ground: FakeMapController());
+      const position = Offset(200, 400);
+      expect(frame.unproject(position), plain.unproject(position));
+    });
+
+    test('a position above the horizon has no coordinate', () {
+      final frame = testFrame(pitch: 85, ground: FakeMapController());
+      expect(frame.unproject(const Offset(200, 1)), isNull);
+    });
   });
 }

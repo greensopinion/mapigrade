@@ -728,6 +728,73 @@ int32_t map_texture_get_stats(int64_t handle, map_texture_stats* out_stats) {
   return MAP_TEXTURE_OK;
 }
 
+int64_t map_texture_set_markers(int64_t handle, int64_t list,
+                                const double* lat_lngs, int32_t count) {
+  if (count < 0 || (count > 0 && lat_lngs == nullptr)) {
+    return MAP_TEXTURE_ERROR_INVALID_ARGUMENT;
+  }
+  auto texture = Find(handle);
+  if (!texture) return MAP_TEXTURE_ERROR_DISPOSED;
+  return texture->ground().SetMarkers(list, lat_lngs, count);
+}
+
+int32_t map_texture_marker_positions(int64_t handle, int64_t frame_id,
+                                     int64_t list, double* out,
+                                     int32_t capacity, int32_t* out_count,
+                                     int64_t* out_version) {
+  if (out_count == nullptr || out_version == nullptr ||
+      (capacity > 0 && out == nullptr) || frame_id <= 0) {
+    return MAP_TEXTURE_ERROR_INVALID_ARGUMENT;
+  }
+  auto texture = Find(handle);
+  if (!texture) return MAP_TEXTURE_ERROR_DISPOSED;
+  int count = 0;
+  int64_t version = 0;
+  if (!texture->ground().MarkerPositions(static_cast<uint64_t>(frame_id), list,
+                                         out, capacity, &count, &version)) {
+    return MAP_TEXTURE_ERROR_INVALID_ARGUMENT;
+  }
+  *out_count = count;
+  *out_version = version;
+  return MAP_TEXTURE_OK;
+}
+
+int32_t map_texture_frame_project(int64_t handle, int64_t frame_id,
+                                  double latitude, double longitude,
+                                  double* out_x, double* out_y,
+                                  double* out_elevation) {
+  if (out_x == nullptr || out_y == nullptr || out_elevation == nullptr ||
+      frame_id <= 0) {
+    return MAP_TEXTURE_ERROR_INVALID_ARGUMENT;
+  }
+  auto texture = Find(handle);
+  if (!texture) return MAP_TEXTURE_ERROR_DISPOSED;
+  map_texture::GroundPoint point;
+  if (!texture->ground().Project(static_cast<uint64_t>(frame_id), latitude,
+                                 longitude, &point)) {
+    return MAP_TEXTURE_ERROR_INVALID_ARGUMENT;
+  }
+  *out_x = point.x;
+  *out_y = point.y;
+  *out_elevation = point.elevation;
+  return MAP_TEXTURE_OK;
+}
+
+int32_t map_texture_frame_unproject(int64_t handle, int64_t frame_id, double x,
+                                    double y, double* out_latitude,
+                                    double* out_longitude) {
+  if (out_latitude == nullptr || out_longitude == nullptr || frame_id <= 0) {
+    return MAP_TEXTURE_ERROR_INVALID_ARGUMENT;
+  }
+  auto texture = Find(handle);
+  if (!texture) return MAP_TEXTURE_ERROR_DISPOSED;
+  if (!texture->ground().Unproject(static_cast<uint64_t>(frame_id), x, y,
+                                   out_latitude, out_longitude)) {
+    return MAP_TEXTURE_ERROR_INVALID_ARGUMENT;
+  }
+  return MAP_TEXTURE_OK;
+}
+
 int32_t map_texture_project_for_testing(int64_t handle, double latitude,
                                         double longitude, double* out_x,
                                         double* out_y) {

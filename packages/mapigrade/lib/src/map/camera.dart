@@ -162,7 +162,7 @@ final class CameraLimits {
     this.minZoom = 0,
     this.maxZoom = 22,
     this.minPitch = 0,
-    this.maxPitch = 60,
+    this.maxPitch = 85,
     this.bounds,
   }) {
     if (!minZoom.isFinite || !maxZoom.isFinite || minZoom > maxZoom) {
@@ -184,7 +184,8 @@ final class CameraLimits {
   /// The minimum pitch in degrees.
   final double minPitch;
 
-  /// The maximum pitch in degrees.
+  /// The maximum pitch in degrees; by default 85, the highest pitch that
+  /// [CameraLimits] allows.
   final double maxPitch;
 
   /// The area that the camera's center stays within, or null for none.

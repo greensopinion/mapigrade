@@ -13,9 +13,10 @@ import 'mapigrade_camera_controller.dart';
 /// its camera, its logical size, and conversions between coordinates and
 /// logical positions relative to the map's top-left corner (design D241).
 ///
-/// The conversions use the matrix that the frame drew the map with, so they
-/// agree with the displayed frame, its pitch included, and don't wait for the
-/// map. Read it with [MapigradeFrame.of] in a descendant of the map; that
+/// The conversions use the projection that the frame drew the map with, so
+/// they agree with the displayed frame, its pitch and terrain included, and
+/// don't wait for the map to render. Read it with [MapigradeFrame.of] in a
+/// descendant of the map; that
 /// descendant is rebuilt when the displayed frame changes.
 @immutable
 final class MapigradeFrame {
@@ -26,8 +27,9 @@ final class MapigradeFrame {
     this._inverse,
     this._centerX,
     this._depthFromZero,
-    this._id,
-  );
+    this._id, [
+    this._ground,
+  ]);
 
   /// The displayed frame of the `MapigradeMap` above [context], or null
   /// before the map has displayed its first frame or outside a
@@ -63,22 +65,36 @@ final class MapigradeFrame {
   // Whether clip z runs from 0 to w; otherwise from -w to w.
   final bool _depthFromZero;
   final int _id;
+  // The map, which converts on the ground that the frame draws; null for
+  // frames made for tests.
+  final MapTextureController? _ground;
 
   /// The logical position at which the frame draws [coordinate] at
-  /// [altitude] meters, or null when the coordinate is behind the camera. Of
-  /// the copies of the world, the one nearest the camera's center is used.
+  /// [altitude] meters above the drawn ground, terrain included, or null when
+  /// the coordinate is behind the camera. Of the copies of the world, the one
+  /// nearest the camera's center is used.
   Offset? project(LatLng coordinate, {double altitude = 0}) {
-    final clip = clipOf(coordinate, altitude: altitude);
+    final ground = _ground?.frameProject(_id, coordinate);
+    final clip = clipOf(
+      coordinate,
+      altitude: (ground?.elevation ?? 0) + altitude,
+    );
     if (!(clip.w > 0)) return null;
+    if (ground != null && altitude == 0) return Offset(ground.x, ground.y);
     return positionOfClip(clip);
   }
 
   /// The coordinate where the line of sight through [position] meets the
-  /// ground plane at altitude 0, or null when it doesn't meet it in front of
-  /// the camera, as above the horizon. The ground plane is flat: over terrain
-  /// or on a globe this is not where the frame draws the ground.
+  /// ground that the frame draws, terrain included, or null when it doesn't
+  /// meet it in front of the camera, as above the horizon.
   LatLng? unproject(Offset position) {
     final world = worldOf(position);
+    final onGround = _ground?.frameUnproject(_id, position);
+    if (onGround != null) return onGround;
+    // A line of sight that meets the plane at altitude 0 points down, so it
+    // also meets the drawn ground. If the map gives no coordinate for such a
+    // position, it no longer keeps the frame, and the plane gives the nearest
+    // coordinate.
     if (world == null) return null;
     return _latLngOf(world);
   }
@@ -111,8 +127,12 @@ final class MapigradeFrame {
 /// The members of [MapigradeFrame] that the package's markers, map and tests
 /// use; not API.
 extension MapigradeFrameInternals on MapigradeFrame {
-  /// The frame of [frame], or null when it has no matrix.
-  static MapigradeFrame? fromFrame(FrameCamera frame) {
+  /// The frame of [frame], or null when it has no matrix. With [ground], the
+  /// conversions use the map's projection of the frame's view.
+  static MapigradeFrame? fromFrame(
+    FrameCamera frame, [
+    MapTextureController? ground,
+  ]) {
     final view = frame.view;
     if (view == null) return null;
     final inverse = _invert(view.matrix);
@@ -125,8 +145,16 @@ extension MapigradeFrameInternals on MapigradeFrame {
       (frame.camera.longitude + 180) / 360,
       view.clipDepthRange != 2,
       frame.frameId,
+      ground,
     );
   }
+
+  /// The map frame's ID, by which the map's lookups find the frame's view.
+  int get frameId => _id;
+
+  /// The map that converts on the frame's ground, or null for frames made for
+  /// tests.
+  MapTextureController? get ground => _ground;
 
   /// A frame with the clip [matrix] (column-major, from Web Mercator x and y
   /// in [0, 1) and z in meters) of [camera] in a viewport of logical [size],
@@ -139,6 +167,7 @@ extension MapigradeFrameInternals on MapigradeFrame {
     double? centerLongitude,
     bool zeroToOneDepth = true,
     int id = 0,
+    MapTextureController? ground,
   }) => MapigradeFrame._(
     camera,
     size,
@@ -147,6 +176,7 @@ extension MapigradeFrameInternals on MapigradeFrame {
     ((centerLongitude ?? camera.center!.longitude) + 180) / 360,
     zeroToOneDepth,
     id,
+    ground,
   );
 
   /// The frame's clip matrix, column-major.

@@ -403,6 +403,70 @@ external int mapTextureFitBounds(
   double durationMs,
 );
 
+@Native<Int64 Function(Int64, Int64, Pointer<Double>, Int32)>(
+  symbol: 'map_texture_set_markers',
+)
+external int mapTextureSetMarkers(
+  int handle,
+  int list,
+  Pointer<Double> latLngs,
+  int count,
+);
+
+@Native<
+  Int32 Function(
+    Int64,
+    Int64,
+    Int64,
+    Pointer<Double>,
+    Int32,
+    Pointer<Int32>,
+    Pointer<Int64>,
+  )
+>(symbol: 'map_texture_marker_positions')
+external int mapTextureMarkerPositions(
+  int handle,
+  int frameId,
+  int list,
+  Pointer<Double> out,
+  int capacity,
+  Pointer<Int32> outCount,
+  Pointer<Int64> outVersion,
+);
+
+@Native<
+  Int32 Function(
+    Int64,
+    Int64,
+    Double,
+    Double,
+    Pointer<Double>,
+    Pointer<Double>,
+    Pointer<Double>,
+  )
+>(symbol: 'map_texture_frame_project')
+external int mapTextureFrameProject(
+  int handle,
+  int frameId,
+  double latitude,
+  double longitude,
+  Pointer<Double> outX,
+  Pointer<Double> outY,
+  Pointer<Double> outElevation,
+);
+
+@Native<
+  Int32 Function(Int64, Int64, Double, Double, Pointer<Double>, Pointer<Double>)
+>(symbol: 'map_texture_frame_unproject')
+external int mapTextureFrameUnproject(
+  int handle,
+  int frameId,
+  double x,
+  double y,
+  Pointer<Double> outLatitude,
+  Pointer<Double> outLongitude,
+);
+
 @Native<
   Int32 Function(Int64, Double, Double, Pointer<Double>, Pointer<Double>)
 >(symbol: 'map_texture_project_for_testing')

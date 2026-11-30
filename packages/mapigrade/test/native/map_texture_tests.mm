@@ -12,6 +12,7 @@
 // never acquires, and the buffer target a borrowed ring of four textures.
 // ffi_redirect.h directs the few calls whose arguments or failures the tests
 // check to ffi_wrappers.mm.
+#import <ImageIO/ImageIO.h>
 #import <Metal/Metal.h>
 
 #include <algorithm>
@@ -3081,6 +3082,250 @@ void FrameReportsItsMatrix() {
   map_texture_dispose(handle);
 }
 
+
+// A DEM tile for tile 0/0/0 in terrarium encoding: a cone of 3,000 m around
+// the coordinate 0, 0, written once to a temporary directory. Returns the
+// tile URL template of a source whose only zoom level is 0.
+std::string TerrainTileTemplate() {
+  static std::string url = [] {
+    std::string dir = std::string(NSTemporaryDirectory().UTF8String) +
+                      "mapigrade-terrain-test";
+    std::string tile_dir = dir + "/0/0";
+    [[NSFileManager defaultManager]
+              createDirectoryAtPath:[NSString stringWithUTF8String:tile_dir.c_str()]
+        withIntermediateDirectories:YES
+                         attributes:nil
+                              error:nil];
+    const int size = 256;
+    std::vector<uint8_t> pixels(size * size * 4);
+    for (int y = 0; y < size; ++y) {
+      for (int x = 0; x < size; ++x) {
+        double r = std::hypot(x + 0.5 - size / 2.0, y + 0.5 - size / 2.0);
+        double elevation = 3000 * std::max(0.0, 1 - r / 100);
+        double v = elevation + 32768;
+        uint8_t* p = &pixels[(y * size + x) * 4];
+        p[0] = static_cast<uint8_t>(std::floor(v / 256));
+        p[1] = static_cast<uint8_t>(static_cast<int>(std::floor(v)) % 256);
+        p[2] = static_cast<uint8_t>((v - std::floor(v)) * 256);
+        p[3] = 255;
+      }
+    }
+    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+    CGContextRef context = CGBitmapContextCreate(
+        pixels.data(), size, size, 8, size * 4, space,
+        kCGImageAlphaPremultipliedLast);
+    CGImageRef image = CGBitmapContextCreateImage(context);
+    std::string path = tile_dir + "/0.png";
+    NSURL* file = [NSURL fileURLWithPath:[NSString stringWithUTF8String:path.c_str()]];
+    CGImageDestinationRef destination = CGImageDestinationCreateWithURL(
+        (__bridge CFURLRef)file, CFSTR("public.png"), 1, nullptr);
+    CGImageDestinationAddImage(destination, image, nullptr);
+    CGImageDestinationFinalize(destination);
+    CFRelease(destination);
+    CGImageRelease(image);
+    CGContextRelease(context);
+    CGColorSpaceRelease(space);
+    return "file://" + dir + "/{z}/{x}/{y}.png";
+  }();
+  return url;
+}
+
+std::string TerrainStyle() {
+  return std::string(R"({"version": 8, "transition": {"duration": 0, "delay": 0},)"
+                     R"( "sources": {"dem": {"type": "raster-dem", "encoding": "terrarium",)"
+                     R"( "tileSize": 256, "maxzoom": 0, "tiles": [")") +
+         TerrainTileTemplate() +
+         R"("]}}, "terrain": {"source": "dem", "exaggeration": 1},)"
+         R"( "layers": [{"id": "background", "type": "background",)"
+         R"( "paint": {"background-color": "#ffffff"}}]})";
+}
+
+// An owned map at pitch 50 that loads TerrainStyle().
+int64_t CreateTerrainMap() {
+  map_texture_camera camera = CenterCamera(0, 0, 3);
+  camera.fields |= MAP_TEXTURE_CAMERA_PITCH;
+  camera.pitch = 50;
+  int64_t handle = CreateOwnedMap(camera);
+  map_texture_load_style_json(handle, TerrainStyle().c_str());
+  return handle;
+}
+
+double NewestFrameElevation(int64_t handle, double latitude,
+                            double longitude) {
+  auto ready = ReadyEvents();
+  if (ready.empty()) return -1;
+  double x = 0, y = 0, elevation = -1;
+  if (map_texture_frame_project(handle, ready.back().frame_id, latitude,
+                                longitude, &x, &y, &elevation) !=
+      MAP_TEXTURE_OK) {
+    return -1;
+  }
+  return elevation;
+}
+
+// The lookups of a frame's view agree with the FFI's projection of the view
+// of the last rendered frame, over terrain.
+void FrameLookupsFollowTerrain() {
+  int64_t handle = CreateTerrainMap();
+  auto owner = last_owner.lock();
+  SurfaceDart dart(handle);
+  map_texture_resize(handle, 200, 200, 2.0);
+  CHECK(WaitFor([handle] { return NewestFrameElevation(handle, 0, 0) > 2000; }));
+  CHECK(Settled(handle, 1));
+  // ProjectForTesting() uses the last rendered frame's view, so compare once
+  // that frame is the newest ready one (frame k is the k-th rendered).
+  CHECK(WaitFor([handle] {
+    auto ready = ReadyEvents();
+    return !ready.empty() &&
+           ready.back().frame_id == Stats(handle).rendered_frames;
+  }));
+  int64_t frame = ReadyEvents().back().frame_id;
+  const double coordinates[][2] = {{0, 0}, {5, 3}, {-4, -6}};
+  for (const auto& c : coordinates) {
+    double x = 0, y = 0, elevation = 0;
+    CHECK(map_texture_frame_project(handle, frame, c[0], c[1], &x, &y,
+                                    &elevation) == MAP_TEXTURE_OK);
+    auto theirs = owner->ProjectForTesting(c[0], c[1]);
+    CHECK(theirs.has_value());
+    if (theirs) {
+      CHECK(std::abs(theirs->x - x) < 1e-6);
+      CHECK(std::abs(theirs->y - y) < 1e-6);
+    }
+    double latitude = 0, longitude = 0;
+    CHECK(map_texture_frame_unproject(handle, frame, x, y, &latitude,
+                                      &longitude) == MAP_TEXTURE_OK);
+    CHECK(std::abs(latitude - c[0]) < 0.01);
+    CHECK(std::abs(longitude - c[1]) < 0.01);
+  }
+  CHECK(NewestFrameElevation(handle, 0, 0) > 2000);
+  CHECK(std::abs(NewestFrameElevation(handle, 60, 120)) < 1);
+  map_texture_dispose(handle);
+}
+
+// A frame's lookups end when its entry is reused by a later frame.
+void FrameLookupsEndForOldFrames() {
+  int64_t handle = CreateOwnedMap(CenterCamera(0, 0, 3));
+  SurfaceDart dart(handle);
+  map_texture_resize(handle, 200, 200, 2.0);
+  CHECK(Settled(handle, 1));
+  int64_t first = ReadyEvents().back().frame_id;
+  double x = 0, y = 0, elevation = 0;
+  CHECK(map_texture_frame_project(handle, first, 0, 0, &x, &y, &elevation) ==
+        MAP_TEXTURE_OK);
+  for (int i = 1; i <= map_texture::FrameGround::kFrames; ++i) {
+    map_texture_camera target{};
+    target.fields = MAP_TEXTURE_CAMERA_ZOOM;
+    target.zoom = 3 + 0.1 * i;
+    CHECK(map_texture_camera_command(handle, 100 + i, 0, &target, -1) ==
+          MAP_TEXTURE_OK);
+    CHECK(WaitFor([first, i] {
+      auto ready = ReadyEvents();
+      return !ready.empty() && ready.back().frame_id >= first + i;
+    }));
+  }
+  CHECK(map_texture_frame_project(handle, first, 0, 0, &x, &y, &elevation) ==
+        MAP_TEXTURE_ERROR_INVALID_ARGUMENT);
+  map_texture_dispose(handle);
+}
+
+std::vector<double> Positions(int64_t handle, int64_t frame, int64_t list,
+                              int64_t* version) {
+  std::vector<double> out(3 * 16);
+  int32_t count = 0;
+  if (map_texture_marker_positions(handle, frame, list, out.data(), 16, &count,
+                                   version) != MAP_TEXTURE_OK) {
+    return {};
+  }
+  out.resize(3 * count);
+  return out;
+}
+
+// Waits until a frame newer than `frame` is ready, and returns its ID.
+int64_t WaitForFrameAfter(int64_t frame) {
+  int64_t newest = frame;
+  WaitFor([frame, &newest] {
+    auto ready = ReadyEvents();
+    if (ready.empty() || ready.back().frame_id <= frame) return false;
+    newest = ready.back().frame_id;
+    return true;
+  });
+  return newest;
+}
+
+// The positions of a registered list are those of the frame's projection, from
+// the first frame rendered after the list was set.
+void MarkerPositionsFollowTheList() {
+  int64_t handle = CreateTerrainMap();
+  auto owner = last_owner.lock();
+  SurfaceDart dart(handle);
+  map_texture_resize(handle, 200, 200, 2.0);
+  CHECK(WaitFor([handle] { return NewestFrameElevation(handle, 0, 0) > 2000; }));
+  CHECK(Settled(handle, 1));
+  int64_t version = -1;
+  CHECK(Positions(handle, ReadyEvents().back().frame_id, 7, &version).empty());
+  const double three[] = {0, 0, 5, 3, -4, -6};
+  int64_t before = ReadyEvents().back().frame_id;
+  int64_t v1 = map_texture_set_markers(handle, 7, three, 3);
+  CHECK(v1 > 0);
+  map_texture_camera target{};
+  target.fields = MAP_TEXTURE_CAMERA_BEARING;
+  target.bearing = 10;
+  CHECK(map_texture_camera_command(handle, 21, 0, &target, -1) == MAP_TEXTURE_OK);
+  CHECK(WaitFor([] { return !TransitionEnds(21).empty(); }));
+  WaitForFrameAfter(before);
+  int64_t frame = ReadyEvents().back().frame_id;
+  auto points = Positions(handle, frame, 7, &version);
+  CHECK(points.size() == 9);
+  CHECK(version == v1);
+  for (size_t i = 0; i < points.size() / 3; ++i) {
+    double x = 0, y = 0, elevation = 0;
+    CHECK(map_texture_frame_project(handle, frame, three[2 * i],
+                                    three[2 * i + 1], &x, &y, &elevation) ==
+          MAP_TEXTURE_OK);
+    CHECK(std::abs(points[3 * i] - x) < 1e-9);
+    CHECK(std::abs(points[3 * i + 1] - y) < 1e-9);
+    CHECK(std::abs(points[3 * i + 2] - elevation) < 1e-9);
+  }
+  CHECK(points[2] > 2000);
+  const double one[] = {1, 1};
+  int64_t v2 = map_texture_set_markers(handle, 7, one, 1);
+  CHECK(v2 > v1);
+  CHECK(Positions(handle, frame, 7, &version).size() == 9);
+  before = ReadyEvents().back().frame_id;
+  target.bearing = 20;
+  CHECK(map_texture_camera_command(handle, 22, 0, &target, -1) == MAP_TEXTURE_OK);
+  CHECK(WaitFor([] { return !TransitionEnds(22).empty(); }));
+  WaitForFrameAfter(before);
+  CHECK(Positions(handle, ReadyEvents().back().frame_id, 7, &version).size() == 3);
+  CHECK(version == v2);
+  CHECK(map_texture_set_markers(handle, 7, nullptr, 0) > v2);
+  before = ReadyEvents().back().frame_id;
+  target.bearing = 30;
+  CHECK(map_texture_camera_command(handle, 23, 0, &target, -1) == MAP_TEXTURE_OK);
+  CHECK(WaitFor([] { return !TransitionEnds(23).empty(); }));
+  WaitForFrameAfter(before);
+  CHECK(Positions(handle, ReadyEvents().back().frame_id, 7, &version).empty());
+  map_texture_dispose(handle);
+}
+
+// Without marker lists and lookups, frames make no projection.
+void FramesWithoutMarkersMakeNoProjection() {
+  int64_t handle = CreateOwnedMap(CenterCamera(0, 0, 3));
+  auto owner = last_owner.lock();
+  SurfaceDart dart(handle);
+  map_texture_resize(handle, 200, 200, 2.0);
+  CHECK(Settled(handle, 1));
+  map_texture_camera target{};
+  target.fields = MAP_TEXTURE_CAMERA_ZOOM;
+  target.zoom = 4;
+  CHECK(map_texture_camera_command(handle, 31, 0, &target, -1) == MAP_TEXTURE_OK);
+  CHECK(WaitFor([] { return !TransitionEnds(31).empty(); }));
+  CHECK(Settled(handle, 1));
+  CHECK(Stats(handle).rendered_frames >= 2);
+  CHECK(owner->ground().ProjectionsCreatedForTesting() == 0);
+  map_texture_dispose(handle);
+}
+
 int main(int argc, char** argv) {
   struct Test {
     const char* name;
@@ -3203,6 +3448,11 @@ int main(int argc, char** argv) {
       {"DragMovesCameraByItsDistance", DragMovesCameraByItsDistance},
       {"TapIsReportedByRecognizer", TapIsReportedByRecognizer},
       {"FrameReportsItsMatrix", FrameReportsItsMatrix},
+      {"FrameLookupsFollowTerrain", FrameLookupsFollowTerrain},
+      {"FrameLookupsEndForOldFrames", FrameLookupsEndForOldFrames},
+      {"MarkerPositionsFollowTheList", MarkerPositionsFollowTheList},
+      {"FramesWithoutMarkersMakeNoProjection",
+       FramesWithoutMarkersMakeNoProjection},
   };
   // A name as argument runs only the tests whose names contain it.
   const char* only = nullptr;

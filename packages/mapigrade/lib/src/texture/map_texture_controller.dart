@@ -1,6 +1,8 @@
 import 'dart:typed_data';
 import 'dart:ui';
 
+import 'package:latlong2/latlong.dart';
+
 import 'map_texture_controller_ffi.dart'
     if (dart.library.js_interop) 'map_texture_controller_web.dart'
     as platform;
@@ -1058,6 +1060,33 @@ abstract interface class MapTextureController {
 
   /// Ticks the gesture recognizer at [timeMs].
   GestureResult tickGesture(double timeMs);
+
+  /// Replaces the coordinates of marker list [list], which the map thread
+  /// converts to positions on the ground of each frame it renders afterwards;
+  /// an empty list removes it. Returns the list's new version.
+  int setMarkers(int list, List<LatLng> coordinates);
+
+  /// The positions of marker list [list] in frame [frameId], three values per
+  /// marker (logical x, logical y, and the drawn ground's elevation in
+  /// meters), and the list version they belong to; null if the frame isn't
+  /// kept, has no positions for the list, or has more than [capacity] markers.
+  ({Float64List points, int version})? markerPositions(
+    int frameId,
+    int list,
+    int capacity,
+  );
+
+  /// The logical position at which frame [frameId] draws [coordinate] on its
+  /// ground, terrain included, and the drawn ground's elevation in meters
+  /// there; null if the frame isn't kept or the projection fails.
+  ({double x, double y, double elevation})? frameProject(
+    int frameId,
+    LatLng coordinate,
+  );
+
+  /// The coordinate on frame [frameId]'s ground at the logical [position];
+  /// null if the frame isn't kept or the projection finds no coordinate.
+  LatLng? frameUnproject(int frameId, Offset position);
 
   /// For tests: the logical position at which MapLibre's projection of the
   /// last frame the map rendered places the coordinate, or null before the

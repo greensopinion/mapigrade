@@ -392,7 +392,7 @@ class MapigradeMapState extends State<MapigradeMap> {
     final chosen = map.selectedFrame;
     if (chosen != null && chosen.frameId != _frameId) {
       _frameId = chosen.frameId;
-      _frame = MapigradeFrameInternals.fromFrame(chosen) ?? _frame;
+      _frame = MapigradeFrameInternals.fromFrame(chosen, map) ?? _frame;
       _frameNotifier.value = _frame;
       if (widget.cameraController case final controller?) {
         cameraControllerFrameDisplayed(controller, this, chosen);

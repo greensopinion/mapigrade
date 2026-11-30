@@ -10,6 +10,7 @@ The demo isn't published, and there are no built apps to download: build it from
 - **Inspect features**: tap the map to highlight the feature on top with feature state, and see its style layer, source, ID and properties, and the other features at the tap.
 - **Polylines**: routes through downtown New York drawn in the map below its 3D buildings and labels, or on top.
 - **Pitch and markers**: a `MapigradeMap` of the Mont Blanc massif, without `flutter_map`, that you tilt and turn by gesture, with upright pins, wind arrows on the ground, taps and long presses.
+- **Terrain**: Vancouver and the North Shore mountains in 3D, with terrain from Mapterhorn and pins that stay on the summits.
 
 Each screen offers four styles that need no API key: OpenFreeMap Liberty, Bright and Positron, and the MapLibre demo tiles. The routes are approximate.
 

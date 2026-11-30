@@ -577,6 +577,42 @@ MAP_TEXTURE_EXPORT void map_texture_reduce_memory_use_for_testing(void);
 // non-zero, creates them again, as it does when the activity starts. Call on
 // the platform thread. Does nothing on macOS and iOS.
 MAP_TEXTURE_EXPORT void map_texture_trim_surfaces_for_testing(int32_t restore);
+// Replaces the coordinates of marker list `list`, `count` latitude and
+// longitude pairs, which the map thread converts to positions on the ground of
+// each frame it renders afterwards; a `count` of 0 removes the list. Returns
+// the list's new version, which is positive, or a MAP_TEXTURE_ERROR_* value.
+MAP_TEXTURE_EXPORT int64_t map_texture_set_markers(int64_t handle,
+                                                   int64_t list,
+                                                   const double* lat_lngs,
+                                                   int32_t count);
+// Writes the positions of marker list `list` in frame `frame_id` to `out`, 3
+// doubles per marker: the logical x and y, and the drawn ground's elevation in
+// meters (0 without terrain), and writes the number of markers and the list
+// version they belong to. Returns MAP_TEXTURE_ERROR_INVALID_ARGUMENT if the
+// frame isn't kept, has no positions for the list, or has more than `capacity`
+// markers.
+MAP_TEXTURE_EXPORT int32_t map_texture_marker_positions(
+    int64_t handle, int64_t frame_id, int64_t list, double* out,
+    int32_t capacity, int32_t* out_count, int64_t* out_version);
+// Writes the logical position at which frame `frame_id` draws the coordinate
+// on its ground, terrain included, and the drawn ground's elevation in meters
+// there. Returns MAP_TEXTURE_ERROR_INVALID_ARGUMENT if the frame isn't kept or
+// the projection fails.
+MAP_TEXTURE_EXPORT int32_t map_texture_frame_project(int64_t handle,
+                                                     int64_t frame_id,
+                                                     double latitude,
+                                                     double longitude,
+                                                     double* out_x,
+                                                     double* out_y,
+                                                     double* out_elevation);
+// Writes the coordinate on frame `frame_id`'s ground, terrain included, at a
+// logical position. Returns MAP_TEXTURE_ERROR_INVALID_ARGUMENT if the frame
+// isn't kept or the projection finds no coordinate.
+MAP_TEXTURE_EXPORT int32_t map_texture_frame_unproject(int64_t handle,
+                                                       int64_t frame_id,
+                                                       double x, double y,
+                                                       double* out_latitude,
+                                                       double* out_longitude);
 // For tests: writes to `out_x` and `out_y` the logical position at which
 // MapLibre's projection of the view of the last frame the map rendered places
 // the coordinate. Returns MAP_TEXTURE_ERROR_INVALID_ARGUMENT before the first

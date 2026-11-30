@@ -5,6 +5,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:latlong2/latlong.dart';
 
+import '../texture/map_texture_controller.dart';
 import 'mapigrade_frame.dart';
 
 /// How a marker aligns with the map, as MapLibre's `icon-pitch-alignment` and
@@ -145,6 +146,14 @@ class RenderMapigradeMarkers extends RenderBox
   MapigradeFrame? _placedFrame;
   List<_Placement>? _placements;
 
+  // The marker list as last sent to the map, which converts it for each frame
+  // it renders, and the list's version.
+  static int _lastList = 0;
+  final int _list = ++_lastList;
+  MapTextureController? _sentTo;
+  List<LatLng> _sent = const [];
+  int _sentVersion = 0;
+
   /// The displayed frames that the markers follow.
   set frames(ValueListenable<MapigradeFrame?>? value) {
     if (identical(value, _frames)) return;
@@ -168,7 +177,23 @@ class RenderMapigradeMarkers extends RenderBox
   @override
   void detach() {
     _frames?.removeListener(_onFrame);
+    _sendMarkers(null, const []);
     super.detach();
+  }
+
+  // Sends [coordinates] to [ground] if they changed, and removes the list from
+  // a map that it was sent to before.
+  void _sendMarkers(MapTextureController? ground, List<LatLng> coordinates) {
+    if (identical(ground, _sentTo) && listEquals(coordinates, _sent)) return;
+    final previous = _sentTo;
+    if (previous != null && !identical(previous, ground)) {
+      if (!previous.isDisposed) previous.setMarkers(_list, const []);
+    }
+    _sentTo = ground;
+    _sent = coordinates;
+    _sentVersion = ground == null || ground.isDisposed
+        ? 0
+        : ground.setMarkers(_list, coordinates);
   }
 
   @override
@@ -211,19 +236,53 @@ class RenderMapigradeMarkers extends RenderBox
     _placedFrame = frame;
     final placements = <_Placement>[];
     if (frame != null) {
-      final centerWorld = frame.centerWorld;
-      final centerW = frame.clipOfWorld(centerWorld.dx, centerWorld.dy, 0).w;
-      var index = 0;
+      final markers = <(RenderBox, MapigradeMarker)>[];
       var child = firstChild;
       while (child != null) {
         final data = child.parentData! as MarkerParentData;
-        final marker = data.marker;
-        if (marker != null) {
-          final placement = _placeMarker(frame, marker, child, centerW, index);
-          if (placement != null) placements.add(placement);
-        }
-        index++;
+        if (data.marker case final marker?) markers.add((child, marker));
         child = data.nextSibling;
+      }
+      final ground = frame.ground;
+      _sendMarkers(ground, [
+        for (final (_, marker) in markers) marker.coordinate,
+      ]);
+      // The frame's positions belong to the current list only if the frame was
+      // rendered after the list was sent; otherwise each marker is looked up.
+      var positions = ground?.markerPositions(
+        frame.frameId,
+        _list,
+        markers.length,
+      );
+      if (positions != null &&
+          (positions.version != _sentVersion ||
+              positions.points.length != 3 * markers.length)) {
+        positions = null;
+      }
+      final centerWorld = frame.centerWorld;
+      final centerW = frame.clipOfWorld(centerWorld.dx, centerWorld.dy, 0).w;
+      for (var index = 0; index < markers.length; ++index) {
+        final (child, marker) = markers[index];
+        final ({double x, double y, double elevation})? onGround;
+        if (positions != null) {
+          final p = positions.points;
+          onGround = (
+            x: p[3 * index],
+            y: p[3 * index + 1],
+            elevation: p[3 * index + 2],
+          );
+        } else {
+          onGround = ground?.frameProject(frame.frameId, marker.coordinate);
+        }
+        final placement = _placeMarker(
+          frame,
+          marker,
+          child,
+          centerW,
+          index,
+          onGround,
+        );
+        if (placement != null) placements.add(placement);
       }
       placements.sort((a, b) {
         final byDistance = b.distance.compareTo(a.distance);
@@ -233,22 +292,28 @@ class RenderMapigradeMarkers extends RenderBox
     return _placements = placements;
   }
 
+  // Places [marker] at its position on the frame's ground, [onGround], or
+  // without it on the plane at altitude 0.
   _Placement? _placeMarker(
     MapigradeFrame frame,
     MapigradeMarker marker,
     RenderBox child,
     double centerW,
     int index,
+    ({double x, double y, double elevation})? onGround,
   ) {
-    final clip = frame.clipOf(marker.coordinate);
+    final elevation = onGround?.elevation ?? 0;
+    final clip = frame.clipOf(marker.coordinate, altitude: elevation);
     if (!frame.withinDepth(clip)) return null;
     final anchor = marker.alignment.alongSize(child.size);
     final bearing = frame.camera.bearing! * math.pi / 180;
     final Matrix4 transform;
     if (marker.pitchAlignment == MarkerAlignment.map) {
-      transform = _groundTransform(frame, marker, anchor, bearing);
+      transform = _groundTransform(frame, marker, anchor, bearing, elevation);
     } else {
-      final position = frame.positionOfClip(clip);
+      final position = onGround == null
+          ? frame.positionOfClip(clip)
+          : Offset(onGround.x, onGround.y);
       final scale = marker.scaleWithPerspective ? centerW / clip.w : 1.0;
       transform = Matrix4.translationValues(position.dx, position.dy, 0);
       if (marker.rotationAlignment == MarkerAlignment.map) {
@@ -262,14 +327,16 @@ class RenderMapigradeMarkers extends RenderBox
     return _Placement(child, transform, clip.w, index);
   }
 
-  // Maps the child's logical pixels to the ground at the marker's
-  // coordinate: one pixel to the ground length of one logical pixel at the
-  // camera's center, then the frame's matrix, then the viewport.
+  // Maps the child's logical pixels to the horizontal plane at [elevation]
+  // meters through the marker's coordinate (D264): one pixel to the ground
+  // length of one logical pixel at the camera's center, then the frame's
+  // matrix, then the viewport.
   Matrix4 _groundTransform(
     MapigradeFrame frame,
     MapigradeMarker marker,
     Offset anchor,
     double bearing,
+    double elevation,
   ) {
     final world = frame.clipOfWorldPoint(marker.coordinate);
     final unit = 1 / frame.worldSizeInPixels;
@@ -296,7 +363,7 @@ class RenderMapigradeMarkers extends RenderBox
       0, //
       world.dx - anchor.dx * rightX - anchor.dy * downX,
       world.dy - anchor.dx * rightY - anchor.dy * downY,
-      0,
+      elevation,
       1,
     );
     final w = frame.size.width, h = frame.size.height;
