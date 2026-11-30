@@ -4530,7 +4530,7 @@ limitations under the License.
 
 ## Apache License 2.0 (Apache-2.0)
 
-Used by: bytemuck 1.25.2, bytemuck_derive 1.12.1, safe_arch 0.7.4
+Used by: bytemuck 1.25.2, bytemuck_derive 1.12.1, safe_arch 0.7.4, safe_arch 1.2.0
 
 ```
 Apache License
@@ -5007,7 +5007,7 @@ third-party archives.
 
 ## Apache License 2.0 (Apache-2.0)
 
-Used by: ab_glyph_rasterizer 0.1.10, earcut 0.4.12, enum_dispatch 0.3.13, etagere 0.3.0, fast-mvt 0.7.3, fast-mvt 0.8.1, fdeflate 0.3.7, geo 0.33.1, geo-index 0.4.0, geo-traits 0.3.0, half 2.7.1, i_overlay 4.5.2, image-webp 0.2.4, itoa 1.0.18, jni 0.22.4, jni-macros 0.22.4, jni-sys-macros 0.4.1, libc 0.2.191, miniz_oxide 0.8.9, miniz_oxide 0.9.1, mlt-core 0.24.0, naga 30.0.1, naga-types 30.0.1, num_enum 0.7.6, num_enum_derive 0.7.6, proc-macro2 1.0.107, quote 1.0.47, rand 0.10.3, raw-window-handle 0.6.2, rstar 0.12.2, rustc-hash 2.1.3, rustversion 1.0.23, serde 1.0.229, serde_core 1.0.229, serde_derive 1.0.229, serde_json 1.0.154, sif-itree 0.4.1, simdutf8 0.1.5, spirv 0.4.0+sdk-1.4.341.0, syn 2.0.119, syn 3.0.9, thiserror 1.0.69, thiserror 2.0.21, thiserror-impl 1.0.69, thiserror-impl 2.0.21, unicode-ident 1.0.27, usize_cast 1.1.0, wide 0.7.33
+Used by: ab_glyph_rasterizer 0.1.10, earcut 0.4.12, enum_dispatch 0.3.13, etagere 0.3.0, fast-mvt 0.7.3, fast-mvt 0.8.1, fdeflate 0.3.7, geo 0.33.1, geo-index 0.4.0, geo-traits 0.3.0, half 2.7.1, i_overlay 4.5.2, image-webp 0.2.4, itoa 1.0.18, jni 0.22.4, jni-macros 0.22.4, jni-sys-macros 0.4.1, libc 0.2.191, miniz_oxide 0.8.9, miniz_oxide 0.9.1, mlt-core 0.24.0, naga 30.0.1, naga-types 30.0.1, num_enum 0.7.6, num_enum_derive 0.7.6, pin-project-lite 0.2.17, proc-macro2 1.0.107, quote 1.0.47, rand 0.10.3, raw-window-handle 0.6.2, rstar 0.12.2, rustc-hash 2.1.3, rustversion 1.0.23, serde 1.0.229, serde_core 1.0.229, serde_derive 1.0.229, serde_json 1.0.154, sif-itree 0.4.1, simdutf8 0.1.5, spirv 0.4.0+sdk-1.4.341.0, syn 2.0.119, syn 3.0.9, thiserror 1.0.69, thiserror 2.0.21, thiserror-impl 1.0.69, thiserror-impl 2.0.21, unicode-ident 1.0.27, usize_cast 1.1.0, wide 0.7.33
 
 ```
 Apache License
@@ -5088,7 +5088,7 @@ limitations under the License.
 
 ## BSD 2-Clause "Simplified" License (BSD-2-Clause)
 
-Used by: mln-rs-builtins 0.0.19, mln-rs-engine 0.0.19, mln-rs-gfx 0.0.19, mln-rs-gl 0.0.19, mln-rs-glsl 0.0.19, mln-rs-location-puck 0.0.19, mln-rs-style 0.0.19, mln-rs-vulkan 0.0.19, mln-rs-wire 0.0.19, mln-rs-wire-derive 0.0.19
+Used by: mln-rs-builtins 0.0.21, mln-rs-engine 0.0.21, mln-rs-gfx 0.0.21, mln-rs-gl 0.0.21, mln-rs-glsl 0.0.21, mln-rs-location-puck 0.0.21, mln-rs-style 0.0.21, mln-rs-vulkan 0.0.21, mln-rs-wire 0.0.21, mln-rs-wire-derive 0.0.21
 
 ```
 BSD 2-Clause License
@@ -5123,7 +5123,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ## BSD 2-Clause "Simplified" License (BSD-2-Clause)
 
-Used by: mln-rs-c 0.0.19
+Used by: mln-rs-c 0.0.21
 
 ```
 BSD 2-Clause License
@@ -5155,7 +5155,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ## BSD 2-Clause "Simplified" License (BSD-2-Clause)
 
-Used by: mln-rs-runtime 0.0.19
+Used by: mln-rs-runtime 0.0.21
 
 ```
 Copyright (c) <year> <owner> 
@@ -5260,7 +5260,7 @@ DEALINGS IN THE SOFTWARE.
 
 ## ISC License (ISC)
 
-Used by: mln-rs-geometry 0.0.19, mln-rs-style 0.0.19
+Used by: mln-rs-geometry 0.0.21, mln-rs-style 0.0.21
 
 ```
 Copyright (c) 2016, Mapbox
@@ -5324,7 +5324,7 @@ THIS SOFTWARE.
 
 ## ISC License (ISC)
 
-Used by: mln-rs-builtins 0.0.19
+Used by: mln-rs-builtins 0.0.21
 
 ```
 ISC License
@@ -5370,6 +5370,39 @@ Used by: bytes 1.12.1
 
 ```
 Copyright (c) 2018 Carl Lerche
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+```
+
+## MIT License (MIT)
+
+Used by: tracing 0.1.44, tracing-core 0.1.36, tracing-log 0.2.0
+
+```
+Copyright (c) 2019 Tokio Contributors
 
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated
@@ -5919,6 +5952,35 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ## MIT License (MIT)
 
+Used by: tracing-core 0.1.36
+
+```
+The MIT License (MIT)
+
+Copyright (c) 2014 Mathijs van de Nes
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+```
+
+## MIT License (MIT)
+
 Used by: byteorder 1.5.0, byteorder-lite 0.1.0, memchr 2.8.3
 
 ```
@@ -6039,7 +6101,7 @@ SOFTWARE.
 
 ## Unicode License v3 (Unicode-3.0)
 
-Used by: mln-rs-engine 0.0.19
+Used by: mln-rs-engine 0.0.21
 
 ```
 The Unicode tables in src/text (arabic_tables.rs, bidi_mirroring.rs) are

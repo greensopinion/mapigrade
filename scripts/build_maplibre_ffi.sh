@@ -15,6 +15,18 @@
 #                                                  # slices
 #   scripts/build_maplibre_ffi.sh android-arm64    # one Android preset; the
 #                                                  # xcframework is unchanged
+#   scripts/build_maplibre_ffi.sh --checkout-only  # check out the pinned commit
+#                                                  # and install the FFI's tools;
+#                                                  # scripts/build_hosted_ffi.sh
+#                                                  # builds from there
+#
+# MAPLIBRE_FFI_REPO may be a fork, such as greensopinion/maplibre-native-ffi,
+# whose commit no upstream branch contains: the script fetches the commit from
+# that URL, whatever the checkout's origin is. Each install's BUILD_INFO states
+# the FFI commit, the preset and the mln-rs commit that the build used (design
+# D275 of the hosted-ffi-builds change). The script fails when that mln-rs
+# commit differs from the one the FFI commit records, or from
+# MAPLIBRE_MLN_RS_COMMIT when the lock sets it.
 #
 # Requires: git, Xcode with the macOS and iOS SDKs, and mise
 # (https://mise.jdx.dev). The script trusts the FFI checkout's mise
@@ -32,16 +44,24 @@ src_dir="$repo_root/third_party/maplibre-native-ffi-src"
 out_dir="$repo_root/third_party/maplibre-native-ffi"
 fw_name=MaplibreNativeC
 
+checkout_only=false
+if [[ ${1:-} == --checkout-only ]]; then
+  checkout_only=true
+  shift
+fi
+
 read -r -a all_presets <<< "$MAPLIBRE_FFI_PRESETS"
 read -r -a android_presets <<< "$MAPLIBRE_FFI_ANDROID_PRESETS"
-if [[ $# -gt 0 ]]; then
+if [[ "$checkout_only" == true ]]; then
+  presets=()
+elif [[ $# -gt 0 ]]; then
   presets=("$@")
 else
   presets=("${all_presets[@]}" "${android_presets[@]}")
 fi
 build_apple=false
 build_android=false
-for preset in "${presets[@]}"; do
+for preset in ${presets[@]+"${presets[@]}"}; do
   if [[ " ${all_presets[*]} " == *" $preset "* ]]; then
     build_apple=true
   elif [[ " ${android_presets[*]} " == *" $preset "* ]]; then
@@ -55,8 +75,18 @@ done
 if [[ ! -d "$src_dir/.git" ]]; then
   git clone "$MAPLIBRE_FFI_REPO" "$src_dir"
 fi
-git -C "$src_dir" fetch --quiet origin "$MAPLIBRE_FFI_COMMIT" || true
+if ! git -C "$src_dir" cat-file -e "$MAPLIBRE_FFI_COMMIT^{commit}" 2>/dev/null; then
+  if ! git -C "$src_dir" fetch --quiet "$MAPLIBRE_FFI_REPO" "$MAPLIBRE_FFI_COMMIT"; then
+    echo "can't fetch $MAPLIBRE_FFI_COMMIT from $MAPLIBRE_FFI_REPO" >&2
+    exit 1
+  fi
+fi
 git -C "$src_dir" checkout --quiet --detach "$MAPLIBRE_FFI_COMMIT"
+recorded_mln_rs="$(git -C "$src_dir" ls-tree "$MAPLIBRE_FFI_COMMIT" third_party/mln-rs | awk '{print $3}')"
+if [[ -n "${MAPLIBRE_MLN_RS_COMMIT:-}" && "$MAPLIBRE_MLN_RS_COMMIT" != "$recorded_mln_rs" ]]; then
+  echo "the lock's MAPLIBRE_MLN_RS_COMMIT is $MAPLIBRE_MLN_RS_COMMIT, but $MAPLIBRE_FFI_COMMIT records mln-rs $recorded_mln_rs" >&2
+  exit 1
+fi
 
 # The FFI's tasks sync its submodules (mln-rs and the headers it needs) and
 # apply its patches to them before each build. Its bootstrap also installs
@@ -65,6 +95,10 @@ git -C "$src_dir" checkout --quiet --detach "$MAPLIBRE_FFI_COMMIT"
 cd "$src_dir"
 mise trust --quiet "$src_dir/.config/mise.toml"
 mise bootstrap --yes --only tools
+if [[ "$checkout_only" == true ]]; then
+  echo "Checked out $MAPLIBRE_FFI_COMMIT in $src_dir"
+  exit 0
+fi
 if [[ "$build_android" == true ]]; then
   export ANDROID_HOME="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
 fi
@@ -78,6 +112,14 @@ for preset in "${presets[@]}"; do
   fi
   end=$(date +%s)
 
+  # The build checks out the submodule; a stale or edited checkout would build
+  # another mln-rs than the FFI commit records.
+  built_mln_rs="$(git -C "$src_dir/third_party/mln-rs" rev-parse HEAD)"
+  if [[ "$built_mln_rs" != "$recorded_mln_rs" ]]; then
+    echo "$preset built mln-rs $built_mln_rs, but $MAPLIBRE_FFI_COMMIT records mln-rs $recorded_mln_rs" >&2
+    exit 1
+  fi
+
   rm -rf "${out_dir:?}/$preset"
   mkdir -p "$out_dir/$preset"
   cp -R "$src_dir/build/$preset/install/." "$out_dir/$preset/"
@@ -87,7 +129,7 @@ for preset in "${presets[@]}"; do
   if [[ -d "$out_dir/$preset/Frameworks/$fw_name.framework" ]]; then
     codesign --force --sign - "$out_dir/$preset/Frameworks/$fw_name.framework"
   fi
-  printf '%s %s\n' "$MAPLIBRE_FFI_COMMIT" "$preset" > "$out_dir/$preset/BUILD_INFO"
+  printf '%s %s %s\n' "$MAPLIBRE_FFI_COMMIT" "$preset" "$built_mln_rs" > "$out_dir/$preset/BUILD_INFO"
   echo "Built $preset at $MAPLIBRE_FFI_COMMIT in $((end - start)) s"
   for lib in "$out_dir/$preset"/lib/libmaplibre-native-c.{dylib,so}; do
     if [[ -e "$lib" ]]; then
@@ -104,7 +146,7 @@ fi
 # the xcframework.
 fw_args=()
 for preset in "${all_presets[@]}"; do
-  if [[ "$(cat "$out_dir/$preset/BUILD_INFO" 2>/dev/null)" == "$MAPLIBRE_FFI_COMMIT $preset" ]]; then
+  if [[ "$(cut -d' ' -f1,2 "$out_dir/$preset/BUILD_INFO" 2>/dev/null)" == "$MAPLIBRE_FFI_COMMIT $preset" ]]; then
     fw_args+=(-framework "$out_dir/$preset/Frameworks/$fw_name.framework")
   else
     echo "Not in the xcframework (not built at the pinned commit): $preset" >&2

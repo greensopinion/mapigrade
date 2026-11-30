@@ -1,21 +1,24 @@
 #!/usr/bin/env bash
-# Downloads the MapLibre Native FFI release tarballs that the package uses, and
-# the release's SHA256SUMS, for MAPLIBRE_FFI_VERSION in
-# packages/mapigrade/maplibre_ffi.lock, into
-# third_party/maplibre-native-ffi-release/<version>/ (design D106 of the
-# publish-readiness change). It checks every tarball against SHA256SUMS, and
+# Downloads the MapLibre Native FFI tarballs that the package uses, and their
+# SHA256SUMS, from MAPLIBRE_FFI_ASSETS_URL in
+# packages/mapigrade/maplibre_ffi.lock (design D106 of the publish-readiness
+# change). For a release pin it writes them into
+# third_party/maplibre-native-ffi-release/<MAPLIBRE_FFI_VERSION>/, and for a
+# hosted pin into third_party/maplibre-native-ffi-release/<MAPLIBRE_FFI_HOSTED_TAG>/:
+# a hosted build has the asset names of a release (design D270 of the
+# hosted-ffi-builds change). It checks every tarball against SHA256SUMS, and
 # skips a file that is already present and, for a tarball, matches SHA256SUMS.
 #
 #   scripts/fetch_ffi_release.sh
 #   scripts/fetch_ffi_release.sh unstable-native-snapshot
 #
-# A release tag as argument fetches that release into
+# An upstream release tag as argument fetches that release into
 # third_party/maplibre-native-ffi-release/<tag>/ in place of the pinned
 # version. Stage 0 of the change uses it for unstable-native-snapshot, whose
 # assets upstream replaces: delete the directory to fetch a newer snapshot.
 #
 # The tarballs are maplibre-native-c-<preset>.tar.gz for the presets in
-# MAPLIBRE_FFI_PRESETS and MAPLIBRE_FFI_ANDROID_PRESETS. The script also
+# MAPLIBRE_FFI_PINNED_PRESETS. The script also
 # downloads the release's MaplibreNativeC.xcframework.zip and unpacks it into
 # MaplibreNativeC.xcframework/ next to the tarballs, for the native tests in
 # packages/mapigrade/test/native/ (design D186 of the
@@ -34,16 +37,18 @@ repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$repo_root/packages/mapigrade/maplibre_ffi.lock"
 
 if [[ $# -gt 0 ]]; then
-  release_tag=$1
   release_name=$1
+  release_url="https://github.com/maplibre/maplibre-native-ffi/releases/download/$1"
+elif [[ "$MAPLIBRE_FFI_PIN" == hosted ]]; then
+  release_name=$MAPLIBRE_FFI_HOSTED_TAG
+  release_url=$MAPLIBRE_FFI_ASSETS_URL
 else
-  release_tag="v$MAPLIBRE_FFI_VERSION"
   release_name=$MAPLIBRE_FFI_VERSION
+  release_url=$MAPLIBRE_FFI_ASSETS_URL
 fi
-release_url="https://github.com/maplibre/maplibre-native-ffi/releases/download/$release_tag"
 release_dir="$repo_root/third_party/maplibre-native-ffi-release/$release_name"
 
-read -r -a presets <<< "$MAPLIBRE_FFI_PRESETS $MAPLIBRE_FFI_ANDROID_PRESETS"
+read -r -a presets <<< "$MAPLIBRE_FFI_PINNED_PRESETS"
 
 # Downloads a release asset to $release_dir/$1, through a temporary file, so
 # that an interrupted download leaves no file behind.

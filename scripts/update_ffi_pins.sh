@@ -4,10 +4,10 @@
 # packages/mapigrade/darwin/mapigrade/Package.swift (design D99
 # and D102 of the publish-readiness change). Run it after changing either value
 # in the lock file; packages/mapigrade/test/ffi_pins_test.dart fails
-# while the two files disagree. While the lock names neither a release nor a
-# hosted build (design D252 of the apple-only-beta-release change), both values
-# are empty, and Package.swift then fails without a local FFI build, with a
-# message that names scripts/build_maplibre_ffi.sh.
+# while the two files disagree. scripts/pin_ffi.sh runs it after it writes the
+# lock (design D273 of the hosted-ffi-builds change). When both values are
+# empty, Package.swift fails without a local FFI build, with a message that
+# names scripts/build_maplibre_ffi.sh.
 #
 #   scripts/update_ffi_pins.sh
 #
@@ -21,7 +21,11 @@ package_swift="$repo_root/packages/mapigrade/darwin/mapigrade/Package.swift"
 
 if [[ -z "$MAPLIBRE_FFI_XCFRAMEWORK_URL" && -z "$MAPLIBRE_FFI_XCFRAMEWORK_CHECKSUM" ]]; then
   echo "The lock file names no FFI release; writing an empty URL and checksum"
-elif [[ ! "$MAPLIBRE_FFI_XCFRAMEWORK_URL" =~ ^https://[^\"\|]+$ ]]; then
+# An http URL of this machine is allowed for a hosted build that
+# scripts/pin_ffi.sh pins from a local server before the upload
+# (PIN_FFI_ASSETS_URL); Swift Package Manager refuses it, so such a pin tests
+# only the Android build and the scripts.
+elif [[ ! "$MAPLIBRE_FFI_XCFRAMEWORK_URL" =~ ^(https://|http://(127\.0\.0\.1|localhost)(:[0-9]+)?/)[^\"\|]+$ ]]; then
   echo "MAPLIBRE_FFI_XCFRAMEWORK_URL in the lock file isn't an https URL: '$MAPLIBRE_FFI_XCFRAMEWORK_URL'" >&2
   exit 1
 elif [[ ! "$MAPLIBRE_FFI_XCFRAMEWORK_CHECKSUM" =~ ^[0-9a-f]{64}$ ]]; then

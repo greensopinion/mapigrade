@@ -3,20 +3,30 @@
 // src/main/cpp/, linked against the MapLibre Native FFI library
 // libmaplibre-native-c.so.
 //
-// The FFI comes from one of two places (design D100 and D103 of the
-// publish-readiness change):
+// The FFI comes from one of three places (design D100 and D103 of the
+// publish-readiness change, D272 of the hosted-ffi-builds change):
 //
-// - Release mode: the runtime AAR of the FFI release in ../maplibre_ffi.lock,
-//   from Maven Central. The AAR gives the APK the library for arm64-v8a,
-//   armeabi-v7a and x86_64. CMake finds the library and its headers through
-//   the AAR's Prefab module maplibre-native-c. While the lock names no release
-//   (design D219 of the port-ffi-gesture-recognizer change), release mode
-//   fails.
 // - Local mode, when the Gradle property mapigrade.ffiDir names an existing
 //   directory: the output of scripts/build_maplibre_ffi.sh in that directory,
 //   for the ABIs of the Android presets it installed. The plugin packages the
 //   library itself. The example and the test harness set the property in their
 //   android/gradle.properties.
+// - Release mode, when ../maplibre_ffi.lock has a release pin: the runtime AAR
+//   of the FFI release, from Maven Central. The AAR gives the APK the library
+//   for arm64-v8a, armeabi-v7a and x86_64. CMake finds the library and its
+//   headers through the AAR's Prefab module maplibre-native-c.
+// - Hosted mode, when the lock has a hosted pin: the Android archive of each
+//   preset of the hosted build, downloaded from the lock's URL while Gradle
+//   configures the project, checked against the lock's SHA-256, and unpacked
+//   into <Gradle user home>/caches/mapigrade-ffi/<sha256>/, which later builds
+//   reuse without a download. The build then uses the archives as local mode
+//   uses a local build.
+import java.net.URI
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
+import java.security.MessageDigest
+
 group = "com.greensopinion.mapigrade"
 version = "1.0-SNAPSHOT"
 
@@ -35,7 +45,8 @@ buildscript {
 
 val ffiLock = projectDir.resolve("../maplibre_ffi.lock").readLines()
 fun ffiLockValue(key: String) =
-    ffiLock.first { it.startsWith("$key=") }.substringAfter("=")
+    ffiLock.first { it.startsWith("$key=") }.substringAfter("=").trim('"')
+val ffiPin = ffiLockValue("MAPLIBRE_FFI_PIN")
 val ffiVersion = ffiLockValue("MAPLIBRE_FFI_VERSION")
 val ffiRuntime =
     "org.maplibre.nativeffi:maplibre-native-ffi-runtime-opengl-android:$ffiVersion"
@@ -44,6 +55,7 @@ val ffiRuntime =
 val ffiPresetAbis = mapOf(
     "android-arm64" to "arm64-v8a",
     "android-arm" to "armeabi-v7a",
+    "android-x86" to "x86",
     "android-x64" to "x86_64",
 )
 val releaseAbis = listOf("arm64-v8a", "armeabi-v7a", "x86_64")
@@ -54,29 +66,96 @@ val localFfiDir: File? =
     (findProperty("mapigrade.ffiDir") as String?)
         ?.let { rootProject.projectDir.resolve(it).canonicalFile }
         ?.takeIf { it.isDirectory }
-// The installed Android presets, by ABI.
+
+// Downloads the Android archive at url into the cache, checks its SHA-256, and
+// unpacks it, unless an earlier build did. Returns the directory that holds the
+// archive's top-level directory.
+fun hostedArchive(url: String, sha256: String): File {
+    val dir = gradle.gradleUserHomeDir.resolve("caches/mapigrade-ffi/$sha256")
+    val complete = dir.resolve(".complete")
+    if (complete.isFile) return dir
+    dir.deleteRecursively()
+    dir.mkdirs()
+    val archive = dir.resolve("archive.tar.gz")
+    val client = HttpClient.newBuilder()
+        .followRedirects(HttpClient.Redirect.NORMAL)
+        .build()
+    val response = client.send(
+        HttpRequest.newBuilder(URI(url)).build(),
+        HttpResponse.BodyHandlers.ofFile(archive.toPath()))
+    check(response.statusCode() == 200) {
+        "mapigrade: can't download the MapLibre Native FFI archive $url (HTTP ${response.statusCode()})"
+    }
+    val digest = MessageDigest.getInstance("SHA-256")
+    archive.inputStream().use { input ->
+        val buffer = ByteArray(1 shl 16)
+        while (true) {
+            val count = input.read(buffer)
+            if (count < 0) break
+            digest.update(buffer, 0, count)
+        }
+    }
+    val actual = digest.digest().joinToString("") { "%02x".format(it) }
+    if (actual != sha256) {
+        dir.deleteRecursively()
+        throw GradleException(
+            "mapigrade: the MapLibre Native FFI archive $url has the SHA-256 $actual, " +
+                "but maplibre_ffi.lock expects $sha256")
+    }
+    copy {
+        from(tarTree(resources.gzip(archive)))
+        into(dir)
+    }
+    archive.delete()
+    complete.writeText(url + "\n")
+    return dir
+}
+
+// The Android presets of the local build or of the hosted build, by ABI.
 val localPresets: Map<String, File> =
-    if (localFfiDir == null) {
-        emptyMap()
-    } else {
+    if (localFfiDir != null) {
         ffiPresetAbis
             .map { (preset, abi) -> abi to localFfiDir.resolve(preset) }
             .filter { (_, dir) -> dir.resolve("lib/libmaplibre-native-c.so").isFile }
             .toMap()
+    } else if (ffiPin == "hosted") {
+        val assetsUrl = ffiLockValue("MAPLIBRE_FFI_ASSETS_URL")
+        ffiLockValue("MAPLIBRE_FFI_ANDROID_CHECKSUMS")
+            .split(" ")
+            .filter { it.isNotEmpty() }
+            .associate { entry ->
+                val (preset, sha256) = entry.split(":", limit = 2)
+                val abi = checkNotNull(ffiPresetAbis[preset]) {
+                    "maplibre_ffi.lock names the Android preset $preset, which has no ABI"
+                }
+                val name = "maplibre-native-c-$preset"
+                abi to hostedArchive("$assetsUrl/$name.tar.gz", sha256).resolve(name)
+            }
+    } else {
+        emptyMap()
     }
+// Whether the plugin packages the FFI library itself, from localPresets, as
+// opposed to taking it from the release's AAR.
+val packagesFfiLibrary = localFfiDir != null || ffiPin == "hosted"
 if (localFfiDir != null) {
     check(localPresets.isNotEmpty()) {
         "mapigrade.ffiDir ($localFfiDir) has no Android preset; run scripts/build_maplibre_ffi.sh android-arm64"
     }
     logger.lifecycle(
         "mapigrade: MapLibre Native FFI local build in $localFfiDir, ABIs ${localPresets.keys.joinToString()}")
+} else if (ffiPin == "hosted") {
+    check(localPresets.isNotEmpty()) {
+        "maplibre_ffi.lock pins a hosted build without Android archives, so mapigrade doesn't support Android; build the FFI with scripts/build_maplibre_ffi.sh and set the Gradle property mapigrade.ffiDir"
+    }
+    logger.lifecycle(
+        "mapigrade: MapLibre Native FFI hosted build ${ffiLockValue("MAPLIBRE_FFI_HOSTED_TAG")}, ABIs ${localPresets.keys.joinToString()}")
 } else {
-    check(ffiVersion.isNotEmpty()) {
-        "maplibre_ffi.lock names no MapLibre Native FFI release; build the FFI with scripts/build_maplibre_ffi.sh and set the Gradle property mapigrade.ffiDir"
+    check(ffiPin == "release" && ffiVersion.isNotEmpty()) {
+        "maplibre_ffi.lock has neither a release pin nor a hosted pin; run scripts/pin_ffi.sh"
     }
     logger.lifecycle("mapigrade: MapLibre Native FFI $ffiVersion from Maven Central")
 }
-val abis = if (localFfiDir != null) localPresets.keys.toList() else releaseAbis
+val abis = if (packagesFfiLibrary) localPresets.keys.toList() else releaseAbis
 
 repositories {
     google()
@@ -110,7 +189,7 @@ android {
 
     // Release mode: CMake finds the FFI through the runtime AAR's Prefab module.
     buildFeatures {
-        prefab = localFfiDir == null
+        prefab = !packagesFfiLibrary
     }
 
     defaultConfig {
@@ -145,7 +224,7 @@ kotlin {
     }
 }
 
-// Copies libmaplibre-native-c.so of each local preset into
+// Copies libmaplibre-native-c.so of each local or hosted preset into
 // outputDirectory/<abi>/, the layout that jniLibs and CMake expect.
 abstract class CopyFfiLibrary : DefaultTask() {
     @get:Input
@@ -168,7 +247,7 @@ abstract class CopyFfiLibrary : DefaultTask() {
     }
 }
 
-if (localFfiDir != null) {
+if (packagesFfiLibrary) {
     val copyFfiLibrary = tasks.register<CopyFfiLibrary>("copyMapLibreNativeFfi") {
         abis.set(localPresets.keys.toList())
         libraries.from(localPresets.values.map { it.resolve("lib/libmaplibre-native-c.so") })
@@ -192,7 +271,7 @@ if (localFfiDir != null) {
 }
 
 dependencies {
-    if (localFfiDir == null) {
+    if (!packagesFfiLibrary) {
         implementation(ffiRuntime)
     }
 }

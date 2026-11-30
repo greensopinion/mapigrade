@@ -2,17 +2,23 @@
 // darwin/mapigrade/Package.swift equal MAPLIBRE_FFI_XCFRAMEWORK_URL and
 // MAPLIBRE_FFI_XCFRAMEWORK_CHECKSUM in maplibre_ffi.lock (design D99 of the
 // publish-readiness change). scripts/update_ffi_pins.sh writes them from the
-// lock file. Also checks that the lock names an FFI release, or that the
-// package is a prerelease that may do without one (design D252 of the
-// apple-only-beta-release change).
+// lock file. Also checks that the lock's pin can be published with the
+// package's version and platforms (design D274 of the hosted-ffi-builds
+// change).
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yaml/yaml.dart';
 
-/// The value of [key] in the lock file.
-String lockValue(String lock, String key) =>
-    RegExp('^$key=(.*)\$', multiLine: true).firstMatch(lock)![1]!.trim();
+/// The value of [key] in the lock file, without surrounding double quotes.
+String lockValue(String lock, String key) {
+  final match = RegExp('^$key=(.*)\$', multiLine: true).firstMatch(lock);
+  if (match == null) throw StateError('maplibre_ffi.lock has no $key');
+  final value = match[1]!.trim();
+  return value.length >= 2 && value.startsWith('"') && value.endsWith('"')
+      ? value.substring(1, value.length - 1)
+      : value;
+}
 
 /// The string arguments named [label] in Package.swift.
 List<String> packageValues(String package, String label) => [
@@ -26,31 +32,73 @@ List<String> packageValues(String package, String label) => [
 const _hostedPrefix =
     'https://github.com/greensopinion/mapigrade/releases/download/';
 
-/// Why [lock] and [pubspec] can't be published: a stable version needs an FFI
-/// release, and a prerelease without one must not declare Android and must
-/// take the xcframework from a release asset of this repository.
+/// Why [lock] and [pubspec] can't be published together.
+///
+/// A release pin names a release and no hosted build. A hosted pin needs a
+/// prerelease version, assets among the release assets of
+/// greensopinion/mapigrade under its tag, one Android checksum for each
+/// Android preset, and the android plugin platform if and only if it has
+/// Android checksums.
 List<String> releaseProblems(String lock, String pubspec) {
-  if (lockValue(lock, 'MAPLIBRE_FFI_VERSION').isNotEmpty) return [];
   final yaml = loadYaml(pubspec) as YamlMap;
   final version = '${yaml['version']}';
   final platforms =
       ((yaml['flutter'] as YamlMap)['plugin'] as YamlMap)['platforms']
           as YamlMap;
-  final url = lockValue(lock, 'MAPLIBRE_FFI_XCFRAMEWORK_URL');
-  if (!RegExp(r'^\d+\.\d+\.\d+-').hasMatch(version)) {
-    return [
-      'maplibre_ffi.lock names no MapLibre Native FFI release, which the '
-          'stable version $version needs',
-    ];
+  final pin = lockValue(lock, 'MAPLIBRE_FFI_PIN');
+  final release = lockValue(lock, 'MAPLIBRE_FFI_VERSION');
+  final tag = lockValue(lock, 'MAPLIBRE_FFI_HOSTED_TAG');
+  final checksums = lockValue(lock, 'MAPLIBRE_FFI_ANDROID_CHECKSUMS');
+  switch (pin) {
+    case 'release':
+      return [
+        if (release.isEmpty) 'the release pin names no release version',
+        if (tag.isNotEmpty) 'the release pin names the hosted build $tag',
+        if (checksums.isNotEmpty)
+          'the release pin has Android checksums: $checksums',
+      ];
+    case 'hosted':
+      final prefix = '$_hostedPrefix$tag/';
+      final assetsUrl = lockValue(lock, 'MAPLIBRE_FFI_ASSETS_URL');
+      final xcframeworkUrl = lockValue(lock, 'MAPLIBRE_FFI_XCFRAMEWORK_URL');
+      final androidPresets = {
+        for (final preset in lockValue(
+          lock,
+          'MAPLIBRE_FFI_PINNED_PRESETS',
+        ).split(' '))
+          if (preset.startsWith('android-')) preset,
+      };
+      final checked = {
+        for (final entry in checksums.split(' '))
+          if (entry.isNotEmpty) entry.split(':').first,
+      };
+      final hasAndroid = checksums.isNotEmpty;
+      return [
+        if (!RegExp(r'^\d+\.\d+\.\d+-').hasMatch(version))
+          'the stable version $version needs a release pin, '
+              'but maplibre_ffi.lock pins the hosted build $tag',
+        if (tag.isEmpty) 'the hosted pin names no hosted build tag',
+        if (release.isNotEmpty) 'the hosted pin names the release $release',
+        if ('$assetsUrl/' != prefix)
+          'MAPLIBRE_FFI_ASSETS_URL is "$assetsUrl", not $prefix',
+        if (!xcframeworkUrl.startsWith(prefix))
+          'MAPLIBRE_FFI_XCFRAMEWORK_URL is "$xcframeworkUrl", not under $prefix',
+        if (hasAndroid)
+          for (final preset in androidPresets.difference(checked))
+            'MAPLIBRE_FFI_ANDROID_CHECKSUMS has no checksum for $preset',
+        for (final preset in checked.difference(androidPresets))
+          'MAPLIBRE_FFI_ANDROID_CHECKSUMS has a checksum for $preset, which '
+              'MAPLIBRE_FFI_PINNED_PRESETS doesn\'t name as an Android preset',
+        if (hasAndroid && !platforms.containsKey('android'))
+          'the hosted pin has Android archives, but the pubspec doesn\'t '
+              'declare the android plugin platform',
+        if (!hasAndroid && platforms.containsKey('android'))
+          'the hosted pin has no Android archives, but the pubspec declares '
+              'the android plugin platform',
+      ];
+    default:
+      return ['MAPLIBRE_FFI_PIN is "$pin", not release or hosted'];
   }
-  return [
-    if (platforms.containsKey('android'))
-      'the prerelease $version without an FFI release declares the android '
-          'plugin platform',
-    if (!url.startsWith(_hostedPrefix))
-      'the prerelease $version without an FFI release takes the xcframework '
-          'from "$url", not from a release asset of greensopinion/mapigrade',
-  ];
 }
 
 void main() {
@@ -63,9 +111,26 @@ void main() {
   });
 
   group('releaseProblems', () {
-    String lock({String version = '', String url = ''}) =>
-        'MAPLIBRE_FFI_VERSION=$version\n'
-        'MAPLIBRE_FFI_XCFRAMEWORK_URL=$url\n';
+    const tag = 'maplibre-native-ffi-abc1234';
+    String releaseLock() =>
+        'MAPLIBRE_FFI_PIN=release\n'
+        'MAPLIBRE_FFI_VERSION=0.202612.0\n'
+        'MAPLIBRE_FFI_HOSTED_TAG=\n'
+        'MAPLIBRE_FFI_ASSETS_URL=https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.0\n'
+        'MAPLIBRE_FFI_XCFRAMEWORK_URL=https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.0/MaplibreNativeC.xcframework.zip\n'
+        'MAPLIBRE_FFI_ANDROID_CHECKSUMS=""\n'
+        'MAPLIBRE_FFI_PINNED_PRESETS="ios-arm64 android-arm64 android-x64"\n';
+    String hostedLock({
+      String tagInUrls = tag,
+      String checksums = 'android-arm64:aa android-x64:bb',
+    }) =>
+        'MAPLIBRE_FFI_PIN=hosted\n'
+        'MAPLIBRE_FFI_VERSION=\n'
+        'MAPLIBRE_FFI_HOSTED_TAG=$tag\n'
+        'MAPLIBRE_FFI_ASSETS_URL=$_hostedPrefix$tagInUrls\n'
+        'MAPLIBRE_FFI_XCFRAMEWORK_URL=$_hostedPrefix$tagInUrls/MaplibreNativeC.xcframework.zip\n'
+        'MAPLIBRE_FFI_ANDROID_CHECKSUMS="$checksums"\n'
+        'MAPLIBRE_FFI_PINNED_PRESETS="ios-arm64 android-arm64 android-x64"\n';
     String pubspec(String version, {bool android = true}) =>
         'version: $version\n'
         'flutter:\n'
@@ -74,43 +139,72 @@ void main() {
         '${android ? '      android:\n        pluginClass: P\n' : ''}'
         '      ios:\n'
         '        pluginClass: P\n';
-    const hosted = '${_hostedPrefix}maplibre-native-ffi-4371ff6/z.zip';
 
-    test('a release version passes', () {
-      expect(
-        releaseProblems(lock(version: '0.202611.0'), pubspec('0.2.0')),
-        isEmpty,
-      );
+    test('a release pin passes', () {
+      expect(releaseProblems(releaseLock(), pubspec('0.2.0')), isEmpty);
     });
 
-    test('a stable version without a release fails', () {
-      expect(
-        releaseProblems(lock(url: hosted), pubspec('0.2.0', android: false)),
-        [contains('stable version 0.2.0')],
-      );
-    });
-
-    test('a prerelease that declares android fails', () {
-      expect(releaseProblems(lock(url: hosted), pubspec('0.2.0-beta.1')), [
-        contains('android'),
+    test('a hosted pin with a stable version fails', () {
+      expect(releaseProblems(hostedLock(), pubspec('0.2.0')), [
+        contains('stable version 0.2.0'),
       ]);
     });
 
-    test('a prerelease with an archive elsewhere fails', () {
+    test('a hosted pin with Android archives and without android fails', () {
       expect(
-        releaseProblems(
-          lock(url: 'https://example.com/z.zip'),
-          pubspec('0.2.0-beta.1', android: false),
-        ),
-        [contains('https://example.com/z.zip')],
+        releaseProblems(hostedLock(), pubspec('0.2.0-beta.2', android: false)),
+        [contains('doesn\'t declare the android plugin platform')],
       );
     });
 
-    test('a prerelease without android and with a hosted archive passes', () {
+    test('a hosted pin without Android archives and with android fails', () {
+      expect(
+        releaseProblems(hostedLock(checksums: ''), pubspec('0.2.0-beta.2')),
+        [contains('declares the android plugin platform')],
+      );
+    });
+
+    test('a hosted pin whose URLs name another tag fails', () {
       expect(
         releaseProblems(
-          lock(url: hosted),
-          pubspec('0.2.0-beta.1', android: false),
+          hostedLock(tagInUrls: 'maplibre-native-ffi-other'),
+          pubspec('0.2.0-beta.2'),
+        ),
+        [
+          contains('MAPLIBRE_FFI_ASSETS_URL'),
+          contains('MAPLIBRE_FFI_XCFRAMEWORK_URL'),
+        ],
+      );
+    });
+
+    test('a hosted pin without a checksum for a preset fails', () {
+      expect(
+        releaseProblems(
+          hostedLock(checksums: 'android-arm64:aa'),
+          pubspec('0.2.0-beta.2'),
+        ),
+        [contains('no checksum for android-x64')],
+      );
+    });
+
+    test('a checksum for a preset that isn\'t pinned fails', () {
+      expect(
+        releaseProblems(
+          hostedLock(
+            checksums: 'android-arm64:aa android-x64:bb android-x86:cc',
+          ),
+          pubspec('0.2.0-beta.2'),
+        ),
+        [contains('checksum for android-x86')],
+      );
+    });
+
+    test('a hosted prerelease with matching values passes', () {
+      expect(releaseProblems(hostedLock(), pubspec('0.2.0-beta.2')), isEmpty);
+      expect(
+        releaseProblems(
+          hostedLock(checksums: ''),
+          pubspec('0.2.0-beta.2', android: false),
         ),
         isEmpty,
       );
