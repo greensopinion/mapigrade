@@ -41,7 +41,7 @@ read -r -a presets <<< "$MAPLIBRE_FFI_PRESETS"
 if [[ ${1:-} == --local ]]; then
   local_dir="$repo_root/third_party/maplibre-native-ffi"
   for preset in "${presets[@]}"; do
-    if [[ "$(cat "$local_dir/$preset/BUILD_INFO" 2>/dev/null)" != "$MAPLIBRE_FFI_COMMIT $preset" ]]; then
+    if [[ "$(cut -d' ' -f1,2 "$local_dir/$preset/BUILD_INFO" 2>/dev/null)" != "$MAPLIBRE_FFI_COMMIT $preset" ]]; then
       echo "$preset isn't built at $MAPLIBRE_FFI_COMMIT; run scripts/build_maplibre_ffi.sh $preset" >&2
       exit 1
     fi

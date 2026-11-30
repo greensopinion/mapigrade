@@ -22,55 +22,81 @@ The archive that `flutter pub publish` creates for either package SHALL NOT cont
 - **THEN** the file lists of the dry runs are the same as in a checkout without it
 
 ### Requirement: Native libraries from the pinned release
-`mapigrade` SHALL state one version of the upstream MapLibre Native FFI release, except in a prerelease without an FFI release as described below. An application's build of `mapigrade` SHALL get the FFI libraries for Android, iOS and macOS from that release's published artifacts and from no other source. On Android the build SHALL get the libraries for `arm64-v8a`, `armeabi-v7a` and `x86_64` from Maven Central. On iOS and macOS the build SHALL download one archive of the framework from a URL that `mapigrade` states, and SHALL check it against a SHA-256 checksum that `mapigrade` states. The FFI headers, the FFI library that the plugin links against and the notice files in `mapigrade` SHALL come from the same release version.
+`mapigrade` SHALL pin the MapLibre Native FFI in one of two ways:
 
-A prerelease of the packages, a version with a prerelease suffix such as `0.2.0-beta.1`, SHALL be allowed to pin an FFI commit that no FFI release contains, when its iOS and macOS framework comes from an archive that this repository's maintainers built from that commit and published as an asset of a GitHub release of this repository. Such a prerelease is a *prerelease without an FFI release*. In it, `mapigrade` SHALL state the FFI commit, the archive's URL and its SHA-256 checksum, and no FFI release version; the iOS and macOS builds SHALL download and check the archive as for a release; `mapigrade` SHALL NOT declare Android as a plugin platform; and the FFI headers and the notice files in `mapigrade` SHALL come from the pinned commit. A version without a prerelease suffix SHALL NOT be published without an FFI release.
+- A *release pin* states the version of an upstream FFI release.
+- A *hosted pin* states a hosted build, as the requirement "Hosted FFI build" defines it.
+
+The *pinned build* is the release or the hosted build that `mapigrade` pins. An application's build of `mapigrade` SHALL get the FFI libraries for Android, iOS and macOS from the pinned build's published artifacts and from no other source.
+
+- With a release pin, the Android build SHALL get the libraries for `arm64-v8a`, `armeabi-v7a` and `x86_64` from Maven Central.
+- With a hosted pin, `mapigrade` SHALL state, for each Android preset of the hosted build, the URL and the SHA-256 checksum of its Android archive. The Android build SHALL download each Android archive and check it against its checksum, and SHALL contain the libraries for the ABIs of those presets. A hosted pin MAY state no Android archives.
+- On iOS and macOS the build SHALL download one archive of the framework from a URL that `mapigrade` states, and SHALL check it against a SHA-256 checksum that `mapigrade` states.
+
+The FFI headers, the FFI library that the plugin links against and the notice files in `mapigrade` SHALL come from the pinned build. With a hosted pin, `mapigrade` SHALL declare Android as a plugin platform if and only if it states Android archives. A version without a prerelease suffix SHALL NOT be published with a hosted pin.
 
 #### Scenario: Checksum mismatch
 - **WHEN** the framework archive that the build downloads doesn't match the checksum in `mapigrade`
 - **THEN** the build of the iOS or macOS application fails with an error that names the archive, and the application isn't built
+
+#### Scenario: Android archive checksum mismatch
+- **WHEN** `mapigrade` has a hosted pin, and an Android archive that the build downloads doesn't match its checksum in `mapigrade`
+- **THEN** the Android build fails with an error that names the archive's URL, the expected checksum and the actual checksum, and the application isn't built
 
 #### Scenario: Pins disagree
 - **WHEN** the release version, the framework URL or the checksum that one platform's build uses differs from the version or the values that `mapigrade` states for it
 - **THEN** a unit test of `mapigrade` fails and names the value that differs
 
 #### Scenario: Stable version without an FFI release
-- **WHEN** the packages' version has no prerelease suffix, and `mapigrade` states no FFI release version
-- **THEN** a unit test of `mapigrade` fails and states that a stable version needs an FFI release
+- **WHEN** the packages' version has no prerelease suffix, and `mapigrade` has a hosted pin
+- **THEN** a unit test of `mapigrade` fails and states that a stable version needs a release pin
 
 #### Scenario: Prerelease with a self-hosted framework
-- **WHEN** the packages' version is `0.2.0-beta.1`, and `mapigrade` states an FFI commit, the URL of a framework archive among the assets of a GitHub release of this repository, and the archive's checksum
-- **THEN** the unit tests of `mapigrade` pass, and an iOS build of an application downloads the archive from that URL and checks it against that checksum
+- **WHEN** the packages' version has a prerelease suffix, and `mapigrade` has a hosted pin that states the framework archive and the Android archives of a hosted build, and declares Android
+- **THEN** the unit tests of `mapigrade` pass, an iOS build downloads the framework archive and checks it, and an Android build downloads the Android archives and checks them
 
 #### Scenario: Prerelease that declares Android
-- **WHEN** `mapigrade` states no FFI release version and declares Android as a plugin platform
+- **WHEN** `mapigrade` has a hosted pin that states no Android archives, and declares Android as a plugin platform
+- **THEN** a unit test of `mapigrade` fails and names the Android platform
+
+#### Scenario: Android archives without the Android platform
+- **WHEN** `mapigrade` has a hosted pin that states Android archives, and doesn't declare Android as a plugin platform
 - **THEN** a unit test of `mapigrade` fails and names the Android platform
 
 ### Requirement: Application build from the published archive
-An application that depends on `flutter_mapigrade`, with the files of `flutter_mapigrade` and of `mapigrade` exactly as their published archives contain them, SHALL build on a machine that has no checkout of this repository and no local FFI build. The release Android build SHALL contain, for each of `arm64-v8a`, `armeabi-v7a` and `x86_64`, the FFI library and the plugin's native library. The iOS and macOS builds SHALL contain the FFI framework. The build SHALL need network access only until the downloads that the requirement "Native libraries from the pinned release" names are cached on the machine. For a prerelease without an FFI release, the release Android build SHALL succeed and contain neither the FFI library nor the plugin's native library, and on Android `Mapigrade.isSupported` and `MapigradeLayer.isSupported` SHALL be false.
+An application that depends on `flutter_mapigrade`, with the files of `flutter_mapigrade` and of `mapigrade` exactly as their published archives contain them, SHALL build on a machine that has no checkout of this repository and no local FFI build. The release Android build SHALL contain the FFI library and the plugin's native library:
+
+- with a release pin, for each of `arm64-v8a`, `armeabi-v7a` and `x86_64`;
+- with a hosted pin that states Android archives, for each ABI of the hosted build's Android presets.
+
+With a hosted pin that states no Android archives, the release Android build SHALL succeed and contain neither library, and on Android `Mapigrade.isSupported` and `MapigradeLayer.isSupported` SHALL be false. The iOS and macOS builds SHALL contain the FFI framework. The build SHALL need network access only until the downloads that the requirement "Native libraries from the pinned release" names are cached on the machine.
 
 #### Scenario: Consumer build in CI
 - **WHEN** CI copies the files that the dry runs of both packages list to directories outside the checkout, creates a new Flutter application that depends on the `flutter_mapigrade` directory, with `mapigrade` resolved from its directory, and builds a release APK, an iOS simulator build, an iOS device build without code signing and a macOS build on a runner without an FFI build
-- **THEN** every build succeeds, the APK's `lib/` directory contains `libmaplibre-native-c.so` and `libmapigrade.so` for each of the three ABIs, and the iOS and macOS applications contain `MaplibreNativeC.framework`
+- **THEN** every build succeeds, the APK's `lib/` directory contains `libmaplibre-native-c.so` and `libmapigrade.so` for each ABI that the pin provides, and the iOS and macOS applications contain `MaplibreNativeC.framework`
 
 #### Scenario: Build reads a file outside the package
 - **WHEN** a change makes `mapigrade`'s Android or Apple build read a file through a path outside the package directory
 - **THEN** the CI consumer build fails
 
 #### Scenario: Release build on each Android ABI
-- **WHEN** a release build of the consumer application loads a style over HTTPS on an `arm64-v8a` device, on an `x86_64` emulator and as an `armeabi-v7a` installation
+- **WHEN** a release build of the consumer application, with a release pin, loads a style over HTTPS on an `arm64-v8a` device, on an `x86_64` emulator and as an `armeabi-v7a` installation
+- **THEN** the map appears with the style and tiles loaded
+
+#### Scenario: Release build from a hosted pin on Android
+- **WHEN** a release build of the consumer application, with a hosted pin that states Android archives, loads a style over HTTPS on an `arm64-v8a` device and on an `x86_64` emulator
 - **THEN** the map appears with the style and tiles loaded
 
 #### Scenario: Consumer build of a prerelease without an FFI release
-- **WHEN** CI runs the consumer build for a prerelease without an FFI release
+- **WHEN** CI runs the consumer build with a hosted pin that states no Android archives
 - **THEN** the release APK, the iOS builds and the macOS build succeed, the APK's `lib/` directory contains neither `libmaplibre-native-c.so` nor `libmapigrade.so`, and the iOS and macOS applications contain `MaplibreNativeC.framework`
 
 #### Scenario: Android application of a prerelease without an FFI release
-- **WHEN** an application that depends on a prerelease without an FFI release runs on an Android device and places a `MapigradeMap`
+- **WHEN** an application that depends on `mapigrade` with a hosted pin that states no Android archives runs on an Android device and places a `MapigradeMap`
 - **THEN** the application starts, `Mapigrade.isSupported` is false, the map reports one `MapigradeCreateException`, and the map's children are built
 
 ### Requirement: Local FFI build for repository development
-When this repository's checkout contains a local FFI build, builds of the examples, the test harness and the demo SHALL use the local FFI build in place of the release artifacts, for every platform that the local build installed. A build SHALL NOT combine libraries of the local build and of the release. The Android build output SHALL state which of the two the build uses. Builds from the published archives SHALL use the release artifacts.
+When this repository's checkout contains a local FFI build, builds of the examples, the test harness and the demo SHALL use the local FFI build in place of the pinned build's artifacts, for every platform that the local build installed. A build SHALL NOT combine libraries of the local build and of the pinned build. The Android build output SHALL state which of the two the build uses. Builds from the published archives SHALL use the pinned build's artifacts.
 
 #### Scenario: Local FFI build present
 - **WHEN** a developer runs `scripts/build_maplibre_ffi.sh` and then builds the test harness for Android and macOS
@@ -78,4 +104,66 @@ When this repository's checkout contains a local FFI build, builds of the exampl
 
 #### Scenario: No local FFI build
 - **WHEN** the checkout has no local FFI build and a developer builds the test harness for Android and macOS
-- **THEN** the builds use the release artifacts, and the Android build output states the release version
+- **THEN** the builds use the pinned build's artifacts, and the Android build output states the release version for a release pin, or the hosted build's release tag for a hosted pin
+
+### Requirement: Hosted FFI build
+A *hosted build* SHALL be the MapLibre Native FFI built by this repository's maintainers at one commit of an FFI repository, published as the assets of a GitHub prerelease of this repository, with the tag `maplibre-native-ffi-<short commit>`.
+
+The assets SHALL be:
+
+- `MaplibreNativeC.xcframework.zip`, the *framework archive*;
+- one `maplibre-native-c-<preset>.tar.gz` for each preset of the hosted build, with the layout of an upstream release's tarball; an *Android archive* is the tarball of an Android preset;
+- `SHA256SUMS`, with the checksum of each other asset;
+- `ffi-build.json`, which states the FFI repository, the FFI commit and the mln-rs commit that the build contains.
+
+The presets of a hosted build SHALL be those whose tarballs an upstream release at the same commit combines into its framework archive and into its Android runtime, as the FFI's own preset lists at that commit state them. The framework archive SHALL have the same slices as an upstream release's at that commit. A script SHALL build and package the presets and the framework archive with the FFI's own build and packaging tasks, and write the assets. A hosted build SHALL differ from an upstream release at the same commit only in the framework archive's code signature, in timestamps, and in the release's separate attestation and SBOM assets.
+
+Before it writes any asset, the script SHALL check each Apple slice and Android library. It SHALL fail, name the slice or library and the offending symbol, library or segment, and write no asset when any check fails:
+
+- every function that the FFI's public headers declare is a defined, exported symbol of the library;
+- an Android library depends only on libraries of the Android NDK's system;
+- an Apple slice imports only from system frameworks and system libraries, and nothing from `libicucore`;
+- every Android library is stripped, and every 64-bit Android library has `LOAD` segments aligned to at least 16 KB.
+
+The script SHALL also fail when the mln-rs commit it built differs from the commit that the FFI commit records for mln-rs.
+
+An asset SHALL NOT be replaced or deleted after a commit on a branch of this repository, or a published package, references it. A new build of the same FFI commit SHALL get a new tag.
+
+#### Scenario: Hosted build of a fork commit
+- **WHEN** a developer runs the script with the lock naming a commit of `greensopinion/maplibre-native-ffi` that no upstream branch contains
+- **THEN** the script builds that commit, and `ffi-build.json` names the fork, the commit and the mln-rs commit of its `third_party/mln-rs` submodule
+
+#### Scenario: Same presets as an upstream release
+- **WHEN** a developer makes a hosted build of an FFI commit
+- **THEN** its tarballs are named after exactly the presets that the FFI's preset lists at that commit name for the framework archive and the Android runtime, and its framework archive has the slices that the FFI's packaging task makes from them
+
+#### Scenario: Missing export
+- **WHEN** a library that the script built doesn't export a function that the FFI's public headers declare
+- **THEN** the script fails, names the library and the function, and writes no asset
+
+#### Scenario: Forbidden import
+- **WHEN** an Apple slice imports a symbol from `libicucore`
+- **THEN** the script fails, names the slice and the symbol, and writes no asset
+
+#### Scenario: Unaligned Android library
+- **WHEN** a 64-bit Android library has a `LOAD` segment aligned to less than 16 KB, or an Android library isn't stripped
+- **THEN** the script fails, names the library, and writes no asset
+
+#### Scenario: Asset referenced
+- **WHEN** a commit on a branch of this repository has a lock that names a hosted build, and that build turns out to be defective
+- **THEN** the maintainers publish a new hosted build under a new tag, and the existing assets stay unchanged
+
+### Requirement: Switching the FFI pin
+One script SHALL switch `mapigrade` to a release pin, given the release's tag, or to a hosted pin, given the hosted build's tag. It SHALL read the checksums from the release's `SHA256SUMS`, and for a hosted build the commits from `ffi-build.json`. It SHALL write the lock, the framework URL and checksum in the Swift package manifest, and the notice files of the pinned build, and SHALL NOT commit them. Switching to a hosted build that exists already SHALL NOT build the FFI. When an asset that the pin needs is missing or doesn't match `SHA256SUMS`, the script SHALL fail, name the asset, and change no file.
+
+#### Scenario: Switch to a release
+- **WHEN** a developer runs the script for an upstream release tag, and then runs the unit tests of `mapigrade`
+- **THEN** the lock has a release pin of that version, the tests that compare the pins pass, and the notice files equal the release's
+
+#### Scenario: Switch back to an earlier hosted build
+- **WHEN** a developer runs the script for the tag of a hosted build that an earlier lock pinned
+- **THEN** the lock, the Swift package manifest and the notice files equal those of that earlier lock, and no FFI build runs
+
+#### Scenario: Missing asset
+- **WHEN** a developer runs the script for a hosted build tag whose prerelease has no `ffi-build.json`, or an asset that doesn't match `SHA256SUMS`
+- **THEN** the script fails, names the asset, and no file in the checkout changes

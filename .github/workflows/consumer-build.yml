@@ -20,6 +20,8 @@ on:
       - packages/flutter_mapigrade/.pubignore
       - scripts/consumer_build.sh
       - scripts/fetch_ffi_release.sh
+      - scripts/copy_ffi_notices.sh
+      - scripts/merge_notices.py
       - scripts/emulator_integration_tests.sh
       - .github/workflows/consumer-build.yml
   workflow_dispatch:

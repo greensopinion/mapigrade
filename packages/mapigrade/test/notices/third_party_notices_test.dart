@@ -151,8 +151,8 @@ void main() {
     const dartFileName = 'src/notices/third_party_notices.dart';
 
     expect(File(p.join('lib', dartFileName)).existsSync(), isTrue);
-    // A prerelease without an FFI release declares no Android plugin (design
-    // D253 of the apple-only-beta-release change).
+    // A hosted pin without Android archives declares no Android plugin (design
+    // D274 of the hosted-ffi-builds change).
     final ffiRelease = RegExp(
       r'^MAPLIBRE_FFI_VERSION=(\S+)',
       multiLine: true,

@@ -23,9 +23,11 @@
 #    device build without code signing; macos, a release build; web, a build
 #    compiled to JavaScript and a build compiled to WebAssembly.
 # 4. Checks that the APK's lib/ has libmaplibre-native-c.so and
-#    libmapigrade.so for arm64-v8a, armeabi-v7a and x86_64, or neither when
-#    the lock names no FFI release, and that the iOS and macOS applications
-#    contain MaplibreNativeC.framework.
+#    libmapigrade.so for each ABI that the lock's pin provides (arm64-v8a,
+#    armeabi-v7a and x86_64 for a release pin, those of the Android archives
+#    for a hosted pin), or neither for a hosted pin without Android archives,
+#    and that the iOS and macOS applications contain
+#    MaplibreNativeC.framework.
 #
 # <work-dir> must be outside the checkout, so that a build that reads a file
 # through a path outside the package fails. The script deletes and recreates
@@ -200,16 +202,35 @@ for platform in "${platforms[@]}"; do
       (cd "$app_dir" && flutter build apk --release)
       apk="$app_dir/build/app/outputs/flutter-apk/app-release.apk"
       apk_files=$(unzip -Z1 "$apk")
-      # A prerelease without an FFI release declares no Android plugin, so
-      # the APK has neither library (design D253 of the apple-only-beta-release
-      # change).
-      if grep -qx 'MAPLIBRE_FFI_VERSION=' "$work_dir/mapigrade/maplibre_ffi.lock"; then
+      # The ABIs that the pin provides (design D274 of the hosted-ffi-builds
+      # change): the release AAR's three, the hosted build's Android presets,
+      # or none for a hosted build without Android archives, whose package
+      # declares no Android plugin.
+      (
+        # shellcheck source=../packages/mapigrade/maplibre_ffi.lock
+        source "$work_dir/mapigrade/maplibre_ffi.lock"
+        if [[ "$MAPLIBRE_FFI_PIN" == release ]]; then
+          echo arm64-v8a armeabi-v7a x86_64
+        else
+          for entry in $MAPLIBRE_FFI_ANDROID_CHECKSUMS; do
+            case "${entry%%:*}" in
+              android-arm64) echo arm64-v8a ;;
+              android-arm) echo armeabi-v7a ;;
+              android-x64) echo x86_64 ;;
+              # Flutter builds no release app for x86, so the APK has no
+              # x86 libraries, as with a release pin.
+            esac
+          done
+        fi
+      ) > "$work_dir/expected-abis"
+      read -r -a expected_abis <<< "$(tr '\n' ' ' < "$work_dir/expected-abis")"
+      if [[ ${#expected_abis[@]} -eq 0 ]]; then
         for library in libmaplibre-native-c.so libmapigrade.so; do
           ! grep -q "/$library\$" <<< "$apk_files" \
-            || fail "the APK of a prerelease without an FFI release has $library"
+            || fail "the APK of a hosted pin without Android archives has $library"
         done
       else
-        for abi in arm64-v8a armeabi-v7a x86_64; do
+        for abi in "${expected_abis[@]}"; do
           for library in libmaplibre-native-c.so libmapigrade.so; do
             grep -qx "lib/$abi/$library" <<< "$apk_files" \
               || fail "the APK has no lib/$abi/$library"
