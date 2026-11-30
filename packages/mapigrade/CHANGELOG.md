@@ -1,8 +1,9 @@
-## Unreleased
+## 0.2.0-beta.3
 
-- `MapigradeController.style` returns a `MapigradeStyle`, which sets and reads root properties (such as `terrain`), style layer properties (such as `visibility`, paint properties and `filter`) and global-state properties of the loaded style, without a style reload. These properties belong to the loaded style: each style load discards them, so set them again from `onStyleLoaded`. A call that the map rejects completes with a `MapigradeStyleException`, whose `MapigradeStyleFailure` says why.
-- A glyph range that fails to load is reported to `onError` again, as a `MapigradeLoadException` that names the range and the font stack. 0.2.0-beta.2 didn't report it. The package no longer sets a process-wide MapLibre log callback.
-- `MapigradeCameraController.fitBounds` applies its `padding`, `bearing` and `pitch` again. 0.2.0-beta.2 ignored them.
+- This beta uses the same build of MapLibre Native FFI as 0.2.0-beta.2, which MapLibre didn't publish: FFI commit `769990a`, with mln-rs commit `34f4215`. The Android, iOS and macOS builds download it from this repository's GitHub release [`maplibre-native-ffi-769990a`](https://github.com/greensopinion/mapigrade/releases/tag/maplibre-native-ffi-769990a).
+- Change the loaded style without reloading it, through `MapigradeController.style`. For example, show or hide a style layer, change its paint properties or `filter`, change the terrain's exaggeration or turn terrain off, or set a global-state value that the style's expressions read. The getters read the values back. Each style load discards these changes, so make them again in `onStyleLoaded`. When the map rejects a change, the call's `Future` completes with a `MapigradeStyleException`, whose `failure` says why, for example `notFound` for a layer ID that the style doesn't have. Known limitation: reading a layer's `visibility` returns null, because of a defect in MapLibre.
+- Fixed: `MapigradeCameraController.fitBounds` ignored `padding`, `bearing` and `pitch` in 0.2.0-beta.2.
+- Fixed: a font that fails to load, for example because the style's glyph server doesn't have it, is reported to `onError` again, as a `MapigradeLoadException` that names the font. 0.2.0-beta.2 didn't report it.
 
 ## 0.2.0-beta.2
 

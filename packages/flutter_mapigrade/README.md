@@ -21,7 +21,7 @@ The package is pre-1.0: the API can change between 0.x releases. We tested it on
 ## Installation
 
 ```sh
-flutter pub add flutter_mapigrade:0.2.0-beta.2
+flutter pub add flutter_mapigrade:0.2.0-beta.3
 ```
 
 This beta uses a build of MapLibre Native FFI that MapLibre didn't publish; see below. Without the version, pub chooses 0.1.0.
