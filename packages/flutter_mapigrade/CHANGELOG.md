@@ -1,6 +1,7 @@
 ## Unreleased
 
 - Exports `MapigradeStyle`, `MapigradeStyleException` and `MapigradeStyleFailure` from `mapigrade`. `MapigradeController.style` changes the properties of the loaded style of a `MapigradeLayer`'s map; see `mapigrade`'s CHANGELOG.
+- A glyph range that fails to load is reported to `onError` again, as a `MapigradeLoadException` that names the range and the font stack. 0.2.0-beta.2 didn't report it.
 
 ## 0.2.0-beta.2
 

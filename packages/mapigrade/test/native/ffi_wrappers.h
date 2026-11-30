@@ -89,16 +89,4 @@ std::vector<mln_frame_projection> RenderedProjections();
 // The asset path of the last runtime created, or "<null>" for none.
 std::string LastAssetPath();
 
-// How often the core registered its log handler in the process.
-int LogCallbackRegistrations();
-
-// Calls the log handler that the core registered, on the calling thread, as
-// the FFI does when MapLibre logs. Returns false if no handler is registered.
-struct LogRecord {
-  mln_log_severity severity = MLN_LOG_SEVERITY_ERROR;
-  mln_log_event event = MLN_LOG_EVENT_STYLE;
-  std::string message;
-};
-bool Log(const LogRecord& record);
-
 }  // namespace ffi_wrappers

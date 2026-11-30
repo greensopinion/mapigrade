@@ -1,6 +1,8 @@
 ## Unreleased
 
 - `MapigradeController.style` returns a `MapigradeStyle`, which sets and reads root properties (such as `terrain`), style layer properties (such as `visibility`, paint properties and `filter`) and global-state properties of the loaded style, without a style reload. These properties belong to the loaded style: each style load discards them, so set them again from `onStyleLoaded`. A call that the map rejects completes with a `MapigradeStyleException`, whose `MapigradeStyleFailure` says why.
+- A glyph range that fails to load is reported to `onError` again, as a `MapigradeLoadException` that names the range and the font stack. 0.2.0-beta.2 didn't report it. The package no longer sets a process-wide MapLibre log callback.
+- `MapigradeCameraController.fitBounds` applies its `padding`, `bearing` and `pitch` again. 0.2.0-beta.2 ignored them.
 
 ## 0.2.0-beta.2
 

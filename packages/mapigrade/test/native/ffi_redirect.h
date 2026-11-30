@@ -14,7 +14,6 @@
 #define mln_runtime_create_map test_mln_runtime_create_map
 #define mln_map_set_style_url test_mln_map_set_style_url
 #define mln_map_set_style_json test_mln_map_set_style_json
-#define mln_log_set_callback test_mln_log_set_callback
 #define mln_runtime_set_event_handler test_mln_runtime_set_event_handler
 #define mln_render_session_demand_frame test_mln_render_session_demand_frame
 #define mln_render_session_drain_frame_results \

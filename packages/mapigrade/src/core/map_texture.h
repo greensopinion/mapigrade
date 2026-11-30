@@ -422,12 +422,6 @@ class MapTexture : public std::enable_shared_from_this<MapTexture> {
   bool RenderAhead();
   void MaybeNotifyAfterResize();
 
-  // The process-global MapLibre log callback. The map passes a failed glyph
-  // load's error record to the map whose thread logged it, as a load failure.
-  static void OnLogRecord(void* user_data, mln_log_severity severity,
-                          mln_log_event event, int64_t code,
-                          mln_buffer_view message);
-
   void Emit(int32_t type, const char* message = nullptr,
             const FrameInfo* frame = nullptr, int64_t display_time_us = 0,
             int slot = 0);

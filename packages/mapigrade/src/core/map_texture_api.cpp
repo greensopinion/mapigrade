@@ -463,7 +463,8 @@ int32_t map_texture_camera_command(int64_t handle, int64_t request_id,
 int32_t map_texture_fit_bounds(int64_t handle, int64_t request_id, int32_t mode,
                                const map_texture_fit* fit, double duration_ms) {
   if (fit == nullptr || !ValidMode(mode) || !ValidDuration(duration_ms) ||
-      (fit->fields & ~7) != 0 ||
+      (fit->fields & ~(MAP_TEXTURE_FIT_PADDING | MAP_TEXTURE_FIT_BEARING |
+                       MAP_TEXTURE_FIT_PITCH)) != 0 ||
       !Finite({fit->south, fit->west, fit->north, fit->east, fit->padding_top,
                fit->padding_left, fit->padding_bottom, fit->padding_right,
                fit->bearing, fit->pitch}) ||
@@ -474,7 +475,15 @@ int32_t map_texture_fit_bounds(int64_t handle, int64_t request_id, int32_t mode,
   command.type = map_texture::CameraCommand::Type::kFit;
   command.request_id = request_id;
   command.mode = static_cast<uint32_t>(mode);
-  command.fields = static_cast<uint32_t>(fit->fields);
+  command.fields =
+      ((fit->fields & MAP_TEXTURE_FIT_PADDING) != 0
+           ? MLN_CAMERA_FIT_OPTION_PADDING
+           : 0) |
+      ((fit->fields & MAP_TEXTURE_FIT_BEARING) != 0
+           ? MLN_CAMERA_FIT_OPTION_BEARING
+           : 0) |
+      ((fit->fields & MAP_TEXTURE_FIT_PITCH) != 0 ? MLN_CAMERA_FIT_OPTION_PITCH
+                                                   : 0);
   command.camera.padding = {fit->padding_top, fit->padding_left,
                             fit->padding_bottom, fit->padding_right};
   command.camera.bearing = fit->bearing;
