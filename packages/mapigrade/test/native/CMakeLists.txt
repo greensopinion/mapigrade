@@ -23,23 +23,39 @@ target_include_directories(core_tests PRIVATE ${CORE_DIR})
 target_compile_options(core_tests PRIVATE -Wall -Wextra -Werror)
 
 set(FFI_REPO_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/../../../..)
-file(STRINGS ${CMAKE_CURRENT_SOURCE_DIR}/../../maplibre_ffi.lock FFI_VERSION_LINE
-     REGEX "^MAPLIBRE_FFI_VERSION=")
-string(REPLACE "MAPLIBRE_FFI_VERSION=" "" FFI_VERSION "${FFI_VERSION_LINE}")
+# scripts/fetch_ffi_release.sh unpacks the pinned FFI into a directory named
+# after the release's version, or for a hosted pin after its tag.
+function(read_lock key out)
+  file(STRINGS ${CMAKE_CURRENT_SOURCE_DIR}/../../maplibre_ffi.lock line
+       REGEX "^${key}=")
+  string(REPLACE "${key}=" "" value "${line}")
+  set(${out} "${value}" PARENT_SCOPE)
+endfunction()
+read_lock(MAPLIBRE_FFI_PIN FFI_PIN)
+if(FFI_PIN STREQUAL "hosted")
+  read_lock(MAPLIBRE_FFI_HOSTED_TAG FFI_RELEASE_NAME)
+else()
+  read_lock(MAPLIBRE_FFI_VERSION FFI_RELEASE_NAME)
+endif()
 if(EXISTS ${FFI_REPO_ROOT}/third_party/maplibre-native-ffi/MaplibreNativeC.xcframework)
   set(FFI_XCFRAMEWORK_DEFAULT ${FFI_REPO_ROOT}/third_party/maplibre-native-ffi/MaplibreNativeC.xcframework)
 else()
   set(FFI_XCFRAMEWORK_DEFAULT
-      ${FFI_REPO_ROOT}/third_party/maplibre-native-ffi-release/${FFI_VERSION}/MaplibreNativeC.xcframework)
-endif()
-if(NOT EXISTS ${FFI_XCFRAMEWORK_DEFAULT})
-  message(FATAL_ERROR "No MapLibre Native FFI framework at ${FFI_XCFRAMEWORK_DEFAULT}; "
-                      "run scripts/build_maplibre_ffi.sh, or scripts/fetch_ffi_release.sh "
-                      "when maplibre_ffi.lock names a release")
+      ${FFI_REPO_ROOT}/third_party/maplibre-native-ffi-release/${FFI_RELEASE_NAME}/MaplibreNativeC.xcframework)
 endif()
 set(FFI_XCFRAMEWORK ${FFI_XCFRAMEWORK_DEFAULT} CACHE PATH
     "MaplibreNativeC.xcframework that the tests link against")
-set(FFI_FRAMEWORK_DIR ${FFI_XCFRAMEWORK}/macos-arm64)
+if(NOT EXISTS ${FFI_XCFRAMEWORK})
+  message(FATAL_ERROR "No MapLibre Native FFI framework at ${FFI_XCFRAMEWORK}; "
+                      "run scripts/build_maplibre_ffi.sh, or scripts/fetch_ffi_release.sh")
+endif()
+# A local build has a macos-arm64 slice; a release or hosted build a
+# universal macos-arm64_x86_64 slice.
+if(EXISTS ${FFI_XCFRAMEWORK}/macos-arm64)
+  set(FFI_FRAMEWORK_DIR ${FFI_XCFRAMEWORK}/macos-arm64)
+else()
+  set(FFI_FRAMEWORK_DIR ${FFI_XCFRAMEWORK}/macos-arm64_x86_64)
+endif()
 
 # Compiles and links `target` against the FFI framework and Metal.
 function(use_ffi target)

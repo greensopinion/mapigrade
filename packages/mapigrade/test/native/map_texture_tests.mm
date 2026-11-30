@@ -1972,50 +1972,27 @@ void FailedInitReportsMessage() {
   CHECK(error.find("no runtime") != std::string::npos);
 }
 
-constexpr const char* kGlyphFailure =
-    "Failed to load glyph range 0-255 for font stack Noto Sans Regular:( "
-    "HTTP status code 404)";
-
-// Logs `records` on the map thread of the last map, as MapLibre's renderer
-// does with a caller-graphics-thread driver.
-void LogOnMapThread(std::vector<ffi_wrappers::LogRecord> records) {
-  auto owner = last_owner.lock();
-  owner->RunTargetTask(
-      [records = std::move(records)](mln_render_session, const TargetSize&) {
-        for (const auto& record : records) CHECK(ffi_wrappers::Log(record));
-      },
-      /*wait=*/true);
-}
+// A style whose symbol layer needs glyphs of a font that the `glyphs` URL,
+// a missing directory, doesn't have.
+constexpr char kMissingGlyphsStyle[] = R"({"version": 8,
+  "glyphs": "file:///mapigrade-missing-glyphs/{fontstack}/{range}.pbf",
+  "sources": {"point": {"type": "geojson", "data": {
+    "type": "Feature", "properties": {},
+    "geometry": {"type": "Point", "coordinates": [0, 0]}}}},
+  "layers": [{"id": "label", "type": "symbol", "source": "point",
+    "layout": {"text-field": "A", "text-font": ["Missing Font"]}}]})";
 
 void GlyphFailureIsReportedAsLoadFailure() {
   int64_t handle = CreateMap(/*style=*/false);
-  // Once for the process, however many maps are created.
-  CHECK(ffi_wrappers::LogCallbackRegistrations() == 1);
-  LogOnMapThread({{.message = kGlyphFailure}});
+  map_texture_load_style_json(handle, kMissingGlyphsStyle);
+  map_texture_resize(handle, 120, 90, 2.0);
+  map_texture_set_camera(handle, 0, 0, 4, 0, 1);
+  SurfaceDart dart(handle);
   CHECK(WaitFor([] { return !LoadFailures().empty(); }));
   auto reported = LoadFailures();
-  CHECK(reported.size() == 1);
-  CHECK(!reported.empty() && reported[0] == kGlyphFailure);
-  map_texture_dispose(handle);
-}
-
-void OtherLogRecordsAreNotReported() {
-  int64_t handle = CreateMap(/*style=*/false);
-  LogOnMapThread({
-      {.message = "Failed to load tile 1/0/0"},
-      {.severity = MLN_LOG_SEVERITY_WARNING, .message = kGlyphFailure},
-      {.event = MLN_LOG_EVENT_GLYPH, .message = kGlyphFailure},
-  });
-  // Logged off the map thread, so it belongs to no map.
-  CHECK(ffi_wrappers::Log({.message = kGlyphFailure}));
-  // The last record shows that the map thread has passed the others on.
-  LogOnMapThread({{.message = std::string(kGlyphFailure) + " last"}});
-  CHECK(WaitFor([] { return !LoadFailures().empty(); }));
-  Sleep(50);
-  auto reported = LoadFailures();
-  CHECK(reported.size() == 1);
   CHECK(!reported.empty() &&
-        reported[0] == std::string(kGlyphFailure) + " last");
+        reported[0].starts_with(
+            "Failed to load glyph range 0-255 for font stack Missing Font: "));
   map_texture_dispose(handle);
 }
 
@@ -3553,7 +3530,6 @@ int main(int argc, char** argv) {
       {"FailedInitReportsMessage", FailedInitReportsMessage},
       {"GlyphFailureIsReportedAsLoadFailure",
        GlyphFailureIsReportedAsLoadFailure},
-      {"OtherLogRecordsAreNotReported", OtherLogRecordsAreNotReported},
       {"MapKeepsItsEngineToken", MapKeepsItsEngineToken},
       {"DisposeEngineMapsDisposesOnlyThatEngine",
        DisposeEngineMapsDisposesOnlyThatEngine},

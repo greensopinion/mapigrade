@@ -36,7 +36,8 @@ namespace {
 constexpr mln_runtime_event_flags kMapEventMask =
     MLN_RUNTIME_EVENT_FLAG_MAP_STYLE_LOADED |
     MLN_RUNTIME_EVENT_FLAG_MAP_LOADING_FAILED |
-    MLN_RUNTIME_EVENT_FLAG_MAP_RENDER_ERROR | MLN_RUNTIME_EVENT_FLAG_MAP_IDLE;
+    MLN_RUNTIME_EVENT_FLAG_MAP_RENDER_ERROR | MLN_RUNTIME_EVENT_FLAG_MAP_IDLE |
+    MLN_RUNTIME_EVENT_FLAG_MAP_GLYPHS_ERROR;
 // A map that owns its camera also follows its camera changes (design D243).
 constexpr mln_runtime_event_flags kOwnedCameraEventMask =
     kMapEventMask | MLN_RUNTIME_EVENT_FLAG_MAP_CAMERA_WILL_CHANGE |
@@ -55,23 +56,6 @@ constexpr int64_t kDefaultIntervalNs = 1'000'000'000 / 60;
 // is available. Longer than the default maximum texture age (1 s) of a
 // CVMetalTextureCache; see MaybeNotifyAfterResize().
 constexpr int64_t kResizeSettledNs = 1'100'000'000;
-
-// The map whose map thread this is; null on other threads. MapLibre logs
-// error records synchronously, on the thread that runs the failed work.
-// Resource responses run on the runtime's scheduler thread, where this is
-// null.
-thread_local MapTexture* map_thread_owner = nullptr;
-
-// Sets map_thread_owner for the lifetime of the map thread.
-struct MapThreadOwnerScope {
-  explicit MapThreadOwnerScope(MapTexture* map) { map_thread_owner = map; }
-  ~MapThreadOwnerScope() { map_thread_owner = nullptr; }
-};
-
-// The start of the error record of a failed glyph load.
-constexpr std::string_view kGlyphFailurePrefix = "Failed to load glyph range";
-
-std::once_flag log_callback_once;
 
 int64_t NowNs() {
   if (auto clock = test_clock.load()) return clock();
@@ -877,7 +861,6 @@ map_texture_stats MapTexture::stats() {
 // Map thread.
 
 void MapTexture::Run() {
-  MapThreadOwnerScope owner(this);
   bool ok = false;
   RunInPlatformScope([&] { ok = Init(); });
   {
@@ -1062,23 +1045,6 @@ bool MapTexture::Init() {
   runtime_options.size = sizeof(runtime_options);
   if (!cache_path.empty()) runtime_options.cache_path = View(cache_path);
   if (!asset_path.empty()) runtime_options.asset_path = View(asset_path);
-
-  // Installed once for the process, before the first map loads a style. The
-  // callback is process-global, so it replaces any other that the app set
-  // through the FFI. Every record also goes to the platform's log, as without
-  // a callback. If the call fails, the map renders without reporting glyph
-  // failures.
-  std::call_once(log_callback_once, [this] {
-    mln_log_handler handler{};
-    handler.size = sizeof(handler);
-    handler.callback = &MapTexture::OnLogRecord;
-    handler.platform_severities = MLN_LOG_SEVERITY_FLAG_ALL;
-    mln_diagnostic diagnostic = NewDiagnostic();
-    mln_status log_status = mln_log_set_callback(&handler, &diagnostic);
-    if (log_status != MLN_STATUS_OK) {
-      ReportStatus("mln_log_set_callback", log_status, &diagnostic);
-    }
-  });
 
   mln_diagnostic diagnostic = NewDiagnostic();
   mln_status status =
@@ -2296,6 +2262,27 @@ void MapTexture::WaitForCamera() {
   if (waited) Signal();
 }
 
+namespace {
+
+// The load failure of a glyph range, which stays the same for each failed
+// attempt at the range, so that Dart reports it once.
+std::string GlyphFailureMessage(const mln_runtime_event_glyphs& glyphs,
+                                const std::string& error) {
+  std::string fonts;
+  for (size_t i = 0; i < glyphs.font_count; ++i) {
+    if (i > 0) fonts += ", ";
+    fonts += ViewOf(glyphs.font_stack[i]);
+  }
+  std::string message =
+      glyphs.font_face
+          ? "Failed to load the font file for font stack " + fonts
+          : "Failed to load glyph range " + std::to_string(glyphs.first) +
+                "-" + std::to_string(glyphs.last) + " for font stack " + fonts;
+  return message + ": " + (error.empty() ? "unknown error" : error);
+}
+
+}  // namespace
+
 void MapTexture::OnEvents(void* user_data, const mln_event_batch_view* events) {
   auto* self = static_cast<MapTexture*>(user_data);
   const auto* base = reinterpret_cast<const char*>(events->events);
@@ -2325,6 +2312,13 @@ void MapTexture::OnEvents(void* user_data, const mln_event_batch_view* events) {
         break;
       case MLN_RUNTIME_EVENT_MAP_IDLE:
         self->Emit(MAP_TEXTURE_EVENT_IDLE);
+        break;
+      case MLN_RUNTIME_EVENT_MAP_GLYPHS_ERROR:
+        if (event->payload_type == MLN_RUNTIME_EVENT_PAYLOAD_GLYPHS) {
+          self->Emit(MAP_TEXTURE_EVENT_LOADING_FAILED,
+                     GlyphFailureMessage(event->payload.glyphs, message)
+                         .c_str());
+        }
         break;
       case MLN_RUNTIME_EVENT_MAP_CAMERA_WILL_CHANGE:
       case MLN_RUNTIME_EVENT_MAP_CAMERA_DID_CHANGE:
@@ -3080,20 +3074,6 @@ void MapTexture::Emit(int32_t type, const char* message,
   }
   if (message != nullptr) event->message = strdup(message);
   callback_(event);
-}
-
-// The callback can't call the FFI, so this only queues an event for Dart.
-void MapTexture::OnLogRecord(void*, mln_log_severity severity,
-                             mln_log_event event, int64_t,
-                             mln_buffer_view message) {
-  MapTexture* map = map_thread_owner;
-  if (map == nullptr || severity != MLN_LOG_SEVERITY_ERROR ||
-      event != MLN_LOG_EVENT_STYLE ||
-      !ViewOf(message).starts_with(kGlyphFailurePrefix)) {
-    return;
-  }
-  map->Emit(MAP_TEXTURE_EVENT_LOADING_FAILED,
-            std::string(ViewOf(message)).c_str());
 }
 
 void MapTexture::ReportStatus(const char* what, mln_status status,

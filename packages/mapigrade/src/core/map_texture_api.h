@@ -114,9 +114,15 @@ typedef struct map_texture_limits {
   double east;
 } map_texture_limits;
 
-// The area and options of map_texture_fit_bounds(). `fields` has bit 1 for
-// the padding, 2 for the bearing and 4 for the pitch, as
-// mln_camera_fit_option_field.
+// The fields of a map_texture_fit that a fit sets. They aren't the bits of
+// mln_camera_fit_option_field, which the core translates them to.
+#define MAP_TEXTURE_FIT_PADDING 1
+#define MAP_TEXTURE_FIT_BEARING 2
+#define MAP_TEXTURE_FIT_PITCH 4
+
+// The area and options of map_texture_fit_bounds(). `fields` has the
+// MAP_TEXTURE_FIT_* bits of the fields it sets. The padding is the camera's
+// padding after the fit, and the area fits inside the view less it.
 typedef struct map_texture_fit {
   double south;
   double west;

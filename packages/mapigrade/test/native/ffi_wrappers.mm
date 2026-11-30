@@ -16,8 +16,6 @@ mln_status runtime_create_status = MLN_STATUS_OK;
 std::string runtime_create_message;
 std::vector<HeaderRule> header_rules;
 std::string last_asset_path = "<null>";
-int log_registrations = 0;
-std::optional<mln_log_handler> log_handler;
 std::function<mln_status(const std::string&)> feature_state_hook;
 std::vector<uint32_t> event_types;
 std::vector<uint32_t> demand_flags;
@@ -173,24 +171,6 @@ std::vector<HeaderRule> HeaderRules() {
 std::string LastAssetPath() {
   std::lock_guard lock(mutex);
   return last_asset_path;
-}
-
-int LogCallbackRegistrations() {
-  std::lock_guard lock(mutex);
-  return log_registrations;
-}
-
-bool Log(const LogRecord& record) {
-  std::optional<mln_log_handler> handler;
-  {
-    std::lock_guard lock(mutex);
-    handler = log_handler;
-  }
-  if (!handler || handler->callback == nullptr) return false;
-  // As the FFI does, the message has a NUL byte after its bytes.
-  handler->callback(handler->user_data, record.severity, record.event, 0,
-                    {record.message.c_str(), record.message.size()});
-  return true;
 }
 
 }  // namespace ffi_wrappers
@@ -365,16 +345,6 @@ mln_status test_mln_map_set_style_json(mln_map map, mln_buffer_view json,
                                        mln_diagnostic* out_diagnostic) {
   Record("mln_map_set_style_json");
   return mln_map_set_style_json(map, json, completion, out_diagnostic);
-}
-
-mln_status test_mln_log_set_callback(const mln_log_handler* handler,
-                                     mln_diagnostic* out_diagnostic) {
-  {
-    std::lock_guard lock(mutex);
-    ++log_registrations;
-    if (handler != nullptr) log_handler = *handler;
-  }
-  return mln_log_set_callback(handler, out_diagnostic);
 }
 
 mln_status test_mln_map_add_geo_json_source(
