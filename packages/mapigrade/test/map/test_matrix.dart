@@ -6,6 +6,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:mapigrade/src/camera_projection.dart';
 import 'package:mapigrade/src/map/camera.dart';
 import 'package:mapigrade/src/map/mapigrade_frame.dart';
+import 'package:mapigrade/src/texture/map_texture_controller.dart';
 
 /// A clip matrix built as MapLibre's transform builds it, without padding or
 /// roll, with OpenGL's clip depth from -w to w: from Web Mercator x and y in
@@ -51,6 +52,7 @@ MapigradeFrame testFrame({
   double bearing = 0,
   double pitch = 0,
   int id = 0,
+  MapTextureController? ground,
 }) => MapigradeFrameInternals.forTesting(
   camera: MapigradeCamera(
     center: center,
@@ -72,4 +74,5 @@ MapigradeFrame testFrame({
   ),
   zeroToOneDepth: false,
   id: id,
+  ground: ground,
 );

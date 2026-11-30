@@ -48,6 +48,30 @@ import 'benchmark.dart' show writeLine;
 const mapBenchmarkEnabled = bool.fromEnvironment('MAP_BENCHMARK');
 const _phases = String.fromEnvironment('MAP_BENCHMARK_PHASES');
 const _style = 'https://tiles.openfreemap.org/styles/liberty';
+// --dart-define=MAP_BENCHMARK_TERRAIN=true adds Mapterhorn's terrain to
+// Liberty.
+const _terrain = bool.fromEnvironment('MAP_BENCHMARK_TERRAIN');
+
+/// Fetches Liberty and adds Mapterhorn's terrain.
+Future<String> _terrainStyle() async {
+  final client = HttpClient();
+  try {
+    final request = await client.getUrl(Uri.parse(_style));
+    final response = await request.close();
+    final style = jsonDecode(
+      await response.transform(utf8.decoder).join(),
+    ) as Map<String, dynamic>;
+    (style['sources'] as Map<String, dynamic>)['terrain'] = {
+      'type': 'raster-dem',
+      'url': 'https://tiles.mapterhorn.com/tilejson.json',
+    };
+    style['terrain'] = {'source': 'terrain', 'exaggeration': 1.3};
+    return jsonEncode(style);
+  } finally {
+    client.close();
+  }
+}
+
 const _start = LatLng(51.5115, -0.14);
 const _end = LatLng(51.5115, -0.06);
 const _zoom = 14.0;
@@ -94,25 +118,40 @@ class _MapBenchmarkPageState extends State<MapBenchmarkPage> {
   final _camera = MapigradeCameraController();
   int _markerCount = 0;
   int _styles = 0;
+  String? _styleJson;
 
   MapigradeMapState get _state => _mapKey.currentState! as MapigradeMapState;
 
   @override
   void initState() {
     super.initState();
+    if (_terrain) {
+      unawaited(
+        _terrainStyle().then((json) {
+          if (mounted) setState(() => _styleJson = json);
+        }),
+      );
+    }
     unawaited(_run());
   }
 
   @override
-  Widget build(BuildContext context) => MapigradeMap(
-    key: _mapKey,
-    styleUrl: _style,
-    initialCamera: MapigradeCamera(center: _start, zoom: _zoom, pitch: _pitch),
-    cameraController: _camera,
-    gestures: const MapigradeGestures(glides: false),
-    onStyleLoaded: () => _styles++,
-    children: [MapigradeMarkers(markers: _markers(_markerCount))],
-  );
+  Widget build(BuildContext context) => _terrain && _styleJson == null
+      ? const SizedBox()
+      : MapigradeMap(
+          key: _mapKey,
+          styleUrl: _terrain ? null : _style,
+          styleJson: _styleJson,
+          initialCamera: MapigradeCamera(
+            center: _start,
+            zoom: _zoom,
+            pitch: _pitch,
+          ),
+          cameraController: _camera,
+          gestures: const MapigradeGestures(glides: false),
+          onStyleLoaded: () => _styles++,
+          children: [MapigradeMarkers(markers: _markers(_markerCount))],
+        );
 
   Future<void> _until(bool Function() condition) async {
     while (!condition()) {
@@ -133,7 +172,7 @@ class _MapBenchmarkPageState extends State<MapBenchmarkPage> {
     await _until(() => _state.map != null && _styles > 0);
     final size = _state.displayedFrame?.size;
     writeLine(
-      'MAP_BENCHMARK_CONDITIONS ${jsonEncode({'platform': Platform.operatingSystem, 'viewport': size == null ? null : '${size.width.round()}x${size.height.round()}', 'pitch': _pitch, 'thermal_state': thermalStateForTesting()})}',
+      'MAP_BENCHMARK_CONDITIONS ${jsonEncode({'platform': Platform.operatingSystem, 'viewport': size == null ? null : '${size.width.round()}x${size.height.round()}', 'pitch': _pitch, 'terrain': _terrain, 'thermal_state': thermalStateForTesting()})}',
     );
     await _rest(const Duration(seconds: 3));
     writeLine('map benchmark: warm-up');
@@ -254,8 +293,12 @@ class _MapBenchmarkPageState extends State<MapBenchmarkPage> {
         lastChosen = builds[t.frameNumber] ?? lastChosen;
         if (shownId == null || lastChosen == null) continue;
         final a = frames[lastChosen], b = frames[shownId];
-        final chosenFrame = a == null ? null : MapigradeFrameInternals.fromFrame(a);
-        final shownFrame = b == null ? null : MapigradeFrameInternals.fromFrame(b);
+        final chosenFrame = a == null
+            ? null
+            : MapigradeFrameInternals.fromFrame(a);
+        final shownFrame = b == null
+            ? null
+            : MapigradeFrameInternals.fromFrame(b);
         if (chosenFrame == null || shownFrame == null) {
           withoutFrame++;
           continue;

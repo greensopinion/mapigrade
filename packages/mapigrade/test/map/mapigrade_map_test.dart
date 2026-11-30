@@ -91,7 +91,7 @@ void main() {
     expect(created.camera.latitude, 48.2);
     expect(created.camera.zoom, 14);
     expect(created.camera.pitch, 45);
-    expect(created.limits.maxPitch, 60);
+    expect(created.limits.maxPitch, 85);
     expect(created.limits.hasBounds, isFalse);
     expect(map.styles, ['https://example.com/style.json']);
     expect(map.sizes.last, const Size(400, 600));

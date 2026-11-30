@@ -1433,6 +1433,7 @@ void MapTexture::Teardown() {
     commands_.TakeAll();
   }
   DestroySession();
+  ground_.Clear();
   // Waiting for each release completion ensures that no completion or event
   // callback runs into this object afterwards.
   if (map_ != MLN_HANDLE_NULL) {
@@ -2755,6 +2756,7 @@ void MapTexture::HandleFrameResult(const mln_render_frame_result& result,
   RecordRenderStart(service_start, demand_render_ahead_);
   RecordRender(service_start, service_ns);
   FrameInfo info = RenderedFrameInfo(result);
+  ground_.Record(map_, info.frame_id, result.view);
   {
     std::lock_guard lock(stats_mutex_);
     ++stats_.rendered_frames;

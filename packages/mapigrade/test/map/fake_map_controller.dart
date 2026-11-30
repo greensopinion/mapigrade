@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:typed_data';
 import 'dart:ui';
 
+import 'package:latlong2/latlong.dart';
 import 'package:mapigrade/src/texture/map_texture_controller.dart';
 
 /// A map controller without a native map, which records the camera commands
@@ -166,6 +167,55 @@ class FakeMapController implements MapTextureController {
   void dispose() {
     _disposed = true;
   }
+
+  /// The marker lists that the map was given, by list.
+  final markerLists = <int, List<LatLng>>{};
+  int _markerVersion = 0;
+
+  @override
+  int setMarkers(int list, List<LatLng> coordinates) {
+    if (coordinates.isEmpty) {
+      markerLists.remove(list);
+    } else {
+      markerLists[list] = coordinates;
+    }
+    return markerVersions[list] = ++_markerVersion;
+  }
+
+  /// The version that [setMarkers] returned last for each list.
+  final markerVersions = <int, int>{};
+
+  /// What [markerPositions] returns; null by default, as for a frame that
+  /// isn't kept.
+  ({Float64List points, int version})? Function(int frameId, int list)?
+  onMarkerPositions;
+
+  /// What [frameProject] returns; null by default.
+  ({double x, double y, double elevation})? Function(
+    int frameId,
+    LatLng coordinate,
+  )?
+  onFrameProject;
+
+  /// What [frameUnproject] returns; null by default.
+  LatLng? Function(int frameId, Offset position)? onFrameUnproject;
+
+  @override
+  ({Float64List points, int version})? markerPositions(
+    int frameId,
+    int list,
+    int capacity,
+  ) => onMarkerPositions?.call(frameId, list);
+
+  @override
+  ({double x, double y, double elevation})? frameProject(
+    int frameId,
+    LatLng coordinate,
+  ) => onFrameProject?.call(frameId, coordinate);
+
+  @override
+  LatLng? frameUnproject(int frameId, Offset position) =>
+      onFrameUnproject?.call(frameId, position);
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

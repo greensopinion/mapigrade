@@ -65,6 +65,8 @@ set_source_files_properties(${CORE_DIR}/map_texture.cpp
                             ${CORE_DIR}/map_texture_api.cpp PROPERTIES
                             COMPILE_OPTIONS "-include;${CMAKE_CURRENT_SOURCE_DIR}/ffi_redirect.h")
 use_ffi(map_texture_tests)
+target_link_libraries(map_texture_tests PRIVATE "-framework ImageIO"
+                      "-framework CoreGraphics")
 
 add_executable(ffi_headless_test ffi_headless_test.mm)
 target_compile_options(ffi_headless_test PRIVATE -fobjc-arc -Wall -Wextra -Werror)

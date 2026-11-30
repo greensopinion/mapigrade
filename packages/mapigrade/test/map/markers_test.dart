@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -95,6 +96,83 @@ void main() {
 
   Offset at(WidgetTester tester, Key key, Offset local) =>
       boxOf(tester, key).localToGlobal(local);
+
+  group('on the drawn ground (terrain-markers D261, D264, D265)', () {
+    const coordinate = LatLng(48.201, 16.371);
+    const key = Key('pin');
+
+    testWidgets('a marker is placed at its position in the displayed frame', (
+      tester,
+    ) async {
+      map.onMarkerPositions = (frameId, list) => (
+        points: Float64List.fromList([150, 220, 900]),
+        version: map.markerVersions[list]!,
+      );
+      await pumpMarkers(tester, [
+        const MapigradeMarker(
+          coordinate: coordinate,
+          alignment: Alignment.bottomCenter,
+          child: SizedBox(key: key, width: 20, height: 30),
+        ),
+      ]);
+      await show(tester, pitch: 40);
+      expect(map.markerLists.values.single, [coordinate]);
+      final bottomCenter = at(tester, key, const Offset(10, 30));
+      expect((bottomCenter - const Offset(150, 220)).distance, lessThan(1e-6));
+    });
+
+    testWidgets('a marker that the frame has no position for is looked up', (
+      tester,
+    ) async {
+      map.onMarkerPositions = (frameId, list) => (
+        points: Float64List.fromList([150, 220, 900]),
+        version: map.markerVersions[list]! - 1,
+      );
+      map.onFrameProject = (frameId, c) => (x: 90.0, y: 310.0, elevation: 0.0);
+      await pumpMarkers(tester, [
+        const MapigradeMarker(
+          coordinate: coordinate,
+          alignment: Alignment.bottomCenter,
+          child: SizedBox(key: key, width: 20, height: 30),
+        ),
+      ]);
+      await show(tester, pitch: 40);
+      final bottomCenter = at(tester, key, const Offset(10, 30));
+      expect((bottomCenter - const Offset(90, 310)).distance, lessThan(1e-6));
+    });
+
+    testWidgets('a marker on the map lies flat at the drawn ground\'s height', (
+      tester,
+    ) async {
+      map.onFrameProject = (frameId, c) => (x: 0.0, y: 0.0, elevation: 500.0);
+      await pumpMarkers(tester, [
+        const MapigradeMarker(
+          coordinate: coordinate,
+          pitchAlignment: MarkerAlignment.map,
+          child: SizedBox(key: key, width: 20, height: 20),
+        ),
+      ]);
+      final frame = await show(tester, pitch: 50);
+      final expected = frame.positionOfClip(
+        frame.clipOf(coordinate, altitude: 500),
+      );
+      final center = at(tester, key, const Offset(10, 10));
+      expect((center - expected).distance, lessThan(0.01));
+      final flat = frame.positionOfClip(frame.clipOf(coordinate));
+      expect((center - flat).distance, greaterThan(1));
+    });
+
+    testWidgets('removing the markers removes their list', (tester) async {
+      await pumpMarkers(tester, [
+        const MapigradeMarker(coordinate: coordinate, child: SizedBox()),
+      ]);
+      await show(tester);
+      expect(map.markerLists, hasLength(1));
+      await pumpMarkers(tester, []);
+      await tester.pumpWidget(const SizedBox());
+      expect(map.markerLists, isEmpty);
+    });
+  });
 
   group('placement', () {
     testWidgets('a child isn\'t rebuilt while frames change, and follows '

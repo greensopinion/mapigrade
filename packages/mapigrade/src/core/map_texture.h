@@ -21,6 +21,7 @@
 #include "buffer_state.h"
 #include "command_queue.h"
 #include "feature_state.h"
+#include "frame_ground.h"
 #include "map_texture_api.h"
 #include "mln.h"
 #include "overlay.h"
@@ -214,6 +215,8 @@ class MapTexture : public std::enable_shared_from_this<MapTexture> {
   // last rendered frame's view places the coordinate, or nothing.
   std::optional<ScreenPoint> ProjectForTesting(double latitude,
                                                double longitude);
+  // Any thread.
+  FrameGround& ground() { return ground_; }
   // For tests: the frame in `slot`, or the last frame that was in it.
   FrameInfo SlotFrameForTesting(int slot) { return buffers_.info(slot); }
   // For tests, any thread: the style's layers in style order, as
@@ -478,6 +481,7 @@ class MapTexture : public std::enable_shared_from_this<MapTexture> {
   // Map thread state.
   mln_runtime runtime_ = MLN_HANDLE_NULL;
   mln_map map_ = MLN_HANDLE_NULL;
+  FrameGround ground_;
   mln_render_session session_ = MLN_HANDLE_NULL;
   TargetSize size_{};
   // The map's scale factor, at which its sessions render.

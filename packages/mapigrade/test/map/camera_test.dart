@@ -108,7 +108,7 @@ void main() {
       expect(limits.minZoom, 0);
       expect(limits.maxZoom, 22);
       expect(limits.minPitch, 0);
-      expect(limits.maxPitch, 60);
+      expect(limits.maxPitch, 85);
       expect(limits.bounds, isNull);
       expect(limits, CameraLimits());
     });

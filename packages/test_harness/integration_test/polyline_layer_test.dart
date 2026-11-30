@@ -1208,7 +1208,10 @@ void main() {
         map,
         styleJson: _lightStyle,
         children: [
-          _polylines(line, placement: const OverlayPlacement.belowLayer('water')),
+          _polylines(
+            line,
+            placement: const OverlayPlacement.belowLayer('water'),
+          ),
         ],
       );
       await _eventually(
