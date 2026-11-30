@@ -1,7 +1,8 @@
-## Unreleased
+## 0.2.0-beta.3
 
-- Exports `MapigradeStyle`, `MapigradeStyleException` and `MapigradeStyleFailure` from `mapigrade`. `MapigradeController.style` changes the properties of the loaded style of a `MapigradeLayer`'s map; see `mapigrade`'s CHANGELOG.
-- A glyph range that fails to load is reported to `onError` again, as a `MapigradeLoadException` that names the range and the font stack. 0.2.0-beta.2 didn't report it.
+- This beta uses the same build of MapLibre Native FFI as 0.2.0-beta.2, which MapLibre didn't publish: FFI commit `769990a`, with mln-rs commit `34f4215`. The Android, iOS and macOS builds download it from this repository's GitHub release [`maplibre-native-ffi-769990a`](https://github.com/greensopinion/mapigrade/releases/tag/maplibre-native-ffi-769990a).
+- Change the loaded style of a `MapigradeLayer` without reloading it, through the `style` of the layer's `MapigradeController`: for example, show or hide a style layer, or change its paint properties or `filter`. Each style load discards these changes, so make them again in `onStyleLoaded`. See `mapigrade`'s CHANGELOG for details. The package exports the new types `MapigradeStyle`, `MapigradeStyleException` and `MapigradeStyleFailure`.
+- Fixed: a font that fails to load, for example because the style's glyph server doesn't have it, is reported to `onError` again, as a `MapigradeLoadException` that names the font. 0.2.0-beta.2 didn't report it.
 
 ## 0.2.0-beta.2
 
