@@ -21,17 +21,19 @@ The package is pre-1.0: the API can change between 0.x releases. We tested it on
 ## Installation
 
 ```sh
-flutter pub add flutter_mapigrade
+flutter pub add flutter_mapigrade:0.2.0-beta.2
 ```
+
+This beta uses a build of MapLibre Native FFI that MapLibre didn't publish; see below. Without the version, pub chooses 0.1.0.
 
 The package depends on [`mapigrade`](https://pub.dev/packages/mapigrade), which contains the native code and the types that the layer shares with it, such as `MapigradeController` and `MapigradePolyline`. `flutter_mapigrade` exports these types, so an application imports only `package:flutter_mapigrade/flutter_mapigrade.dart`. Both packages always have the same version.
 
 On iOS and macOS `mapigrade`'s plugin supports Swift Package Manager only; it has no podspec.
 
-The package contains no native libraries of MapLibre Native FFI. The first build on a machine downloads them from the FFI release that the package pins, so it needs network access:
+The package contains no native libraries of MapLibre Native FFI. The first build on a machine downloads a build of FFI commit `769990a`, so it needs network access. We host the build as the assets of the GitHub release [`maplibre-native-ffi-769990a`](https://github.com/greensopinion/mapigrade/releases/tag/maplibre-native-ffi-769990a); it isn't an official MapLibre release.
 
-- Android: the runtime AAR `org.maplibre.nativeffi:maplibre-native-ffi-runtime-opengl-android` from Maven Central, 29 MB. The `android/build.gradle.kts` that `flutter create` writes includes `mavenCentral()` in the repositories of every project.
-- iOS and macOS: `MaplibreNativeC.xcframework.zip` from the FFI's GitHub release, 38 MB. Swift Package Manager checks it against the checksum that the package states.
+- Android: the archive `maplibre-native-c-<preset>.tar.gz` of each of the build's four Android presets, 21 to 23 MB each. Gradle checks each against the checksum that the package states.
+- iOS and macOS: `MaplibreNativeC.xcframework.zip`, 56 MB. Swift Package Manager checks it against the checksum that the package states.
 
 Gradle and Swift Package Manager cache the downloads for later builds.
 
