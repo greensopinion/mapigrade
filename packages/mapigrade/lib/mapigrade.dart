@@ -21,14 +21,16 @@ export 'src/map/mapigrade_frame.dart' show MapigradeFrame;
 export 'src/map/mapigrade_map.dart' show MapigradeMap;
 export 'src/map/markers.dart'
     show MapigradeMarker, MapigradeMarkers, MarkerAlignment;
-export 'src/mapigrade_controller.dart' show MapigradeController;
+export 'src/mapigrade_controller.dart' show MapigradeController, MapigradeStyle;
 export 'src/mapigrade_exception.dart'
     show
         MapigradeCreateException,
         MapigradeException,
         MapigradeLoadException,
         MapigradeQueryException,
-        MapigradeRenderException;
+        MapigradeRenderException,
+        MapigradeStyleException,
+        MapigradeStyleFailure;
 export 'src/mapigrade_metrics.dart'
     show MapigradeMetrics, MapigradeMetricsSnapshot;
 export 'src/overlay_placement.dart' show OverlayPlacement;

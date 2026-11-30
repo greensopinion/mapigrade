@@ -3326,6 +3326,157 @@ void FramesWithoutMarkersMakeNoProjection() {
   map_texture_dispose(handle);
 }
 
+// Sets or reads a style property and waits for the result event.
+Event StyleCall(int64_t handle, bool set, int32_t target, const char* layer_id,
+                const char* name, const char* value = nullptr) {
+  int64_t id = ++next_request_id;
+  int32_t status =
+      set ? map_texture_style_set(handle, id, target, layer_id, name, value)
+          : map_texture_style_get(handle, id, target, layer_id, name);
+  CHECK(status == MAP_TEXTURE_OK);
+  Event result{};
+  result.status = 1;
+  CHECK(WaitFor([&] {
+    for (const Event& event : EventsOfType(MAP_TEXTURE_EVENT_STYLE_RESULT)) {
+      if (event.request_id == id) {
+        result = event;
+        return true;
+      }
+    }
+    return false;
+  }));
+  return result;
+}
+
+Event SetStyle(int64_t handle, int32_t target, const char* layer_id,
+               const char* name, const char* value) {
+  return StyleCall(handle, true, target, layer_id, name, value);
+}
+
+Event GetStyle(int64_t handle, int32_t target, const char* layer_id,
+               const char* name) {
+  return StyleCall(handle, false, target, layer_id, name);
+}
+
+bool Contains(const std::string& text, const std::string& part) {
+  return text.find(part) != std::string::npos;
+}
+
+void StylePropertiesRoundTrip() {
+  int64_t handle = CreateMap(false);
+  map_texture_load_style_json(handle, TerrainStyle().c_str());
+  CHECK(WaitForStyleLoaded());
+
+  Event set = SetStyle(handle, MAP_TEXTURE_STYLE_ROOT, nullptr, "terrain",
+                       R"({"source": "dem", "exaggeration": 2})");
+  CHECK(set.status == MLN_STATUS_OK);
+  CHECK(set.message.empty());
+  Event terrain = GetStyle(handle, MAP_TEXTURE_STYLE_ROOT, nullptr, "terrain");
+  CHECK(terrain.status == MLN_STATUS_OK);
+  CHECK(Contains(terrain.message, R"("exaggeration":2)"));
+
+  CHECK(SetStyle(handle, MAP_TEXTURE_STYLE_LAYER, "background", "visibility",
+                 R"("none")")
+            .status == MLN_STATUS_OK);
+  // mln-rs reads `visibility` back as no value
+  // (docs/upstream-fixes/mln-rs-layer-visibility-read.md).
+  CHECK(GetStyle(handle, MAP_TEXTURE_STYLE_LAYER, "background", "visibility")
+            .status == MLN_STATUS_OK);
+  CHECK(SetStyle(handle, MAP_TEXTURE_STYLE_LAYER, "background",
+                 "background-color", R"("#00ff00")")
+            .status == MLN_STATUS_OK);
+  CHECK(GetStyle(handle, MAP_TEXTURE_STYLE_LAYER, "background",
+                 "background-color")
+            .message == R"(["rgba",0.0,255.0,0.0,1.0])");
+
+  CHECK(SetStyle(handle, MAP_TEXTURE_STYLE_GLOBAL_STATE, nullptr, "theme",
+                 R"("dark")")
+            .status == MLN_STATUS_OK);
+  Event state = GetStyle(handle, MAP_TEXTURE_STYLE_GLOBAL_STATE, nullptr,
+                         nullptr);
+  CHECK(state.status == MLN_STATUS_OK);
+  CHECK(Contains(state.message, R"("theme":"dark")"));
+
+  // A null value resets the property; terrain then has no value.
+  CHECK(SetStyle(handle, MAP_TEXTURE_STYLE_ROOT, nullptr, "terrain", "null")
+            .status == MLN_STATUS_OK);
+  Event removed = GetStyle(handle, MAP_TEXTURE_STYLE_ROOT, nullptr, "terrain");
+  CHECK(removed.status == MLN_STATUS_OK);
+  CHECK(removed.message.empty());
+  CHECK(RenderErrors().empty());
+  map_texture_dispose(handle);
+}
+
+void StyleFailuresAreReportedWithTheirStatus() {
+  int64_t handle = CreateMap(false);
+  map_texture_load_style_json(handle, TerrainStyle().c_str());
+  CHECK(WaitForStyleLoaded());
+
+  Event missing = SetStyle(handle, MAP_TEXTURE_STYLE_LAYER, "missing",
+                           "visibility", R"("none")");
+  CHECK(missing.status == MLN_STATUS_NOT_FOUND);
+  CHECK(Contains(missing.message, "missing"));
+  CHECK(GetStyle(handle, MAP_TEXTURE_STYLE_LAYER, "missing", "visibility")
+            .status == MLN_STATUS_NOT_FOUND);
+
+  Event sprite = SetStyle(handle, MAP_TEXTURE_STYLE_ROOT, nullptr, "sprite",
+                          R"("https://example.com/sprite")");
+  CHECK(sprite.status == MLN_STATUS_UNSUPPORTED);
+  CHECK(!sprite.message.empty());
+
+  CHECK(SetStyle(handle, MAP_TEXTURE_STYLE_ROOT, nullptr, "terrain", R"("dem")")
+            .status == MLN_STATUS_INVALID_ARGUMENT);
+
+  // Failures complete only the call: none is a render error.
+  CHECK(RenderErrors().empty());
+
+  CHECK(map_texture_style_set(handle, 1, 7, nullptr, "terrain", "null") ==
+        MAP_TEXTURE_ERROR_INVALID_ARGUMENT);
+  CHECK(map_texture_style_set(handle, 1, MAP_TEXTURE_STYLE_LAYER, nullptr,
+                              "visibility", "null") ==
+        MAP_TEXTURE_ERROR_INVALID_ARGUMENT);
+  CHECK(map_texture_style_set(handle, 1, MAP_TEXTURE_STYLE_ROOT, nullptr,
+                              "terrain", nullptr) ==
+        MAP_TEXTURE_ERROR_INVALID_ARGUMENT);
+  CHECK(map_texture_style_get(handle, 1, MAP_TEXTURE_STYLE_ROOT, nullptr,
+                              nullptr) == MAP_TEXTURE_ERROR_INVALID_ARGUMENT);
+  map_texture_dispose(handle);
+  CHECK(map_texture_style_get(handle, 1, MAP_TEXTURE_STYLE_GLOBAL_STATE,
+                              nullptr, nullptr) == MAP_TEXTURE_ERROR_DISPOSED);
+}
+
+void StyleSetBeforeStyleLoadsIsInvalidState() {
+  int64_t handle = CreateMap(false);
+  CHECK(SetStyle(handle, MAP_TEXTURE_STYLE_ROOT, nullptr, "terrain", "null")
+            .status == MLN_STATUS_INVALID_STATE);
+  map_texture_dispose(handle);
+}
+
+// Style properties belong to the loaded style: a style loaded later has the
+// value its document sets.
+void StyleLoadDiscardsLayerProperty() {
+  int64_t handle = CreateMap(false);
+  map_texture_load_style_json(handle, TerrainStyle().c_str());
+  CHECK(WaitForStyleLoaded());
+  constexpr char kGreen[] = R"(["rgba",0.0,255.0,0.0,1.0])";
+  CHECK(SetStyle(handle, MAP_TEXTURE_STYLE_LAYER, "background",
+                 "background-color", R"("#00ff00")")
+            .status == MLN_STATUS_OK);
+  CHECK(GetStyle(handle, MAP_TEXTURE_STYLE_LAYER, "background",
+                 "background-color")
+            .message == kGreen);
+
+  map_texture_load_style_json(handle, TerrainStyle().c_str());
+  CHECK(WaitFor(
+      [] { return EventsOfType(MAP_TEXTURE_EVENT_STYLE_LOADED).size() >= 2; }));
+  Event color = GetStyle(handle, MAP_TEXTURE_STYLE_LAYER, "background",
+                         "background-color");
+  CHECK(color.status == MLN_STATUS_OK);
+  CHECK(color.message == R"(["rgba",255.0,255.0,255.0,1.0])");
+  map_texture_dispose(handle);
+}
+
+
 int main(int argc, char** argv) {
   struct Test {
     const char* name;
@@ -3453,6 +3604,12 @@ int main(int argc, char** argv) {
       {"MarkerPositionsFollowTheList", MarkerPositionsFollowTheList},
       {"FramesWithoutMarkersMakeNoProjection",
        FramesWithoutMarkersMakeNoProjection},
+      {"StylePropertiesRoundTrip", StylePropertiesRoundTrip},
+      {"StyleFailuresAreReportedWithTheirStatus",
+       StyleFailuresAreReportedWithTheirStatus},
+      {"StyleSetBeforeStyleLoadsIsInvalidState",
+       StyleSetBeforeStyleLoadsIsInvalidState},
+      {"StyleLoadDiscardsLayerProperty", StyleLoadDiscardsLayerProperty},
   };
   // A name as argument runs only the tests whose names contain it.
   const char* only = nullptr;

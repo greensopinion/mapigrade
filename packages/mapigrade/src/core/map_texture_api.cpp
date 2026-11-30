@@ -618,6 +618,53 @@ int32_t map_texture_remove_feature_state(int64_t handle, const char* source_id,
   return MAP_TEXTURE_OK;
 }
 
+namespace {
+
+// Whether a style call on `target` has the arguments it needs.
+bool ValidStyleCall(int32_t target, const char* layer_id, const char* name) {
+  switch (target) {
+    case MAP_TEXTURE_STYLE_ROOT:
+      return name != nullptr;
+    case MAP_TEXTURE_STYLE_LAYER:
+      return layer_id != nullptr && name != nullptr;
+    case MAP_TEXTURE_STYLE_GLOBAL_STATE:
+      return true;
+    default:
+      return false;
+  }
+}
+
+}  // namespace
+
+int32_t map_texture_style_set(int64_t handle, int64_t request_id,
+                              int32_t target, const char* layer_id,
+                              const char* name, const char* value_json) {
+  if (!ValidStyleCall(target, layer_id, name) || name == nullptr ||
+      value_json == nullptr) {
+    return MAP_TEXTURE_ERROR_INVALID_ARGUMENT;
+  }
+  auto texture = Find(handle);
+  if (!texture) return MAP_TEXTURE_ERROR_DISPOSED;
+  texture->StyleProperty(
+      true, {request_id, target, layer_id == nullptr ? "" : layer_id, name,
+             value_json});
+  return MAP_TEXTURE_OK;
+}
+
+int32_t map_texture_style_get(int64_t handle, int64_t request_id,
+                              int32_t target, const char* layer_id,
+                              const char* name) {
+  if (!ValidStyleCall(target, layer_id, name)) {
+    return MAP_TEXTURE_ERROR_INVALID_ARGUMENT;
+  }
+  auto texture = Find(handle);
+  if (!texture) return MAP_TEXTURE_ERROR_DISPOSED;
+  texture->StyleProperty(
+      false, {request_id, target, layer_id == nullptr ? "" : layer_id,
+              name == nullptr ? "" : name, ""});
+  return MAP_TEXTURE_OK;
+}
+
 int32_t map_texture_overlay_set_source(int64_t handle, int64_t overlay_id,
                                        int32_t source_index,
                                        int32_t source_options,

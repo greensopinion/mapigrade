@@ -110,6 +110,9 @@ class MapTexture : public std::enable_shared_from_this<MapTexture> {
   // `state` is a JSON object whose keys are set on the feature.
   void SetFeatureState(FeatureStateTarget feature, std::string state);
   void RemoveFeatureState(FeatureStateTarget feature);
+  // A set (with `set`) or read of a style property, whose result the map
+  // thread reports as a MAP_TEXTURE_EVENT_STYLE_RESULT event.
+  void StyleProperty(bool set, StyleCommand style);
   // Overlays (design D198): the map keeps each overlay's sources, style
   // layers, placement and order key, and installs it in the loaded style and
   // again in every style loaded later (D201).
@@ -268,6 +271,8 @@ class MapTexture : public std::enable_shared_from_this<MapTexture> {
   // Map thread, after a style load: sets the stored state of every feature
   // again (design D249).
   void RestoreFeatureStates();
+  // Map thread: submits the FFI call of a kStyleSet or kStyleGet command.
+  void ApplyStyleCommand(const Command& command);
   // Map thread: updates the overlay state from a kOverlay* command.
   void ApplyOverlayCommand(Command& command);
   // Map thread: notes a style load, reconciles the overlays with a layer list
@@ -371,6 +376,9 @@ class MapTexture : public std::enable_shared_from_this<MapTexture> {
   void RunQueries();
   void EmitQueryResult(int64_t request_id, int32_t status,
                        const std::string& message);
+  // An event of `type` with a request's result; `message` may be null.
+  void EmitRequestResult(int32_t type, int64_t request_id, int32_t status,
+                         const char* message);
   // Map thread, for a buffer target: acquires the newest rendered frame (the
   // session drops older ones) and waits for its producer sync (design D223).
   // Returns the null handle if there is none, or if the wait failed, after

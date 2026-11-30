@@ -1,8 +1,8 @@
 // Commands from Dart to the map thread.
 //
-// Style loads, resizes, memory reduction, feature state, overlays, target
-// tasks and dispose go into an ordered queue and are never dropped or
-// reordered. Consecutive resizes are coalesced so that a window drag doesn't
+// Style loads, resizes, memory reduction, feature state, style properties,
+// overlays, target tasks and dispose go into an ordered queue and are never
+// dropped or reordered. Consecutive resizes are coalesced so that a window drag doesn't
 // allocate a buffer set per intermediate size. Camera updates of a map whose
 // camera Dart owns go into a single slot where the latest update wins, with
 // its sequence number. Camera commands of a map that owns its camera (design
@@ -130,6 +130,17 @@ struct OverlayCommand {
   OrderKey order;
 };
 
+// A set or read of a style property (map_texture_style_set() and
+// map_texture_style_get()). `target` is a MAP_TEXTURE_STYLE_*; `value` is the
+// JSON value of a set.
+struct StyleCommand {
+  int64_t request_id = 0;
+  int32_t target = 0;
+  std::string layer_id;
+  std::string name;
+  std::string value;
+};
+
 struct Command {
   enum class Kind {
     kStyleUrl,
@@ -143,6 +154,8 @@ struct Command {
     kOverlaySetLayers,
     kOverlayRemove,
     kCamera,
+    kStyleSet,
+    kStyleGet,
     // Work of the platform render target on the map thread.
     kTargetTask,
     // For tests: records a rest probe, which the map thread answers at the
@@ -165,6 +178,8 @@ struct Command {
   OverlayCommand overlay;
   // Set for kCamera.
   CameraCommand camera = {};
+  // Set for kStyleSet and kStyleGet.
+  StyleCommand style = {};
 
   static Command StyleUrl(std::string url) {
     return {Kind::kStyleUrl, std::move(url), {}, {}, {}, {}};
@@ -209,6 +224,11 @@ struct Command {
   static Command ForCamera(CameraCommand camera) {
     Command command{Kind::kCamera, {}, {}, {}, {}, {}};
     command.camera = camera;
+    return command;
+  }
+  static Command ForStyle(Kind kind, StyleCommand style) {
+    Command command{kind, {}, {}, {}, {}, {}};
+    command.style = std::move(style);
     return command;
   }
   static Command TargetTask(std::function<void()> task) {

@@ -586,6 +586,13 @@ void MapTexture::RemoveFeatureState(FeatureStateTarget feature) {
   Signal();
 }
 
+void MapTexture::StyleProperty(bool set, StyleCommand style) {
+  commands_.Push(Command::ForStyle(
+      set ? Command::Kind::kStyleSet : Command::Kind::kStyleGet,
+      std::move(style)));
+  Signal();
+}
+
 void MapTexture::OverlaySetSource(int64_t id, int32_t source_index,
                                   int32_t source_options,
                                   GeoJsonText data) {
@@ -1505,6 +1512,10 @@ void MapTexture::ApplyCommands(bool* stop) {
       case Command::Kind::kCamera:
         ApplyCameraCommand(command.camera);
         break;
+      case Command::Kind::kStyleSet:
+      case Command::Kind::kStyleGet:
+        ApplyStyleCommand(command);
+        break;
       case Command::Kind::kTargetTask:
       case Command::Kind::kRestProbe:
         command.task();
@@ -1596,6 +1607,82 @@ bool MapTexture::SubmitFeatureState(const FeatureStateTarget& feature,
   }
   ++feature_state_submitted_;
   return true;
+}
+
+void MapTexture::ApplyStyleCommand(const Command& command) {
+  const StyleCommand& style = command.style;
+  bool set = command.kind == Command::Kind::kStyleSet;
+  int64_t id = style.request_id;
+  mln_completion done = FunctionCompletion(
+      [this, id, set](const mln_completion_result& result) {
+        if (result.status != MLN_STATUS_OK) {
+          std::string diagnostic(ViewOf(result.diagnostic));
+          if (diagnostic.empty()) {
+            diagnostic = StatusMessage(
+                "the style call", static_cast<mln_status>(result.status), "");
+          }
+          EmitRequestResult(MAP_TEXTURE_EVENT_STYLE_RESULT, id, result.status,
+                            diagnostic.c_str());
+          return;
+        }
+        if (set) {
+          EmitRequestResult(MAP_TEXTURE_EVENT_STYLE_RESULT, id, MLN_STATUS_OK,
+                            nullptr);
+          Signal();
+          return;
+        }
+        if (result.value == nullptr || result.value_count == 0) {
+          EmitRequestResult(MAP_TEXTURE_EVENT_STYLE_RESULT, id, MLN_STATUS_OK,
+                            nullptr);
+          return;
+        }
+        std::string value(
+            ViewOf(*static_cast<const mln_buffer_view*>(result.value)));
+        EmitRequestResult(MAP_TEXTURE_EVENT_STYLE_RESULT, id, MLN_STATUS_OK,
+                          value.c_str());
+      });
+  mln_diagnostic diagnostic = NewDiagnostic();
+  mln_buffer_view name = View(style.name);
+  mln_buffer_view layer = View(style.layer_id);
+  mln_buffer_view value = View(style.value);
+  const char* what = nullptr;
+  mln_status status = MLN_STATUS_INVALID_ARGUMENT;
+  switch (style.target) {
+    case MAP_TEXTURE_STYLE_ROOT:
+      what = set ? "mln_map_set_style_root_property"
+                 : "mln_map_get_style_root_property";
+      status = set ? mln_map_set_style_root_property(map_, name, value, &done,
+                                                     &diagnostic)
+                   : mln_map_get_style_root_property(map_, name, &done,
+                                                     &diagnostic);
+      break;
+    case MAP_TEXTURE_STYLE_LAYER:
+      what = set ? "mln_map_set_style_layer_property"
+                 : "mln_map_get_style_layer_property";
+      status = set ? mln_map_set_style_layer_property(map_, layer, name, value,
+                                                      &done, &diagnostic)
+                   : mln_map_get_style_layer_property(map_, layer, name, &done,
+                                                      &diagnostic);
+      break;
+    case MAP_TEXTURE_STYLE_GLOBAL_STATE:
+      what = set ? "mln_map_set_global_state_property"
+                 : "mln_map_get_global_state";
+      status = set ? mln_map_set_global_state_property(map_, name, value, &done,
+                                                       &diagnostic)
+                   : mln_map_get_global_state(map_, &done, &diagnostic);
+      break;
+    default:
+      what = "the style call";
+      break;
+  }
+  if (status != MLN_STATUS_OK) {
+    DiscardFunctionCompletion(done);
+    std::string message =
+        diagnostic.message[0] != '\0' ? std::string(diagnostic.message)
+            : StatusMessage(what, status, "");
+    EmitRequestResult(MAP_TEXTURE_EVENT_STYLE_RESULT, id, status,
+                      message.c_str());
+  }
 }
 
 void MapTexture::ApplyOverlayCommand(Command& command) {
@@ -2676,15 +2763,21 @@ void MapTexture::RunQueries() {
 
 void MapTexture::EmitQueryResult(int64_t request_id, int32_t status,
                                  const std::string& message) {
+  EmitRequestResult(MAP_TEXTURE_EVENT_QUERY_RESULT, request_id, status,
+                    message.c_str());
+}
+
+void MapTexture::EmitRequestResult(int32_t type, int64_t request_id,
+                                   int32_t status, const char* message) {
   std::lock_guard lock(callback_mutex_);
   if (callback_ == nullptr) return;
   auto* event =
       static_cast<map_texture_event*>(std::calloc(1, sizeof(map_texture_event)));
   event->handle = handle_;
-  event->type = MAP_TEXTURE_EVENT_QUERY_RESULT;
+  event->type = type;
   event->request_id = request_id;
   event->status = status;
-  event->message = strdup(message.c_str());
+  if (message != nullptr) event->message = strdup(message);
   callback_(event);
 }
 

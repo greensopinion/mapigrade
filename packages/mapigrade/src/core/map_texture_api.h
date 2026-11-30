@@ -43,6 +43,17 @@ enum {
   // moves the camera any more. A frame shows the camera at rest once its
   // `map_update_generation` is at least the event's.
   MAP_TEXTURE_EVENT_CAMERA_SETTLED = 8,
+  // The result of map_texture_style_set() or map_texture_style_get().
+  MAP_TEXTURE_EVENT_STYLE_RESULT = 9,
+};
+
+// What map_texture_style_set() and map_texture_style_get() act on: a root
+// property, a property of a style layer, or a global-state property of the
+// loaded style.
+enum {
+  MAP_TEXTURE_STYLE_ROOT = 0,
+  MAP_TEXTURE_STYLE_LAYER = 1,
+  MAP_TEXTURE_STYLE_GLOBAL_STATE = 2,
 };
 
 // How a camera command ended; mln_camera_transition_outcome.
@@ -169,7 +180,8 @@ typedef struct map_texture_event {
   int32_t slot;
   int64_t seq;
   // Set for MAP_TEXTURE_EVENT_LOADING_FAILED, MAP_TEXTURE_EVENT_RENDER_ERROR
-  // and MAP_TEXTURE_EVENT_QUERY_RESULT; otherwise null. UTF-8,
+  // and MAP_TEXTURE_EVENT_QUERY_RESULT, and for MAP_TEXTURE_EVENT_STYLE_RESULT
+  // as map_texture_style_get() describes; otherwise null. UTF-8,
   // null-terminated.
   char* message;
   // Set for MAP_TEXTURE_EVENT_QUERY_RESULT: the query's `request_id`, and its
@@ -177,7 +189,8 @@ typedef struct map_texture_event {
   // feature: {"feature": <GeoJSON Feature>, "source": <source ID>,
   // "sourceLayer": <source-layer ID or null>, "state": <feature state>}.
   // Otherwise status is the failing mln_status, and `message` describes the
-  // failure.
+  // failure. Set for MAP_TEXTURE_EVENT_STYLE_RESULT as
+  // map_texture_style_set() describes.
   int64_t request_id;
   int32_t status;
   // Set for MAP_TEXTURE_EVENT_FRAME_DISPLAYED and MAP_TEXTURE_EVENT_FRAME_READY.
@@ -480,6 +493,33 @@ MAP_TEXTURE_EXPORT int32_t map_texture_set_feature_state(
 MAP_TEXTURE_EXPORT int32_t map_texture_remove_feature_state(
     int64_t handle, const char* source_id, const char* source_layer_id,
     const char* feature_id, const char* key);
+
+// Sets a property of the loaded style, on the map thread, in the order of the
+// other commands. `target` is a MAP_TEXTURE_STYLE_*: for
+// MAP_TEXTURE_STYLE_ROOT, `name` is a root property; for
+// MAP_TEXTURE_STYLE_LAYER, a property of the style layer `layer_id`; for
+// MAP_TEXTURE_STYLE_GLOBAL_STATE, a global-state property. `value_json` is the
+// value as JSON; for a root or layer property, `null` resets it to its
+// default. The result is delivered as one MAP_TEXTURE_EVENT_STYLE_RESULT event
+// with `request_id`, whose `status` is the call's mln_status, and whose
+// `message` is null on success and otherwise describes the failure. Returns
+// MAP_TEXTURE_ERROR_INVALID_ARGUMENT, without an event, for an unknown target
+// or a null argument that the target needs.
+MAP_TEXTURE_EXPORT int32_t map_texture_style_set(int64_t handle,
+                                                 int64_t request_id,
+                                                 int32_t target,
+                                                 const char* layer_id,
+                                                 const char* name,
+                                                 const char* value_json);
+// Reads a property of the loaded style, as map_texture_style_set() sets it.
+// For MAP_TEXTURE_STYLE_GLOBAL_STATE, `name` is ignored, and the value is a
+// JSON object with every global-state property. On success, the event's
+// `message` is the value as JSON, or null when the property has no value.
+MAP_TEXTURE_EXPORT int32_t map_texture_style_get(int64_t handle,
+                                                 int64_t request_id,
+                                                 int32_t target,
+                                                 const char* layer_id,
+                                                 const char* name);
 
 // Overlays: GeoJSON that the map draws with style layers of its own among the
 // style's layers, in the loaded style and in every style loaded later. An

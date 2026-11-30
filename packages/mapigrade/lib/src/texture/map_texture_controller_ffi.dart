@@ -14,6 +14,7 @@ import 'bindings.dart';
 import 'engine_token.dart';
 import 'map_texture_controller.dart';
 import 'pending_queries.dart';
+import 'pending_style_calls.dart';
 
 // kMaxBufferCount in src/core/buffer_state.h.
 const _maxSlots = 6;
@@ -287,6 +288,7 @@ class _FfiMapTextureController implements MapTextureController {
   double? _width, _height, _pixelRatio, _refreshRate;
   int _seq = 0;
   final _queries = PendingQueries();
+  final _styleCalls = PendingStyleCalls();
 
   @override
   Stream<MapEvent> get events => _events.stream;
@@ -452,6 +454,59 @@ class _FfiMapTextureController implements MapTextureController {
       );
     });
   }
+
+  @override
+  Future<void> setStyleProperty(
+    StyleTarget target, {
+    String? layerId,
+    required String name,
+    required String valueJson,
+  }) => _styleCall(
+    (id, arena) => mapTextureStyleSet(
+      _handle,
+      id,
+      _styleTargetOf(target),
+      layerId?.toNativeUtf8(allocator: arena) ?? nullptr,
+      name.toNativeUtf8(allocator: arena),
+      valueJson.toNativeUtf8(allocator: arena),
+    ),
+  );
+
+  @override
+  Future<Object?> styleProperty(
+    StyleTarget target, {
+    String? layerId,
+    String? name,
+  }) => _styleCall(
+    (id, arena) => mapTextureStyleGet(
+      _handle,
+      id,
+      _styleTargetOf(target),
+      layerId?.toNativeUtf8(allocator: arena) ?? nullptr,
+      name?.toNativeUtf8(allocator: arena) ?? nullptr,
+    ),
+  );
+
+  Future<Object?> _styleCall(int Function(int id, Arena arena) call) {
+    if (_disposed) return Future.error(const MapTextureDisposedException());
+    final (id, result) = _styleCalls.add();
+    final status = using((arena) => call(id, arena));
+    if (status == mapTextureErrorDisposed) {
+      _styleCalls.fail(id, const MapTextureDisposedException());
+    } else if (status != mapTextureOk) {
+      _styleCalls.fail(
+        id,
+        MapTextureException('native call failed with status $status'),
+      );
+    }
+    return result;
+  }
+
+  static int _styleTargetOf(StyleTarget target) => switch (target) {
+    StyleTarget.root => mapTextureStyleRoot,
+    StyleTarget.layer => mapTextureStyleLayer,
+    StyleTarget.globalState => mapTextureStyleGlobalState,
+  };
 
   @override
   void setOverlaySource(
@@ -794,6 +849,7 @@ class _FfiMapTextureController implements MapTextureController {
     _disposed = true;
     mapTextureDispose(_handle);
     _queries.failAll(StateError('the map was disposed'));
+    _styleCalls.failAll(StateError('the map was disposed'));
     // No event is sent after dispose returns, so the callable can close.
     _callable.close();
     calloc.free(_chosen);
@@ -825,7 +881,10 @@ class _FfiMapTextureController implements MapTextureController {
   void _onEvent(Pointer<MapTextureEventStruct> pointer) {
     final e = pointer.ref;
     final type = e.type;
-    final message = e.message == nullptr ? '' : e.message.toDartString();
+    final nativeMessage = e.message == nullptr
+        ? null
+        : e.message.toDartString();
+    final message = nativeMessage ?? '';
     final requestId = e.requestId;
     final status = e.status;
     FrameCamera? frame;
@@ -877,6 +936,8 @@ class _FfiMapTextureController implements MapTextureController {
         _events.add(CameraTransitionEnded(requestId, status));
       case mapTextureEventCameraSettled:
         _events.add(CameraSettled(settledGeneration));
+      case mapTextureEventStyleResult:
+        _styleCalls.complete(requestId, status, nativeMessage);
     }
   }
 }
