@@ -3355,10 +3355,13 @@ void StylePropertiesRoundTrip() {
   CHECK(SetStyle(handle, MAP_TEXTURE_STYLE_LAYER, "background", "visibility",
                  R"("none")")
             .status == MLN_STATUS_OK);
-  // mln-rs reads `visibility` back as no value
-  // (docs/upstream-fixes/mln-rs-layer-visibility-read.md).
-  CHECK(GetStyle(handle, MAP_TEXTURE_STYLE_LAYER, "background", "visibility")
-            .status == MLN_STATUS_OK);
+  // mln-rs reads `visibility` back as no value (maplibre/mln-rs#1221). When
+  // the pinned FFI has the fix, check for "none" and remove the exceptions
+  // that docs/upstream-fixes/mln-rs-layer-visibility-read.md lists.
+  Event visibility =
+      GetStyle(handle, MAP_TEXTURE_STYLE_LAYER, "background", "visibility");
+  CHECK(visibility.status == MLN_STATUS_OK);
+  CHECK(visibility.message.empty());
   CHECK(SetStyle(handle, MAP_TEXTURE_STYLE_LAYER, "background",
                  "background-color", R"("#00ff00")")
             .status == MLN_STATUS_OK);
