@@ -4,7 +4,7 @@
 
 # mapigrade
 
-Renders a [MapLibre Native](https://github.com/maplibre/maplibre-native) map on its own thread into a Flutter `Texture` widget, through [MapLibre Native FFI](https://github.com/maplibre/maplibre-native-ffi).
+Renders a MapLibre map on its own thread into a Flutter `Texture` widget, through [MapLibre Native FFI](https://github.com/maplibre/maplibre-native-ffi), which uses [mln-rs](https://github.com/maplibre/mln-rs), MapLibre's map renderer written in Rust.
 
 `MapigradeMap` displays the map, with MapLibre's gestures and camera. The package also contains:
 

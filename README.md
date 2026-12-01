@@ -4,7 +4,7 @@
 
 # Mapigrade
 
-Mapigrade is a Flutter plugin that renders MapLibre Native maps into a Flutter `Texture` widget, as the base layer of a `flutter_map` map or as a map widget of its own.
+Mapigrade is a Flutter plugin that renders MapLibre maps into a Flutter `Texture` widget, as the base layer of a `flutter_map` map or as a map widget of its own. It renders through [MapLibre Native FFI](https://github.com/maplibre/maplibre-native-ffi), which uses [mln-rs](https://github.com/maplibre/mln-rs), MapLibre's map renderer written in Rust.
 
 Because the map is part of Flutter's scene, it appears in screen captures and Flutter's effects apply to it. Mapigrade also keeps `flutter_map` overlays aligned with the displayed map frame, including while the camera moves.
 

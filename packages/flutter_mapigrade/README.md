@@ -4,7 +4,7 @@
 
 # flutter_mapigrade
 
-Displays a [MapLibre Native](https://github.com/maplibre/maplibre-native) map as the base layer of a [`flutter_map`](https://pub.dev/packages/flutter_map) map. MapLibre renders the map on its own thread into a Flutter `Texture` widget.
+Displays a MapLibre map as the base layer of a [`flutter_map`](https://pub.dev/packages/flutter_map) map. [MapLibre Native FFI](https://github.com/maplibre/maplibre-native-ffi) renders the map on its own thread into a Flutter `Texture` widget, with [mln-rs](https://github.com/maplibre/mln-rs), MapLibre's map renderer written in Rust.
 
 Because the map is part of Flutter's scene, it appears in screen captures and Flutter's effects apply to it. The package also keeps `flutter_map` overlays aligned with the displayed map frame, including while the camera moves.
 
