@@ -1,3 +1,7 @@
+## Unreleased
+
+- `MapigradeMarker.altitude` places a marker at a height in meters above the ground, terrain included, for example to keep a weather icon above a point of a route when the map is tilted. The marker is ordered, scaled with perspective and hidden by the point at that height. Markers at any altitude aren't hidden behind terrain.
+
 ## 0.2.0-beta.3
 
 - This beta uses the same build of MapLibre Native FFI as 0.2.0-beta.2, which MapLibre didn't publish: FFI commit `769990a`, with mln-rs commit `34f4215`. The Android, iOS and macOS builds download it from this repository's GitHub release [`maplibre-native-ffi-769990a`](https://github.com/greensopinion/mapigrade/releases/tag/maplibre-native-ffi-769990a).

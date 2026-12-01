@@ -376,6 +376,42 @@ void main() {
       expect(markers.paintedChildren, [box]);
     });
 
+    testWidgets('a raised marker is where the frame projects its point, above '
+        'the coordinate on the ground', (tester) async {
+      final map = _Map();
+      const pin = Key('pin');
+      const coordinate = LatLng(0.002, 0.001);
+      await _show(
+        tester,
+        map,
+        _app(
+          map,
+          initial: const MapigradeCamera(center: _center, zoom: 13, pitch: 60),
+          children: [
+            MapigradeMarkers(
+              markers: const [
+                MapigradeMarker(
+                  coordinate: coordinate,
+                  altitude: 1000,
+                  alignment: Alignment.bottomCenter,
+                  child: SizedBox(key: pin, width: 20, height: 30),
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+      final drawn = tester
+          .renderObject<RenderBox>(find.byKey(pin))
+          .localToGlobal(const Offset(10, 30));
+      final expected = map.frame(tester).project(coordinate, altitude: 1000)!;
+      expect((drawn - expected).distance, lessThan(1));
+      final ground = map
+          .texture(tester)
+          .projectForTesting(coordinate.latitude, coordinate.longitude)!;
+      expect(drawn.dy, lessThan(ground.dy - 10));
+    });
+
     testWidgets('a polyline is drawn at its coordinates under pitch', (
       tester,
     ) async {

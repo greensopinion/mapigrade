@@ -31,7 +31,12 @@ final class MapigradeMarker {
     this.pitchAlignment = MarkerAlignment.viewport,
     this.rotationAlignment = MarkerAlignment.viewport,
     this.scaleWithPerspective = false,
-  });
+    this.altitude = 0,
+  }) : assert(
+         // double.isFinite isn't a constant expression; NaN fails both.
+         altitude > -double.infinity && altitude < double.infinity,
+         'altitude must be finite',
+       );
 
   /// Identifies the marker's child among the markers, as a widget key does,
   /// so that its `State` follows it when the list changes.
@@ -59,6 +64,13 @@ final class MapigradeMarker {
   /// coordinate, by 1 at the camera's center. A marker on the ground plane is
   /// scaled by the perspective whatever this is.
   final bool scaleWithPerspective;
+
+  /// The height in meters of the marker above the ground that the frame
+  /// draws at [coordinate], terrain included. The marker is placed, ordered,
+  /// scaled and hidden by the point at this height, as
+  /// `MapigradeFrame.project` converts it. A marker with
+  /// [MarkerAlignment.map] lies in the horizontal plane at this height.
+  final double altitude;
 }
 
 /// Places [markers] at their coordinates in every frame that the
@@ -292,8 +304,8 @@ class RenderMapigradeMarkers extends RenderBox
     return _placements = placements;
   }
 
-  // Places [marker] at its position on the frame's ground, [onGround], or
-  // without it on the plane at altitude 0.
+  // Places [marker] at its altitude above its position on the frame's ground,
+  // [onGround], or without it above the plane at altitude 0 (D280, D281).
   _Placement? _placeMarker(
     MapigradeFrame frame,
     MapigradeMarker marker,
@@ -302,7 +314,7 @@ class RenderMapigradeMarkers extends RenderBox
     int index,
     ({double x, double y, double elevation})? onGround,
   ) {
-    final elevation = onGround?.elevation ?? 0;
+    final elevation = (onGround?.elevation ?? 0) + marker.altitude;
     final clip = frame.clipOf(marker.coordinate, altitude: elevation);
     if (!frame.withinDepth(clip)) return null;
     final anchor = marker.alignment.alongSize(child.size);
@@ -311,7 +323,7 @@ class RenderMapigradeMarkers extends RenderBox
     if (marker.pitchAlignment == MarkerAlignment.map) {
       transform = _groundTransform(frame, marker, anchor, bearing, elevation);
     } else {
-      final position = onGround == null
+      final position = onGround == null || marker.altitude != 0
           ? frame.positionOfClip(clip)
           : Offset(onGround.x, onGround.y);
       final scale = marker.scaleWithPerspective ? centerW / clip.w : 1.0;
