@@ -336,6 +336,162 @@ void main() {
     });
   });
 
+  group('altitude (add-marker-altitude D279-D282)', () {
+    const coordinate = LatLng(48.201, 16.371);
+    const key = Key('pin');
+
+    test(
+      'the altitude is 0 by default, may be negative, and must be finite',
+      () {
+        expect(
+          const MapigradeMarker(
+            coordinate: coordinate,
+            child: SizedBox(),
+          ).altitude,
+          0,
+        );
+        expect(
+          MapigradeMarker(
+            coordinate: coordinate,
+            altitude: -20,
+            child: const SizedBox(),
+          ).altitude,
+          -20,
+        );
+        for (final altitude in [
+          double.nan,
+          double.infinity,
+          double.negativeInfinity,
+        ]) {
+          expect(
+            () => MapigradeMarker(
+              coordinate: coordinate,
+              altitude: altitude,
+              child: const SizedBox(),
+            ),
+            throwsAssertionError,
+            reason: '$altitude',
+          );
+        }
+      },
+    );
+
+    testWidgets('a raised upright marker is where the frame projects its '
+        'point, above its ground position', (tester) async {
+      map.onMarkerPositions = (frameId, list) => (
+        points: Float64List.fromList([150, 220, 300]),
+        version: map.markerVersions[list]!,
+      );
+      map.onFrameProject = (frameId, c) =>
+          (x: 150.0, y: 220.0, elevation: 300.0);
+      await pumpMarkers(tester, [
+        const MapigradeMarker(
+          coordinate: coordinate,
+          altitude: 200,
+          alignment: Alignment.bottomCenter,
+          child: SizedBox(key: key, width: 20, height: 30),
+        ),
+      ]);
+      final frame = await show(tester, pitch: 60);
+      final expected = frame.project(coordinate, altitude: 200)!;
+      final bottomCenter = at(tester, key, const Offset(10, 30));
+      expect((bottomCenter - expected).distance, lessThan(1e-6));
+      final ground = frame.positionOfClip(
+        frame.clipOf(coordinate, altitude: 300),
+      );
+      expect(bottomCenter.dy, lessThan(ground.dy - 1));
+    });
+
+    testWidgets('a raised marker on the map lies in the horizontal plane at '
+        'its height', (tester) async {
+      map.onFrameProject = (frameId, c) => (x: 0.0, y: 0.0, elevation: 500.0);
+      await pumpMarkers(tester, [
+        const MapigradeMarker(
+          coordinate: coordinate,
+          altitude: 200,
+          pitchAlignment: MarkerAlignment.map,
+          rotationAlignment: MarkerAlignment.map,
+          child: SizedBox(key: key, width: 40, height: 20),
+        ),
+      ]);
+      final frame = await show(tester, bearing: 90, pitch: 60);
+      final world = frame.clipOfWorldPoint(coordinate);
+      final unit = 1 / worldSize(14);
+      for (final corner in const [
+        Offset(0, 0),
+        Offset(40, 0),
+        Offset(40, 20),
+        Offset(0, 20),
+      ]) {
+        final point = world + (corner - const Offset(20, 10)) * unit;
+        final expected = frame.positionOfClip(
+          frame.clipOfWorld(point.dx, point.dy, 700),
+        );
+        expect(
+          (at(tester, key, corner) - expected).distance,
+          lessThan(0.01),
+          reason: '$corner',
+        );
+      }
+    });
+
+    testWidgets('a raised marker above a coordinate below the widget is drawn '
+        'and hit', (tester) async {
+      const south = LatLng(48.185, 16.37);
+      var taps = 0;
+      await pumpMarkers(tester, [
+        MapigradeMarker(
+          coordinate: south,
+          altitude: 1000,
+          alignment: Alignment.bottomCenter,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => taps++,
+            child: const SizedBox(key: key, width: 20, height: 20),
+          ),
+        ),
+      ]);
+      final frame = await show(tester, pitch: 60);
+      expect(frame.project(south)!.dy, greaterThan(_size.height + 20));
+      final raised = frame.project(south, altitude: 1000)!;
+      expect(raised.dy, lessThan(_size.height));
+      expect(markersOf(tester).paintedChildren, hasLength(1));
+      await tester.tapAt(raised - const Offset(0, 10));
+      expect(taps, 1);
+    });
+
+    testWidgets('a raised marker is ordered and scaled by its point', (
+      tester,
+    ) async {
+      const raised = Key('raised'), ground = Key('ground');
+      await pumpMarkers(tester, [
+        const MapigradeMarker(
+          coordinate: coordinate,
+          altitude: 1000,
+          scaleWithPerspective: true,
+          child: SizedBox(key: raised, width: 200, height: 200),
+        ),
+        const MapigradeMarker(
+          coordinate: coordinate,
+          scaleWithPerspective: true,
+          child: SizedBox(key: ground, width: 200, height: 200),
+        ),
+      ]);
+      final frame = await show(tester, pitch: 60);
+      final painted = markersOf(tester).paintedChildren;
+      expect(painted.last, same(boxOf(tester, raised)));
+      final center = frame.centerWorld;
+      final centerW = frame.clipOfWorld(center.dx, center.dy, 0).w;
+      final expectedWidth =
+          200 * centerW / frame.clipOf(coordinate, altitude: 1000).w;
+      final width =
+          (at(tester, raised, const Offset(200, 0)) -
+                  at(tester, raised, Offset.zero))
+              .distance;
+      expect(width, closeTo(expectedWidth, 1e-6));
+    });
+  });
+
   group('hidden markers', () {
     testWidgets('a marker behind the camera or off screen isn\'t painted or '
         'hit, and keeps its State', (tester) async {

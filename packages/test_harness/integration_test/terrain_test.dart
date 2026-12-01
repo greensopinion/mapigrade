@@ -112,9 +112,74 @@ Future<String> _terrainStyle() async {
       '"circle-pitch-alignment": "map"}}]}';
 }
 
+// A ridge of 2,500 m between the latitudes 0.03 and 0.04, and the ground at
+// 0 m elsewhere, in DEM tiles of zooms 0 to 11 that cover the source's
+// bounds.
+const _ridgeBounds = [0.001, 0.001, 0.2, 0.2];
+const _valley = LatLng(0.06, 0.1);
+
+Future<String> _ridgeStyle() async {
+  final dir = Directory('${Directory.systemTemp.path}/mapigrade-ridge-test-1');
+  const size = 256;
+  for (var z = 0; z <= 11; ++z) {
+    final n = 1 << z;
+    int tileX(double lon) => ((lon + 180) / 360 * n).floor();
+    int tileY(double lat) {
+      final r = lat * math.pi / 180;
+      return ((1 - math.log(math.tan(r) + 1 / math.cos(r)) / math.pi) / 2 * n)
+          .floor();
+    }
+
+    for (var x = tileX(_ridgeBounds[0]); x <= tileX(_ridgeBounds[2]); ++x) {
+      for (var y = tileY(_ridgeBounds[3]); y <= tileY(_ridgeBounds[1]); ++y) {
+        final file = File('${dir.path}/$z/$x/$y.png');
+        if (file.existsSync()) continue;
+        final pixels = Uint8List(size * size * 4);
+        for (var py = 0; py < size; ++py) {
+          final m = math.pi - 2 * math.pi * (y + (py + 0.5) / size) / n;
+          final lat =
+              180 / math.pi * math.atan(0.5 * (math.exp(m) - math.exp(-m)));
+          final v = (lat >= 0.03 && lat <= 0.04 ? 2500 : 0) + 32768;
+          for (var px = 0; px < size; ++px) {
+            final o = (py * size + px) * 4;
+            pixels[o] = v ~/ 256;
+            pixels[o + 1] = v % 256;
+            pixels[o + 3] = 255;
+          }
+        }
+        final completer = Completer<ui.Image>();
+        ui.decodeImageFromPixels(
+          pixels,
+          size,
+          size,
+          ui.PixelFormat.rgba8888,
+          completer.complete,
+        );
+        final image = await completer.future;
+        final png = await image.toByteData(format: ui.ImageByteFormat.png);
+        file.parent.createSync(recursive: true);
+        file.writeAsBytesSync(png!.buffer.asUint8List());
+      }
+    }
+  }
+  return '{"version": 8, "transition": {"duration": 0, "delay": 0}, '
+      '"sources": {"dem": {"type": "raster-dem", "encoding": "terrarium", '
+      '"tileSize": 256, "maxzoom": 11, "bounds": $_ridgeBounds, '
+      '"tiles": ["file://${dir.path}/{z}/{x}/{y}.png"]}, '
+      '"target": {"type": "geojson", "data": {"type": "Point", '
+      '"coordinates": [${_valley.longitude}, ${_valley.latitude}]}}}, '
+      '"terrain": {"source": "dem", "exaggeration": 1}, '
+      '"layers": [{"id": "background", "type": "background", '
+      '"paint": {"background-color": "#ffffff"}}, '
+      '{"id": "target", "type": "circle", "source": "target", '
+      '"paint": {"circle-radius": 6, "circle-color": "#ff0000", '
+      '"circle-pitch-alignment": "map"}}]}';
+}
+
 Widget _app(
   _Map map,
   String style, {
+  MapigradeCamera initial = _initial,
   CameraLimits? limits,
   List<Widget> children = const [],
 }) => MaterialApp(
@@ -126,7 +191,7 @@ Widget _app(
         size: _size,
         child: MapigradeMap(
           styleJson: style,
-          initialCamera: _initial,
+          initialCamera: initial,
           limits: limits,
           gestures: const MapigradeGestures(
             glides: false,
@@ -312,6 +377,134 @@ void main() {
     await _settle(tester);
     final circle = await map.red();
     expect((pinBottom(tester) - circle!).distance, lessThan(1));
+  });
+
+  const raised = Key('raised');
+  MapigradeMarker raisedAt(LatLng coordinate, double altitude) =>
+      MapigradeMarker(
+        coordinate: coordinate,
+        altitude: altitude,
+        alignment: Alignment.bottomCenter,
+        child: const SizedBox(key: raised, width: 10, height: 20),
+      );
+  Offset raisedBottom(WidgetTester tester) => tester
+      .renderObject<RenderBox>(find.byKey(raised))
+      .localToGlobal(const Offset(5, 20));
+
+  testWidgets('Raised pin over a summit', (tester) async {
+    final map = _Map();
+    await _show(
+      tester,
+      map,
+      children: [
+        MapigradeMarkers(markers: [raisedAt(_target, 500)]),
+      ],
+    );
+    final frame = map.frame(tester);
+    final expected = frame.project(_target, altitude: 500)!;
+    expect((raisedBottom(tester) - expected).distance, lessThan(1));
+    expect(raisedBottom(tester).dy, lessThan(frame.project(_target)!.dy - 10));
+  });
+
+  // A raised marker is placed with the frame's matrix at the elevation that
+  // the map read; one at altitude 1 is checked against the drawn summit.
+  testWidgets('A marker 1 m above a summit is on the drawn summit', (
+    tester,
+  ) async {
+    final map = _Map();
+    final circle = await _show(
+      tester,
+      map,
+      children: [
+        MapigradeMarkers(markers: [raisedAt(_target, 1)]),
+      ],
+    );
+    expect((raisedBottom(tester) - circle).distance, lessThan(1));
+  });
+
+  testWidgets('Raised marker while the camera moves', (tester) async {
+    final map = _Map();
+    await _show(
+      tester,
+      map,
+      children: [
+        MapigradeMarkers(markers: [raisedAt(_target, 1000)]),
+      ],
+    );
+    var done = false;
+    unawaited(
+      map.camera
+          .easeTo(
+            const MapigradeCamera(bearing: 30, pitch: 45, zoom: 13.3),
+            duration: const Duration(seconds: 2),
+          )
+          .then((_) => done = true),
+    );
+    var checked = 0;
+    while (!done) {
+      await tester.pump(const Duration(milliseconds: 16));
+      final frame = map.state(tester).displayedFrame!;
+      final expected = frame.project(_target, altitude: 1000);
+      if (expected == null) continue;
+      expect((raisedBottom(tester) - expected).distance, lessThan(1));
+      ++checked;
+    }
+    expect(checked, greaterThan(5));
+  });
+
+  testWidgets('Raised marker added while the map is idle', (tester) async {
+    final map = _Map();
+    await _show(tester, map);
+    final frameId = map.frame(tester).frameId;
+    await tester.pumpWidget(
+      _app(
+        map,
+        await _terrainStyle(),
+        children: [
+          MapigradeMarkers(markers: [raisedAt(_target, 500)]),
+        ],
+      ),
+    );
+    final frame = map.frame(tester);
+    expect(frame.frameId, frameId);
+    final expected = frame.project(_target, altitude: 500)!;
+    expect((raisedBottom(tester) - expected).distance, lessThan(1));
+  });
+
+  testWidgets('Raised marker behind a ridge', (tester) async {
+    final map = _Map();
+    await tester.pumpWidget(
+      _app(
+        map,
+        await _ridgeStyle(),
+        initial: const MapigradeCamera(
+          center: LatLng(0.01, 0.1),
+          zoom: 13,
+          pitch: 70,
+        ),
+        children: [
+          MapigradeMarkers(markers: [raisedAt(_valley, 500)]),
+        ],
+      ),
+    );
+    await _until(tester, () => map.stylesLoaded > 0, 'the style');
+    // The circle in the valley disappears when the ridge's DEM tiles load.
+    await _until(tester, () async {
+      if (map.state(tester).displayedFrame == null) return false;
+      return await map.red() == null;
+    }, 'the ridge to hide the valley');
+    await _settle(tester);
+    expect(map.errors, isEmpty);
+    expect(await map.red(), isNull);
+    final frame = map.frame(tester);
+    final valley = frame.project(_valley)!;
+    expect((Offset.zero & _size).contains(valley), isTrue, reason: '$valley');
+    final markers = tester.renderObject<RenderMapigradeMarkers>(
+      find.byType(MapigradeMarkers),
+    );
+    expect(markers.paintedChildren, hasLength(1));
+    final expected = frame.project(_valley, altitude: 500)!;
+    expect((raisedBottom(tester) - expected).distance, lessThan(1));
   });
 
   testWidgets('Tap on terrain', (tester) async {
