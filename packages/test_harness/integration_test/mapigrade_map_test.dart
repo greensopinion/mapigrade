@@ -503,5 +503,43 @@ void main() {
           )!;
       expect((theirs - at).distance, lessThan(1));
     });
+
+    for (final eased in [false, true]) {
+      testWidgets('a fit${eased ? ' with a duration' : ''} stops a glide', (
+        tester,
+      ) async {
+        final map = _Map();
+        await _show(tester, map, _app(map));
+        const start = Offset(60, 200);
+        final gesture = await tester.startGesture(start);
+        for (var i = 1; i <= 8; ++i) {
+          await gesture.moveTo(
+            start + Offset(30.0 * i, 0),
+            timeStamp: Duration(milliseconds: 16 * i),
+          );
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+        await gesture.up(timeStamp: const Duration(milliseconds: 144));
+        await tester.pump(const Duration(milliseconds: 50));
+
+        final bounds = GeoBounds(
+          const LatLng(10, 20),
+          const LatLng(10.01, 20.02),
+        );
+        final fit = await _await(
+          tester,
+          map.camera.fitBounds(
+            bounds,
+            duration: eased ? const Duration(milliseconds: 200) : null,
+          ),
+          'the fit',
+        );
+        expect(fit, CameraTransitionOutcome.completed);
+        await _settle(tester);
+        final center = map.camera.camera.center!;
+        expect(center.latitude, closeTo(10.005, 1e-4));
+        expect(center.longitude, closeTo(20.01, 1e-4));
+      });
+    }
   });
 }
