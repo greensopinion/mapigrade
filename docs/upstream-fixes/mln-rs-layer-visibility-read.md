@@ -1,6 +1,6 @@
 # mln-rs: reading a layer's `visibility` returns no value
 
-This document describes a defect in mln-rs (github.com/maplibre/mln-rs), the Rust port of MapLibre Native that MapLibre Native FFI uses. The OpenSpec change `add-style-properties` found it on 2026-11-30. We haven't reported it upstream yet.
+This document describes a defect in mln-rs (github.com/maplibre/mln-rs), the Rust port of MapLibre Native that MapLibre Native FFI uses. The OpenSpec change `add-style-properties` found it on 2026-11-30. We reported it as maplibre/mln-rs#1221 on 2026-11-30, with the fix in maplibre/mln-rs#1222.
 
 ## Summary
 
