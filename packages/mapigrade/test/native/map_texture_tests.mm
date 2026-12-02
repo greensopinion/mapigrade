@@ -57,6 +57,21 @@ int failures = 0;
     }                                                                    \
   } while (false)
 
+// Thrown by REQUIRE; main() reports the test as failed and runs the next.
+struct TestStopped {};
+
+// A CHECK whose failure ends the test, for a condition that the rest of the
+// test depends on, such as a frame to read.
+#define REQUIRE(condition)                                               \
+  do {                                                                   \
+    if (!(condition)) {                                                  \
+      std::fprintf(stderr, "%s:%d: REQUIRE failed: %s\n", __FILE__,      \
+                   __LINE__, #condition);                                \
+      ++failures;                                                        \
+      throw TestStopped{};                                               \
+    }                                                                    \
+  } while (false)
+
 id<MTLDevice> Device() {
   static id<MTLDevice> device = MTLCreateSystemDefaultDevice();
   return device;
@@ -336,6 +351,7 @@ struct Event {
   double latitude = 0;
   double longitude = 0;
   map_texture_frame_view view{};
+  double bearing = 0;
 };
 std::mutex events_mutex;
 std::vector<Event> events;
@@ -351,7 +367,7 @@ void OnEvent(map_texture_event* event) {
                       event->message == nullptr ? "" : event->message,
                       event->slot, event->seq, event->request_id,
                       event->status, event->latitude, event->longitude,
-                      event->view});
+                      event->view, event->bearing});
   }
   map_texture_event_free(event);
 }
@@ -383,6 +399,16 @@ std::vector<Event> FrameEvents() {
 
 std::vector<Event> ReadyEvents() {
   return EventsOfType(MAP_TEXTURE_EVENT_FRAME_READY);
+}
+
+bool WaitFor(const std::function<bool()>& condition);
+
+// The newest frame-ready event, waiting up to five seconds for the first;
+// ends the test when there is none. A frame reports ready when its image
+// arrives, which can be after Settled() returns.
+Event NewestReady() {
+  REQUIRE(WaitFor([] { return !ReadyEvents().empty(); }));
+  return ReadyEvents().back();
 }
 
 // Dart's choice of the newest finished frame (design D140). Returns the
@@ -445,13 +471,19 @@ void QueueRenderUpdate(int64_t handle) {
 // map.
 bool Settled(int64_t handle, int64_t frames) {
   auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+  int64_t rendered = 0;
+  int32_t at_rest = 0;
   while (std::chrono::steady_clock::now() < deadline) {
-    if (Stats(handle).rendered_frames >= frames &&
-        map_texture_at_rest_for_testing(handle) == 1) {
-      return true;
-    }
+    rendered = Stats(handle).rendered_frames;
+    at_rest = rendered >= frames ? map_texture_at_rest_for_testing(handle) : 0;
+    if (rendered >= frames && at_rest == 1) return true;
     Sleep(1);
   }
+  std::fprintf(stderr,
+               "Settled(%lld, %lld) gave up after 10 s: %lld frames rendered, "
+               "last rest probe %d, %zu frames ready\n",
+               static_cast<long long>(handle), static_cast<long long>(frames),
+               static_cast<long long>(rendered), at_rest, ReadyEvents().size());
   return false;
 }
 
@@ -566,7 +598,7 @@ void SurfaceFrameIsReportedWithoutDisplayTime() {
     map_texture_resize(handle, 200, 100, 2.0);
     CHECK(last_target->will_resize_width.load() == 400);
     CHECK(WaitFor([] { return !FrameEvents().empty(); }));
-    CHECK(Settled(handle, 1));
+    REQUIRE(Settled(handle, 1));
   }
   auto frames = FrameEvents();
   CHECK(frames[0].display_time_us == -1);
@@ -681,7 +713,7 @@ void RendersArePacedByRefreshInterval() {
   {
     std::lock_guard lock(last_target->mutex);
     auto& starts = last_target->render_starts;
-    CHECK(starts.size() >= 2);
+    REQUIRE(starts.size() >= 2);
     if (starts.size() >= 2) {
       CHECK(starts[starts.size() - 1] - starts[starts.size() - 2] >= kInterval);
     }
@@ -721,7 +753,7 @@ void SurfaceFrameIsReadyWhenItsImageArrives() {
   }
   CHECK(DeliverImage(1));
   auto ready = ReadyEvents();
-  CHECK(ready.size() == 1);
+  REQUIRE(ready.size() == 1);
   CHECK(ready[0].frame_id == 1);
   CHECK(ready[0].seq == 4);
   CHECK(ready[0].zoom == 6);
@@ -742,7 +774,7 @@ void SurfaceFrameIsReadyWhenItsImageArrives() {
     CHECK((last_target->pushed == std::vector<uint64_t>{1}));
   }
   auto frames = FrameEvents();
-  CHECK(frames.size() == 1);
+  REQUIRE(frames.size() == 1);
   CHECK(frames[0].frame_id == 1);
   CHECK(frames[0].slot == ready[0].slot);
   CHECK(frames[0].display_time_us == -1);
@@ -758,7 +790,7 @@ void SurfaceImageBeforeRenderReturns() {
   last_target->deliver_early = true;
   map_texture_resize(handle, 100, 100, 2.0);
   CHECK(WaitFor([] { return ReadyEvents().size() >= 1; }));
-  CHECK(Settled(handle, 1));
+  REQUIRE(Settled(handle, 1));
   size_t ready = ReadyEvents().size();
   CHECK(SelectNewest(handle) == MAP_TEXTURE_OK);
   QueueRenderUpdate(handle);
@@ -772,7 +804,7 @@ void SurfaceImageBeforeRenderReturns() {
 void SurfaceFrameWithoutImageIsFreedByNewerFrame() {
   int64_t handle = CreateMap();
   map_texture_resize(handle, 100, 100, 2.0);
-  CHECK(Settled(handle, 1));
+  REQUIRE(Settled(handle, 1));
   int64_t first = Stats(handle).rendered_frames;
   QueueRenderUpdate(handle);
   CHECK(WaitFor([handle, first] {
@@ -781,7 +813,7 @@ void SurfaceFrameWithoutImageIsFreedByNewerFrame() {
   uint64_t newer = static_cast<uint64_t>(first + 1);
   CHECK(DeliverImage(newer));
   auto ready = ReadyEvents();
-  CHECK(ready.size() == 1);
+  REQUIRE(ready.size() == 1);
   CHECK(!ready.empty() && ready[0].frame_id == static_cast<int64_t>(newer));
   // The image of a replaced frame is refused without an error.
   CHECK(!DeliverImage(newer - 1));
@@ -809,7 +841,7 @@ void SurfaceFrameWithoutImageIsFreedByNewerFrame() {
 void SurfaceSlotIsFreedAfterThreeLaterChoices() {
   int64_t handle = CreateMap();
   map_texture_resize(handle, 100, 100, 2.0);
-  CHECK(Settled(handle, 1));
+  REQUIRE(Settled(handle, 1));
   int64_t base = Stats(handle).rendered_frames;
   for (int64_t frame = 1; frame <= base; ++frame) DeliverImage(frame);
   CHECK(SelectNewest(handle) == MAP_TEXTURE_OK);
@@ -853,7 +885,7 @@ void SurfaceImageOfUnknownFrameIsReportedOnce() {
   CHECK(!DeliverImage(1000));
   CHECK(!DeliverImage(1001));
   auto errors = EventsOfType(MAP_TEXTURE_EVENT_RENDER_ERROR);
-  CHECK(errors.size() == 1);
+  REQUIRE(errors.size() == 1);
   CHECK(!errors.empty() &&
         errors[0].message == "received an image of unknown frame 1000");
   map_texture_dispose(handle);
@@ -865,7 +897,7 @@ void SurfaceTargetTaskFreesQueuedFrame() {
   map_texture::SetRenderAheadModeForTesting(map_texture::RenderAheadMode::kNever);
   int64_t handle = CreateMap();
   map_texture_resize(handle, 100, 100, 2.0);
-  CHECK(Settled(handle, 1));
+  REQUIRE(Settled(handle, 1));
   int64_t rendered = Stats(handle).rendered_frames;
   auto owner = last_owner.lock();
   owner->RunTargetTask([](mln_render_session, const TargetSize&) {}, true);
@@ -887,7 +919,7 @@ void SurfaceTargetTaskFreesQueuedFrame() {
 void SurfaceResetSlotsReleasesImages() {
   int64_t handle = CreateMap();
   map_texture_resize(handle, 100, 100, 2.0);
-  CHECK(Settled(handle, 1));
+  REQUIRE(Settled(handle, 1));
   int64_t rendered = Stats(handle).rendered_frames;
   CHECK(DeliverImage(rendered));
   CHECK(SelectNewest(handle) == MAP_TEXTURE_OK);
@@ -907,7 +939,7 @@ void IdleMapRendersNothing() {
   SurfaceDart dart(handle);
   map_texture_resize(handle, 100, 100, 2.0);
   CHECK(WaitFor([] { return FrameEvents().size() >= 1; }));
-  CHECK(Settled(handle, 1));
+  REQUIRE(Settled(handle, 1));
   int64_t rendered = Stats(handle).rendered_frames;
   Sleep(10'000);
   auto stats = Stats(handle);
@@ -951,7 +983,7 @@ void NoRenderWhilePaused() {
   int64_t handle = CreateMap();
   SurfaceDart dart(handle);
   map_texture_resize(handle, 100, 100, 2.0);
-  CHECK(Settled(handle, 1));
+  REQUIRE(Settled(handle, 1));
   int64_t rendered = Stats(handle).rendered_frames;
   map_texture_set_paused_for_testing(1);
   map_texture_set_camera(handle, 0, 0, 3, 0, 1);
@@ -974,7 +1006,7 @@ void FrameReportsLatestCameraSequenceNumber() {
   map_texture_set_camera(handle, 0, 0, 3, 0, 3);
   map_texture_resize(handle, 100, 100, 2.0);
   CHECK(WaitFor([] { return FrameEvents().size() >= 1; }));
-  CHECK(Settled(handle, 1));
+  REQUIRE(Settled(handle, 1));
   CHECK(FrameEvents().back().seq == 3);
   CHECK(FrameEvents().back().zoom == 3);
   // A frame after a style change, without a camera change, reports the last
@@ -1004,13 +1036,13 @@ void LastRenderedViewIsNewestFrame() {
       return !ready.empty() && ready.back().seq == seq;
     }));
   }
-  CHECK(Settled(handle, 1));
+  REQUIRE(Settled(handle, 1));
   auto view = owner->LastRenderedViewForTesting();
   CHECK(view.has_value());
   if (view) {
     CHECK(std::abs(view->camera.latitude - -33.9) < 1e-9);
     CHECK(std::abs(view->camera.longitude - 151.2) < 1e-9);
-    CHECK(view->camera.zoom == ReadyEvents().back().zoom);
+    CHECK(view->camera.zoom == NewestReady().zoom);
     CHECK(std::abs(view->camera.bearing - -40) < 1e-9);
     CHECK(view->width == 120);
     CHECK(view->height == 90);
@@ -1026,7 +1058,7 @@ void StyleTransitionRendersMoreThanOneFrame() {
   int64_t handle = CreateMap();
   SurfaceDart dart(handle);
   map_texture_resize(handle, 100, 100, 2.0);
-  CHECK(Settled(handle, 1));
+  REQUIRE(Settled(handle, 1));
   int64_t rendered = Stats(handle).rendered_frames;
   size_t demands = ffi_wrappers::DemandFlags().size();
   std::string style = NextStyle();
@@ -1034,7 +1066,7 @@ void StyleTransitionRendersMoreThanOneFrame() {
   style.replace(style.find(no_transition), no_transition.size(),
                 R"("duration": 500)");
   map_texture_load_style_json(handle, style.c_str());
-  CHECK(Settled(handle, rendered + 3));
+  REQUIRE(Settled(handle, rendered + 3));
   auto flags = ffi_wrappers::DemandFlags();
   int forced = 0;
   for (size_t i = demands; i < flags.size(); ++i) {
@@ -1053,7 +1085,7 @@ void CameraChangesDeliverNoCameraEvents() {
   int64_t handle = CreateMap();
   SurfaceDart dart(handle);
   map_texture_resize(handle, 100, 100, 2.0);
-  CHECK(Settled(handle, 1));
+  REQUIRE(Settled(handle, 1));
   for (int zoom = 1; zoom <= 5; ++zoom) {
     map_texture_set_camera(handle, 0, 0, zoom, 0, zoom);
   }
@@ -1156,7 +1188,7 @@ void QueryFindsLineAtRest() {
   int64_t handle = CreateLineMap();
   SurfaceDart dart(handle);
   CHECK(WaitForStyleLoaded());
-  CHECK(Settled(handle, 1));
+  REQUIRE(Settled(handle, 1));
   int64_t rendered = Stats(handle).rendered_frames;
 
   Event hit = Query(handle, QuerySquare(2));
@@ -1192,7 +1224,7 @@ void SettledWaitsForSlowFrame() {
   last_target->slow_frame_ms = 400;
   {
     SurfaceDart dart(handle);
-    CHECK(Settled(handle, 1));
+    REQUIRE(Settled(handle, 1));
     CHECK(Stats(handle).rendered_frames >= 2);
     int64_t rendered = Stats(handle).rendered_frames;
     CHECK(FindsLine(Query(handle, QuerySquare(2))));
@@ -1206,7 +1238,7 @@ void QueryReadsLastRenderedFrameWhileCameraMoves() {
   int64_t handle = CreateLineMap();
   SurfaceDart dart(handle);
   CHECK(WaitForStyleLoaded());
-  CHECK(Settled(handle, 1));
+  REQUIRE(Settled(handle, 1));
   int misses = 0;
   int false_hits = 0;
   for (int i = 0; i < 40; ++i) {
@@ -1225,7 +1257,7 @@ void InvalidFilterFailsQuery() {
   int64_t handle = CreateLineMap();
   SurfaceDart dart(handle);
   CHECK(WaitForStyleLoaded());
-  CHECK(Settled(handle, 1));
+  REQUIRE(Settled(handle, 1));
   Event result = Query(handle, QuerySquare(2), nullptr, R"(["no-such-operator"])");
   CHECK(result.status != 0);
   CHECK(!result.message.empty());
@@ -1243,7 +1275,7 @@ void FeatureStateIsReturnedByQuery() {
   int64_t handle = CreateLineMap();
   SurfaceDart dart(handle);
   CHECK(WaitForStyleLoaded());
-  CHECK(Settled(handle, 1));
+  REQUIRE(Settled(handle, 1));
   CHECK(HasState(Query(handle, QuerySquare(2)), "{}"));
 
   // A query right after the set returns the new state: it waits for the
@@ -1277,7 +1309,7 @@ void FeatureStateIsKeptAcrossStyleLoads() {
   int64_t handle = CreateLineMap();
   SurfaceDart dart(handle);
   CHECK(WaitForStyleLoaded());
-  CHECK(Settled(handle, 1));
+  REQUIRE(Settled(handle, 1));
   map_texture_set_feature_state(handle, kLineSource, nullptr, "1",
                                 R"({"selected":true,"rank":2})");
   map_texture_set_feature_state(handle, kLineSource, nullptr, "1",
@@ -1288,7 +1320,7 @@ void FeatureStateIsKeptAcrossStyleLoads() {
   map_texture_load_style_json(handle, kLineStyle);
   CHECK(WaitFor(
       [] { return EventsOfType(MAP_TEXTURE_EVENT_STYLE_LOADED).size() >= 2; }));
-  CHECK(Settled(handle, 1));
+  REQUIRE(Settled(handle, 1));
   CHECK(HasState(Query(handle, QuerySquare(2)), R"({"selected":true})"));
   CHECK(RenderErrors().empty());
   map_texture_dispose(handle);
@@ -1302,7 +1334,7 @@ void QueryWaitsForFeatureStateQueuedBeforeIt() {
   int64_t handle = CreateLineMap();
   SurfaceDart dart(handle);
   CHECK(WaitForStyleLoaded());
-  CHECK(Settled(handle, 1));
+  REQUIRE(Settled(handle, 1));
   std::promise<void> entered;
   std::promise<void> release;
   std::shared_future<void> released = release.get_future().share();
@@ -1356,7 +1388,7 @@ void QueryResultsArriveInRequestOrder() {
   int64_t handle = CreateLineMap();
   SurfaceDart dart(handle);
   CHECK(WaitForStyleLoaded());
-  CHECK(Settled(handle, 1));
+  REQUIRE(Settled(handle, 1));
   auto corners = QuerySquare(2);
   std::vector<int64_t> ids;
   for (int i = 0; i < 5; ++i) {
@@ -1368,7 +1400,7 @@ void QueryResultsArriveInRequestOrder() {
     return EventsOfType(MAP_TEXTURE_EVENT_QUERY_RESULT).size() >= 5;
   }));
   auto results = EventsOfType(MAP_TEXTURE_EVENT_QUERY_RESULT);
-  CHECK(results.size() == 5);
+  REQUIRE(results.size() == 5);
   for (size_t i = 0; i < results.size() && i < ids.size(); ++i) {
     CHECK(results[i].request_id == ids[i]);
   }
@@ -1457,7 +1489,7 @@ void ReadyEventPrecedesDisplayedEvent() {
   // Not displayed until Dart chooses the frame.
   CHECK(owner->Present(0) == nullptr);
   CHECK(FrameEvents().empty());
-  auto ready = ReadyEvents().back();
+  auto ready = NewestReady();
   CHECK(ready.seq == 7);
   CHECK(ready.zoom == 4);
   CHECK(ready.display_time_us == 0);
@@ -1498,7 +1530,7 @@ void NewestFrameIsChosenAfterReplacement() {
   auto owner = last_owner.lock();
   map_texture_resize(handle, 100, 100, 2.0);
   CHECK(ReadySettled(1));
-  auto shown = ReadyEvents().back();
+  auto shown = NewestReady();
   CHECK(SelectNewest(handle) == MAP_TEXTURE_OK);
   void* shown_buffer = reinterpret_cast<void*>(intptr_t{shown.slot + 1});
   CHECK(owner->Present(shown.slot) == shown_buffer);
@@ -1509,7 +1541,7 @@ void NewestFrameIsChosenAfterReplacement() {
   QueueRenderUpdate(handle);
   CHECK(WaitFor([ready] { return ReadyEvents().size() >= ready + 2; }));
   CHECK(ReadySettled(ready + 2));
-  auto newest = ReadyEvents().back();
+  auto newest = NewestReady();
   map_texture_frame chosen{};
   CHECK(SelectNewest(handle, &chosen) == MAP_TEXTURE_OK);
   CHECK(chosen.frame_id == newest.frame_id);
@@ -1567,7 +1599,7 @@ void MapDoesNotRenderIntoHeldSlot() {
     if (i > 0) {
       CHECK(WaitFor([ready] { return ReadyEvents().size() > ready; }));
     }
-    auto newest = ReadyEvents().back();
+    auto newest = NewestReady();
     Choose(handle, newest);
     chosen_order.push_back(newest.slot);
     // The next frame renders while Flutter presents the frame chosen
@@ -1612,7 +1644,7 @@ void FrameIsPublishedAfterProducerSyncAndReleasedWhenSlotIsFree() {
     if (i > 0) {
       CHECK(WaitFor([ready] { return ReadyEvents().size() > ready; }));
     }
-    auto newest = ReadyEvents().back();
+    auto newest = NewestReady();
     Choose(handle, newest);
     chosen_order.push_back(newest.slot);
     QueueRenderUpdate(handle);
@@ -1646,7 +1678,7 @@ void FrameWithUnwaitableProducerSyncIsNotPublished() {
   CHECK(ReadySettled(1));
   size_t ready = ReadyEvents().size();
   // The next frame renders once Dart has chosen this one.
-  Choose(handle, ReadyEvents().back());
+  Choose(handle, NewestReady());
   ffi_wrappers::SetProducerSyncKind(MLN_GPU_SYNC_OPEN_GL_FENCE);
   QueueRenderUpdate(handle);
   CHECK(WaitFor([] {
@@ -1668,11 +1700,11 @@ void PublishedFrameKeepsItsProjection() {
   map_texture_resize(handle, 100, 100, 2.0);
   CHECK(ReadySettled(1));
   auto projections = ffi_wrappers::RenderedProjections();
-  CHECK(!projections.empty());
+  REQUIRE(!projections.empty());
   if (!projections.empty()) {
     const mln_frame_projection& expected = projections.back();
     map_texture::FrameProjection published =
-        owner->SlotFrameForTesting(ReadyEvents().back().slot).projection;
+        owner->SlotFrameForTesting(NewestReady().slot).projection;
     const mln_vec4* columns[] = {&expected.matrix.x, &expected.matrix.y,
                                  &expected.matrix.z, &expected.matrix.w};
     for (int c = 0; c < 4; ++c) {
@@ -1699,10 +1731,10 @@ void IdleBufferMapRendersNothing() {
   auto owner = last_owner.lock();
   map_texture_resize(handle, 100, 100, 2.0);
   CHECK(ReadySettled(1));
-  auto ready = ReadyEvents().back();
+  auto ready = NewestReady();
   Choose(handle, ready);
   owner->Present(ready.slot);
-  CHECK(Settled(handle, 1));
+  REQUIRE(Settled(handle, 1));
   int64_t rendered = Stats(handle).rendered_frames;
   Sleep(10'000);
   CHECK(Stats(handle).rendered_frames == rendered);
@@ -1727,7 +1759,7 @@ void AllSlotsHeldWithoutPresent() {
   // A present frees the slots chosen before the presented one.
   size_t ready = ReadyEvents().size();
   auto owner = last_owner.lock();
-  owner->Present(ReadyEvents().back().slot);
+  owner->Present(NewestReady().slot);
   CHECK(WaitFor([ready] { return ReadyEvents().size() > ready; }));
   owner.reset();
   map_texture_dispose(handle);
@@ -1880,7 +1912,7 @@ void HeaderRulesAreCopiedAndRegistered() {
     std::memset(text, 'x', std::strlen(text));
   }
   auto rules = ffi_wrappers::HeaderRules();
-  CHECK(rules.size() == 2);
+  REQUIRE(rules.size() == 2);
   if (rules.size() == 2) {
     for (const auto& rule : rules) {
       CHECK(rule.kinds == MLN_RESOURCE_KIND_FLAG_ALL);
@@ -2219,7 +2251,7 @@ void OverlayAppearsInStyleBelowLabels() {
                        "mapigrade-overlay-1-1", "road_label", "poi"})));
   CHECK(OverlaySourceOfLayer("mapigrade-overlay-1-0") == "mapigrade-overlay-1-source-0");
   auto calls = ffi_wrappers::Calls();
-  CHECK(calls.size() == 4);
+  REQUIRE(calls.size() == 4);
   if (calls.size() == 4) {
     CHECK(calls[0].name == "mln_map_add_geo_json_source");
     CHECK(calls[0].id == "mapigrade-overlay-1-source-0");
@@ -2234,7 +2266,7 @@ void OverlayAppearsInStyleBelowLabels() {
   // The map draws it: a rendered query at the line finds the feature.
   {
     SurfaceDart dart(handle);
-    CHECK(Settled(handle, 1));
+    REQUIRE(Settled(handle, 1));
     Event hit = Query(handle, QuerySquare(2));
     CHECK(hit.status == 0);
     CHECK(hit.message.find(R"("source":"mapigrade-overlay-1-source-0")") != std::string::npos);
@@ -2265,7 +2297,7 @@ void OverlayDataChangeSendsOnlyData() {
   CHECK(ffi_wrappers::Calls().size() == 1);
   {
     SurfaceDart dart(handle);
-    CHECK(Settled(handle, 1));
+    REQUIRE(Settled(handle, 1));
     CHECK(Query(handle, QuerySquare(2)).message.find(R"("v":2)") !=
           std::string::npos);
   }
@@ -2284,7 +2316,7 @@ void OverlayRemoveDeletesLayersThenSource() {
   CHECK(WaitForLayers(kStyleIds));
   CHECK(WaitFor([] { return ffi_wrappers::Calls().size() >= 3; }));
   auto calls = ffi_wrappers::Calls();
-  CHECK(calls.size() == 3);
+  REQUIRE(calls.size() == 3);
   if (calls.size() == 3) {
     CHECK(calls[0].name == "mln_map_remove_style_layer");
     CHECK(calls[1].name == "mln_map_remove_style_layer");
@@ -2438,7 +2470,7 @@ void OverlaysAreInstalledAgainAfterStyleLoad() {
   }
   CHECK((WaitForLayers({"background", "water", "road", "mapigrade-overlay-1-0",
                        "mapigrade-overlay-2-0", "road_label", "poi"})));
-  CHECK(Settled(handle, 1));
+  REQUIRE(Settled(handle, 1));
   {
     std::lock_guard lock(events_mutex);
     events.clear();
@@ -2452,7 +2484,7 @@ void OverlaysAreInstalledAgainAfterStyleLoad() {
   CHECK((WaitForLayers({"land", "street", "mapigrade-overlay-1-0", "label",
                        "mapigrade-overlay-2-0"})));
   CHECK(OverlaySourceOfLayer("mapigrade-overlay-1-0") == "mapigrade-overlay-1-source-0");
-  CHECK(Settled(handle, 1));
+  REQUIRE(Settled(handle, 1));
   Event hit = Query(handle, QuerySquare(2));
   CHECK(hit.message.find(R"("source":"mapigrade-overlay-1-source-0")") != std::string::npos);
   CHECK(hit.message.find(R"("v":2)") != std::string::npos);
@@ -2492,7 +2524,7 @@ void MissingBelowLayerIsReportedOncePerStyleLoad() {
                        "mapigrade-overlay-1-0"})));
   CHECK(WaitFor([] { return !LoadFailures().empty(); }));
   auto reported = LoadFailures();
-  CHECK(reported.size() == 1);
+  REQUIRE(reported.size() == 1);
   CHECK(!reported.empty() && reported[0].find("road-label") != std::string::npos);
   // Later changes don't report it again.
   SetOverlaySource(handle, 1, LineGeoJson(2));
@@ -2543,7 +2575,7 @@ void OverlayWithTwoSourcesIsDrawnOnceBothExist() {
   CHECK(OverlaySourceOfLayer("mapigrade-overlay-1-1") == source1);
   {
     SurfaceDart dart(handle);
-    CHECK(Settled(handle, 1));
+    REQUIRE(Settled(handle, 1));
     Event hit = Query(handle, QuerySquare(2));
     CHECK(hit.message.find("\"source\":\"" + source0 + "\"") != std::string::npos);
     CHECK(hit.message.find("\"source\":\"" + source1 + "\"") != std::string::npos);
@@ -2554,7 +2586,7 @@ void OverlayWithTwoSourcesIsDrawnOnceBothExist() {
   CHECK(WaitFor([] { return ffi_wrappers::Calls().size() >= 1; }));
   Sleep(200);
   auto calls = ffi_wrappers::Calls();
-  CHECK(calls.size() == 1);
+  REQUIRE(calls.size() == 1);
   CHECK(!calls.empty() && calls[0].name == "mln_map_set_geo_json_source_data" &&
         calls[0].id == source0);
 
@@ -2599,7 +2631,7 @@ void OverlayWithTwoSourcesIsDrawnOnceBothExist() {
                        "road_label", "poi"})));
   {
     SurfaceDart dart(handle);
-    CHECK(Settled(handle, 1));
+    REQUIRE(Settled(handle, 1));
     CHECK(Query(handle, QuerySquare(2)).message.find(R"("v":4)") !=
           std::string::npos);
   }
@@ -2626,7 +2658,7 @@ void RejectedLayerJsonIsReportedAsRenderError() {
   SetOverlaySource(handle, 1, LineGeoJson(2));
   Sleep(500);
   auto errors = RenderErrors();
-  CHECK(errors.size() == 1);
+  REQUIRE(errors.size() == 1);
   if (!errors.empty()) {
     CHECK(errors[0].find("mln_map_add_style_layer_json") != std::string::npos);
     CHECK(errors[0].find("mapigrade-overlay-1-0") != std::string::npos);
@@ -2751,8 +2783,8 @@ void OwnedMapRendersItsInitialCamera() {
   SurfaceDart dart(handle);
   map_texture_resize(handle, 200, 200, 2.0);
   CHECK(WaitFor([] { return !ReadyEvents().empty(); }));
-  CHECK(Settled(handle, 1));
-  Event ready = ReadyEvents().back();
+  REQUIRE(Settled(handle, 1));
+  Event ready = NewestReady();
   CHECK(std::abs(ready.latitude - 10) < 1e-6);
   CHECK(std::abs(ready.longitude - 20) < 1e-6);
   CHECK(std::abs(ready.zoom - 5) < 1e-9);
@@ -2813,7 +2845,7 @@ void JumpReportsCompleted() {
   int64_t handle = CreateOwnedMap(CenterCamera(0, 0, 3));
   SurfaceDart dart(handle);
   map_texture_resize(handle, 200, 200, 2.0);
-  CHECK(Settled(handle, 1));
+  REQUIRE(Settled(handle, 1));
   map_texture_camera target{};
   target.fields = MAP_TEXTURE_CAMERA_ZOOM;
   target.zoom = 7;
@@ -2827,7 +2859,7 @@ void JumpReportsCompleted() {
     return !ready.empty() && ready.back().zoom == 7;
   }));
   // The command set only the zoom.
-  CHECK(std::abs(ReadyEvents().back().latitude) < 1e-9);
+  CHECK(std::abs(NewestReady().latitude) < 1e-9);
   map_texture_dispose(handle);
 }
 
@@ -2835,7 +2867,7 @@ void CancelledEaseReportsCancelled() {
   int64_t handle = CreateOwnedMap(CenterCamera(0, 0, 3));
   SurfaceDart dart(handle);
   map_texture_resize(handle, 200, 200, 2.0);
-  CHECK(Settled(handle, 1));
+  REQUIRE(Settled(handle, 1));
   map_texture_camera target{};
   target.fields = MAP_TEXTURE_CAMERA_ZOOM;
   target.zoom = 10;
@@ -2864,7 +2896,7 @@ void LimitsKeepJumpWithinBounds() {
   auto owner = last_owner.lock();
   SurfaceDart dart(handle);
   map_texture_resize(handle, 200, 200, 2.0);
-  CHECK(Settled(handle, 1));
+  REQUIRE(Settled(handle, 1));
   map_texture_limits limits = WideLimits();
   limits.has_bounds = 1;
   limits.south = 0;
@@ -2879,7 +2911,7 @@ void LimitsKeepJumpWithinBounds() {
   CHECK(map_texture_camera_command(handle, 21, 0, &target, -1) ==
         MAP_TEXTURE_OK);
   CHECK(WaitFor([] { return !TransitionEnds(21).empty(); }));
-  CHECK(Settled(handle, 1));
+  REQUIRE(Settled(handle, 1));
   auto camera = owner->CameraForTesting();
   CHECK(camera.has_value());
   if (camera) {
@@ -2899,7 +2931,7 @@ void FitBoundsWithoutRoomIsCancelled() {
   int64_t handle = CreateOwnedMap(CenterCamera(0, 0, 3));
   SurfaceDart dart(handle);
   map_texture_resize(handle, 200, 200, 2.0);
-  CHECK(Settled(handle, 1));
+  REQUIRE(Settled(handle, 1));
   map_texture_fit fit{};
   fit.south = -1;
   fit.west = -1;
@@ -2946,7 +2978,7 @@ void DragMovesCameraByItsDistance() {
   auto owner = last_owner.lock();
   SurfaceDart dart(handle);
   map_texture_resize(handle, 400, 400, 2.0);
-  CHECK(Settled(handle, 1));
+  REQUIRE(Settled(handle, 1));
   map_texture_gesture_options options{};
   options.pan = options.zoom = options.rotate = options.pitch = 1;
   options.glides = 0;
@@ -2976,7 +3008,7 @@ void DragMovesCameraByItsDistance() {
   CHECK(WaitFor([settled] {
     return EventsOfType(MAP_TEXTURE_EVENT_CAMERA_SETTLED).size() > settled;
   }));
-  CHECK(Settled(handle, 1));
+  REQUIRE(Settled(handle, 1));
   auto camera = owner->CameraForTesting();
   CHECK(camera.has_value());
   // The content moved 100 logical pixels to the east, so the center moved
@@ -2988,7 +3020,7 @@ void DragMovesCameraByItsDistance() {
     CHECK(std::abs(camera->latitude) < degrees_per_pixel);
   }
   // Frames that a gesture moved report it.
-  CHECK(ReadyEvents().back().view.camera_source ==
+  CHECK(NewestReady().view.camera_source ==
         MAP_TEXTURE_CAMERA_SOURCE_GESTURE);
   owner.reset();
   map_texture_dispose(handle);
@@ -2998,7 +3030,7 @@ void TapIsReportedByRecognizer() {
   int64_t handle = CreateOwnedMap(CenterCamera(0, 0, 4));
   SurfaceDart dart(handle);
   map_texture_resize(handle, 400, 400, 2.0);
-  CHECK(Settled(handle, 1));
+  REQUIRE(Settled(handle, 1));
   map_texture_gesture_options options{};
   options.pan = options.zoom = options.rotate = options.pitch = 1;
   options.momentum_model = MLN_MOMENTUM_DECAY_MODEL_CURVE;
@@ -3024,7 +3056,7 @@ void FrameReportsItsMatrix() {
   map_texture_resize(handle, 100, 100, 2.0);
   CHECK(ReadySettled(1));
   auto projections = ffi_wrappers::RenderedProjections();
-  CHECK(!projections.empty());
+  REQUIRE(!projections.empty());
   map_texture_frame frame{};
   CHECK(SelectNewest(handle, &frame) == MAP_TEXTURE_OK);
   if (!projections.empty()) {
@@ -3040,7 +3072,7 @@ void FrameReportsItsMatrix() {
     CHECK(frame.view.clip_depth_range ==
           static_cast<int32_t>(expected.clip_depth_range));
     // The ready event reports the same view.
-    CHECK(std::memcmp(ReadyEvents().back().view.matrix, frame.view.matrix,
+    CHECK(std::memcmp(NewestReady().view.matrix, frame.view.matrix,
                       sizeof(frame.view.matrix)) == 0);
   }
   CHECK(frame.view.clip_depth_range == MLN_CLIP_DEPTH_RANGE_ZERO_TO_ONE);
@@ -3151,7 +3183,7 @@ void FrameLookupsFollowTerrain() {
   SurfaceDart dart(handle);
   map_texture_resize(handle, 200, 200, 2.0);
   CHECK(WaitFor([handle] { return NewestFrameElevation(handle, 0, 0) > 2000; }));
-  CHECK(Settled(handle, 1));
+  REQUIRE(Settled(handle, 1));
   // ProjectForTesting() uses the last rendered frame's view, so compare once
   // that frame is the newest ready one (frame k is the k-th rendered).
   CHECK(WaitFor([handle] {
@@ -3159,7 +3191,7 @@ void FrameLookupsFollowTerrain() {
     return !ready.empty() &&
            ready.back().frame_id == Stats(handle).rendered_frames;
   }));
-  int64_t frame = ReadyEvents().back().frame_id;
+  int64_t frame = NewestReady().frame_id;
   const double coordinates[][2] = {{0, 0}, {5, 3}, {-4, -6}};
   for (const auto& c : coordinates) {
     double x = 0, y = 0, elevation = 0;
@@ -3187,8 +3219,8 @@ void FrameLookupsEndForOldFrames() {
   int64_t handle = CreateOwnedMap(CenterCamera(0, 0, 3));
   SurfaceDart dart(handle);
   map_texture_resize(handle, 200, 200, 2.0);
-  CHECK(Settled(handle, 1));
-  int64_t first = ReadyEvents().back().frame_id;
+  REQUIRE(Settled(handle, 1));
+  int64_t first = NewestReady().frame_id;
   double x = 0, y = 0, elevation = 0;
   CHECK(map_texture_frame_project(handle, first, 0, 0, &x, &y, &elevation) ==
         MAP_TEXTURE_OK);
@@ -3220,16 +3252,24 @@ std::vector<double> Positions(int64_t handle, int64_t frame, int64_t list,
   return out;
 }
 
-// Waits until a frame newer than `frame` is ready, and returns its ID.
-int64_t WaitForFrameAfter(int64_t frame) {
-  int64_t newest = frame;
-  WaitFor([frame, &newest] {
-    auto ready = ReadyEvents();
-    if (ready.empty() || ready.back().frame_id <= frame) return false;
-    newest = ready.back().frame_id;
-    return true;
+// Waits until a frame with `bearing` is ready, and returns the ID of the first
+// one. Such a frame rendered after the camera command that set the bearing, so
+// after anything the test did before that command; the newest frame-ready
+// event after a call isn't, because a frame that rendered earlier can report
+// ready later.
+int64_t WaitForReadyWithBearing(double bearing) {
+  int64_t frame = 0;
+  WaitFor([bearing, &frame] {
+    for (const auto& ready : ReadyEvents()) {
+      if (std::abs(ready.bearing - bearing) < 1e-6) {
+        frame = ready.frame_id;
+        return true;
+      }
+    }
+    return false;
   });
-  return newest;
+  REQUIRE(frame > 0);
+  return frame;
 }
 
 // The positions of a registered list are those of the frame's projection, from
@@ -3240,11 +3280,10 @@ void MarkerPositionsFollowTheList() {
   SurfaceDart dart(handle);
   map_texture_resize(handle, 200, 200, 2.0);
   CHECK(WaitFor([handle] { return NewestFrameElevation(handle, 0, 0) > 2000; }));
-  CHECK(Settled(handle, 1));
+  REQUIRE(Settled(handle, 1));
   int64_t version = -1;
-  CHECK(Positions(handle, ReadyEvents().back().frame_id, 7, &version).empty());
+  CHECK(Positions(handle, NewestReady().frame_id, 7, &version).empty());
   const double three[] = {0, 0, 5, 3, -4, -6};
-  int64_t before = ReadyEvents().back().frame_id;
   int64_t v1 = map_texture_set_markers(handle, 7, three, 3);
   CHECK(v1 > 0);
   map_texture_camera target{};
@@ -3252,10 +3291,9 @@ void MarkerPositionsFollowTheList() {
   target.bearing = 10;
   CHECK(map_texture_camera_command(handle, 21, 0, &target, -1) == MAP_TEXTURE_OK);
   CHECK(WaitFor([] { return !TransitionEnds(21).empty(); }));
-  WaitForFrameAfter(before);
-  int64_t frame = ReadyEvents().back().frame_id;
+  int64_t frame = WaitForReadyWithBearing(10);
   auto points = Positions(handle, frame, 7, &version);
-  CHECK(points.size() == 9);
+  REQUIRE(points.size() == 9);
   CHECK(version == v1);
   for (size_t i = 0; i < points.size() / 3; ++i) {
     double x = 0, y = 0, elevation = 0;
@@ -3271,20 +3309,16 @@ void MarkerPositionsFollowTheList() {
   int64_t v2 = map_texture_set_markers(handle, 7, one, 1);
   CHECK(v2 > v1);
   CHECK(Positions(handle, frame, 7, &version).size() == 9);
-  before = ReadyEvents().back().frame_id;
   target.bearing = 20;
   CHECK(map_texture_camera_command(handle, 22, 0, &target, -1) == MAP_TEXTURE_OK);
   CHECK(WaitFor([] { return !TransitionEnds(22).empty(); }));
-  WaitForFrameAfter(before);
-  CHECK(Positions(handle, ReadyEvents().back().frame_id, 7, &version).size() == 3);
+  CHECK(Positions(handle, WaitForReadyWithBearing(20), 7, &version).size() == 3);
   CHECK(version == v2);
   CHECK(map_texture_set_markers(handle, 7, nullptr, 0) > v2);
-  before = ReadyEvents().back().frame_id;
   target.bearing = 30;
   CHECK(map_texture_camera_command(handle, 23, 0, &target, -1) == MAP_TEXTURE_OK);
   CHECK(WaitFor([] { return !TransitionEnds(23).empty(); }));
-  WaitForFrameAfter(before);
-  CHECK(Positions(handle, ReadyEvents().back().frame_id, 7, &version).empty());
+  CHECK(Positions(handle, WaitForReadyWithBearing(30), 7, &version).empty());
   map_texture_dispose(handle);
 }
 
@@ -3294,13 +3328,13 @@ void FramesWithoutMarkersMakeNoProjection() {
   auto owner = last_owner.lock();
   SurfaceDart dart(handle);
   map_texture_resize(handle, 200, 200, 2.0);
-  CHECK(Settled(handle, 1));
+  REQUIRE(Settled(handle, 1));
   map_texture_camera target{};
   target.fields = MAP_TEXTURE_CAMERA_ZOOM;
   target.zoom = 4;
   CHECK(map_texture_camera_command(handle, 31, 0, &target, -1) == MAP_TEXTURE_OK);
   CHECK(WaitFor([] { return !TransitionEnds(31).empty(); }));
-  CHECK(Settled(handle, 1));
+  REQUIRE(Settled(handle, 1));
   CHECK(Stats(handle).rendered_frames >= 2);
   CHECK(owner->ground().ProjectionsCreatedForTesting() == 0);
   map_texture_dispose(handle);
@@ -3597,7 +3631,18 @@ int main(int argc, char** argv) {
     if (only != nullptr && std::strstr(test.name, only) == nullptr) continue;
     int before = failures;
     @autoreleasepool {
-      test.run();
+      try {
+        test.run();
+      } catch (const TestStopped&) {
+        std::fprintf(stderr, "%s stopped at a failed REQUIRE\n", test.name);
+        // Dispose the stopped test's maps, so that their map threads don't
+        // report events into the next test. Handles count up from 1, the
+        // suite creates far fewer than 100000, and disposing a disposed
+        // handle does nothing.
+        for (int64_t handle = 1; handle < 100000; ++handle) {
+          map_texture_dispose(handle);
+        }
+      }
     }
     std::printf("%s %s\n", failures == before ? "PASS" : "FAIL", test.name);
     std::fflush(stdout);
