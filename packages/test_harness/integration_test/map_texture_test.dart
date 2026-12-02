@@ -14,6 +14,8 @@ import 'package:test_harness/main.dart' as app;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
+import 'view_size.dart';
+
 const demoStyleUrl = 'https://demotiles.maplibre.org/style.json';
 const unreachableStyleUrl = 'https://invalid.example.invalid/style.json';
 
@@ -64,7 +66,8 @@ void main() {
   // run in that mode either way.
   const copyFree = !bool.fromEnvironment('COPY');
 
-  /// Creates a controller and shows it in a 400x300 view.
+  /// Creates a controller and shows it in a 400x300 view, or narrower on a
+  /// narrower screen.
   Future<MapTextureController> showMap(
     WidgetTester tester, {
     bool copyFree = copyFree,
@@ -78,9 +81,8 @@ void main() {
       Directionality(
         textDirection: TextDirection.ltr,
         child: Center(
-          child: SizedBox(
-            width: 400,
-            height: 300,
+          child: SizedBox.fromSize(
+            size: fitView(const Size(400, 300)),
             child: MapTextureView(controller: controller),
           ),
         ),
@@ -122,7 +124,10 @@ void main() {
     final displayed = await frame;
     expect(
       displayed.physicalSize.width,
-      closeTo(400 * tester.view.devicePixelRatio, 1),
+      closeTo(
+        fitView(const Size(400, 300)).width * tester.view.devicePixelRatio,
+        1,
+      ),
     );
   });
 
@@ -1066,9 +1071,8 @@ void main() {
       Directionality(
         textDirection: TextDirection.ltr,
         child: Center(
-          child: SizedBox(
-            width: 400,
-            height: 300,
+          child: SizedBox.fromSize(
+            size: fitView(const Size(400, 300)),
             child: _SelectingView(controller: controller, log: log),
           ),
         ),
@@ -1141,7 +1145,9 @@ void main() {
     final displayed = controller.frames.listen(
       (f) => log.add(_SlotEntry(selected: false, frame: f)),
     );
-    // Widths up to 400 fit every screen the tests run on.
+    // Five widenings from 200 that fit the screen: 40 each, or less on a
+    // screen narrower than 400.
+    final step = math.min(40.0, ((viewSize().width - 200) / 5).floorToDouble());
     final size = ValueNotifier(const Size(200, 300));
     await tester.pumpWidget(
       Directionality(
@@ -1172,7 +1178,7 @@ void main() {
         );
       }
       final start = log.length;
-      size.value = Size(size.value.width + 40, 300);
+      size.value = Size(size.value.width + step, 300);
       final newWidth = (size.value.width * ratio).roundToDouble();
       final newFrame = waitFor<FrameCamera>(
         controller.frames,
