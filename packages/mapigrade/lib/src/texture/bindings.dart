@@ -751,6 +751,12 @@ external int mapTextureWaitForReleasesForTesting(int timeoutMs);
 @Native<Int32 Function()>(symbol: 'map_texture_process_thread_count')
 external int mapTextureProcessThreadCount();
 
+// macOS and iOS only.
+@Native<Pointer<Utf8> Function()>(
+  symbol: 'map_texture_process_thread_names_for_testing',
+)
+external Pointer<Utf8> mapTextureProcessThreadNamesForTesting();
+
 @Native<Int32 Function()>(symbol: 'map_texture_thermal_state')
 external int mapTextureThermalState();
 
