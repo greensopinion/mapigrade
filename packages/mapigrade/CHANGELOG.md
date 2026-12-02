@@ -1,5 +1,6 @@
-## Unreleased
+## 0.2.0-beta.4
 
+- This beta uses a build of MapLibre Native FFI that MapLibre didn't publish: FFI commit `f466a5b` on `main`, with mln-rs commit `443145e`. The Android, iOS and macOS builds download it from this repository's GitHub release [`maplibre-native-ffi-f466a5b`](https://github.com/greensopinion/mapigrade/releases/tag/maplibre-native-ffi-f466a5b).
 - `MapigradeMarker.altitude` places a marker at a height in meters above the ground, terrain included, for example to keep a weather icon above a point of a route when the map is tilted. The marker is ordered, scaled with perspective and hidden by the point at that height. Markers at any altitude aren't hidden behind terrain.
 - On macOS, `MapigradeMap` keeps panning after a two-finger scroll on a trackpad when the fingers lift while they move, and slows down to a stop, as it already keeps zooming after a trackpad pinch.
 - On touch screens, a double-tap drag in `MapigradeMap` zooms around the middle of the map instead of around the point where the finger pressed.
