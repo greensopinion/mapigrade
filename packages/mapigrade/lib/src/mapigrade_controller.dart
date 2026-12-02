@@ -258,7 +258,7 @@ final class MapigradeController {
 /// JSON values, or a `Map` with `String` keys and JSON values. A getter
 /// completes with the value as MapLibre encodes it, which can differ in form
 /// from the value that was set: a color set as `"#ff0000"` reads back as
-/// `["rgba", 255, 0, 0, 1]`. To use the value that you set, keep it in your
+/// `"rgba(255,0,0,1)"`. To use the value that you set, keep it in your
 /// application.
 ///
 /// Every call returns a `Future`. Calls of one map take effect in the order
@@ -344,9 +344,6 @@ final class MapigradeStyle {
 
   /// The value of the property [name] of the style layer [layerId], or null
   /// when the layer doesn't set it. Fails as [setLayerProperty] does.
-  ///
-  /// `visibility` reads back as null, also after [setLayerProperty] set it,
-  /// because of a defect in mln-rs, which draws the map.
   Future<Object?> layerProperty(String layerId, String name) {
     _checkLayerId(layerId);
     _checkName(name, 'name');

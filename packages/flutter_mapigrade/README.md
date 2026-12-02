@@ -30,10 +30,10 @@ The package depends on [`mapigrade`](https://pub.dev/packages/mapigrade), which 
 
 On iOS and macOS `mapigrade`'s plugin supports Swift Package Manager only; it has no podspec.
 
-The package contains no native libraries of MapLibre Native FFI. The first build on a machine downloads a build of FFI commit `769990a`, so it needs network access. We host the build as the assets of the GitHub release [`maplibre-native-ffi-769990a`](https://github.com/greensopinion/mapigrade/releases/tag/maplibre-native-ffi-769990a); it isn't an official MapLibre release.
+The package contains no native libraries of MapLibre Native FFI. The first build on a machine downloads a build of FFI commit `f466a5b`, so it needs network access. We host the build as the assets of the GitHub release [`maplibre-native-ffi-f466a5b`](https://github.com/greensopinion/mapigrade/releases/tag/maplibre-native-ffi-f466a5b); it isn't an official MapLibre release.
 
-- Android: the archive `maplibre-native-c-<preset>.tar.gz` of each of the build's four Android presets, 21 to 23 MB each. Gradle checks each against the checksum that the package states.
-- iOS and macOS: `MaplibreNativeC.xcframework.zip`, 56 MB. Swift Package Manager checks it against the checksum that the package states.
+- Android: the archive `maplibre-native-c-<preset>.tar.gz` of each of the build's four Android presets, 20 to 22 MB each. Gradle checks each against the checksum that the package states.
+- iOS and macOS: `MaplibreNativeC.xcframework.zip`, 57 MB. Swift Package Manager checks it against the checksum that the package states.
 
 Gradle and Swift Package Manager cache the downloads for later builds.
 

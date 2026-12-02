@@ -2933,6 +2933,9 @@ map_texture_gesture_input Pointer(int32_t type, double x, double y) {
   input.type = type;
   input.pointer_id = 1;
   input.pointer_kind = MLN_POINTER_KIND_TOUCH;
+  input.drag_action = MLN_GESTURE_DRAG_PAN;
+  input.flags =
+      MLN_GESTURE_POINTER_ALLOW_PINCH | MLN_GESTURE_POINTER_ALLOW_TAP_DRAG;
   input.x = x;
   input.y = y;
   return input;
@@ -3355,19 +3358,16 @@ void StylePropertiesRoundTrip() {
   CHECK(SetStyle(handle, MAP_TEXTURE_STYLE_LAYER, "background", "visibility",
                  R"("none")")
             .status == MLN_STATUS_OK);
-  // mln-rs reads `visibility` back as no value (maplibre/mln-rs#1221). When
-  // the pinned FFI has the fix, check for "none" and remove the exceptions
-  // that docs/upstream-fixes/mln-rs-layer-visibility-read.md lists.
   Event visibility =
       GetStyle(handle, MAP_TEXTURE_STYLE_LAYER, "background", "visibility");
   CHECK(visibility.status == MLN_STATUS_OK);
-  CHECK(visibility.message.empty());
+  CHECK(visibility.message == R"("none")");
   CHECK(SetStyle(handle, MAP_TEXTURE_STYLE_LAYER, "background",
                  "background-color", R"("#00ff00")")
             .status == MLN_STATUS_OK);
   CHECK(GetStyle(handle, MAP_TEXTURE_STYLE_LAYER, "background",
                  "background-color")
-            .message == R"(["rgba",0.0,255.0,0.0,1.0])");
+            .message == R"json("rgba(0,255,0,1)")json");
 
   CHECK(SetStyle(handle, MAP_TEXTURE_STYLE_GLOBAL_STATE, nullptr, "theme",
                  R"("dark")")
@@ -3438,7 +3438,7 @@ void StyleLoadDiscardsLayerProperty() {
   int64_t handle = CreateMap(false);
   map_texture_load_style_json(handle, TerrainStyle().c_str());
   CHECK(WaitForStyleLoaded());
-  constexpr char kGreen[] = R"(["rgba",0.0,255.0,0.0,1.0])";
+  constexpr char kGreen[] = R"json("rgba(0,255,0,1)")json";
   CHECK(SetStyle(handle, MAP_TEXTURE_STYLE_LAYER, "background",
                  "background-color", R"("#00ff00")")
             .status == MLN_STATUS_OK);
@@ -3452,7 +3452,7 @@ void StyleLoadDiscardsLayerProperty() {
   Event color = GetStyle(handle, MAP_TEXTURE_STYLE_LAYER, "background",
                          "background-color");
   CHECK(color.status == MLN_STATUS_OK);
-  CHECK(color.message == R"(["rgba",255.0,255.0,255.0,1.0])");
+  CHECK(color.message == R"json("rgba(255,255,255,1)")json");
   map_texture_dispose(handle);
 }
 

@@ -394,17 +394,21 @@ typedef struct map_texture_gesture_options {
 } map_texture_gesture_options;
 
 // One mln_gesture_input, flattened. `type` is an mln_gesture_input_type.
-// POINTER_DOWN uses `pointer_id`, `pointer_kind`, `x`, `y` and `modes`;
+// POINTER_DOWN uses `pointer_id`, `pointer_kind`, `x`, `y`, `drag_action` (an
+// mln_gesture_drag_action) and `flags` (mln_gesture_pointer_flag bits);
 // POINTER_MOVE, POINTER_UP and POINTER_CANCEL `pointer_id`, `x` and `y`; MODES
-// `modes`; DELTA `x`, `y` (its position), `discrete`, `pan_x`, `pan_y`,
-// `zoom`, `bearing` and `pitch`; PINCH `x`, `y` (its center), `scale`,
-// `rotation` and `phase`. Positions are logical pixels from the map's
-// top-left corner.
+// `modes`; DELTA `has_anchor`, `x`, `y` (its anchor), `discrete`, `pan_x`,
+// `pan_y`, `zoom`, `bearing` and `pitch`; DELTA_END (without a fling) and
+// DELTA_CANCEL nothing. Positions are logical pixels from the map's top-left
+// corner.
 typedef struct map_texture_gesture_input {
   int32_t type;
   int32_t pointer_id;
   int32_t pointer_kind;
+  int32_t drag_action;
+  int32_t flags;
   int32_t modes;
+  int32_t has_anchor;
   double x;
   double y;
   int32_t discrete;
@@ -413,9 +417,6 @@ typedef struct map_texture_gesture_input {
   double zoom;
   double bearing;
   double pitch;
-  double scale;
-  double rotation;
-  int32_t phase;
 } map_texture_gesture_input;
 
 // One mln_gesture_event, flattened. `type` is an mln_gesture_event_type. Taps

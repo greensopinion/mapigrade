@@ -221,8 +221,14 @@ void main() {
       backgroundColor,
       'the hidden water',
     );
-    // mln-rs reads `visibility` back as null
-    // (docs/upstream-fixes/mln-rs-layer-visibility-read.md).
+    expect(
+      await _await(
+        tester,
+        map.style.layerProperty('water', 'visibility'),
+        'the read',
+      ),
+      'none',
+    );
     expect(map.errors, isEmpty);
   });
 
@@ -343,7 +349,7 @@ void main() {
       'the set',
     );
     final sky = await _await(tester, map.style.rootProperty('sky'), 'the read');
-    expect((sky! as Map)['sky-color'], ['rgba', 255, 0, 0, 1]);
+    expect((sky! as Map)['sky-color'], 'rgba(255,0,0,1)');
   });
 
   testWidgets('each failure kind', (tester) async {
@@ -414,7 +420,7 @@ void main() {
         map.style.layerProperty('water', 'fill-color'),
         'the read',
       ),
-      isNot(['rgba', 0, 255, 0, 1]),
+      isNot('rgba(0,255,0,1)'),
     );
     expect(map.errors, isEmpty);
   });

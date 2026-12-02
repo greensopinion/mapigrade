@@ -29,6 +29,18 @@ const int gestureModeBoxZoom = 2;
 /// `MLN_GESTURE_MODE_ZOOM_OUT`.
 const int gestureModeZoomOut = 4;
 
+/// `MLN_GESTURE_DRAG_PAN`.
+const int gestureDragPan = 0;
+
+/// `MLN_GESTURE_DRAG_ROTATE`.
+const int gestureDragRotate = 2;
+
+/// `MLN_GESTURE_POINTER_ALLOW_PINCH`.
+const int gesturePointerAllowPinch = 1;
+
+/// `MLN_GESTURE_POINTER_ALLOW_TAP_DRAG`.
+const int gesturePointerAllowTapDrag = 2;
+
 /// The logical pixels of scrolling of one mouse wheel detent on macOS, where
 /// Flutter multiplies a wheel's line delta by 20.
 const double wheelDetentPixels = 20;
@@ -239,6 +251,8 @@ class MapGestureAdapterState extends State<MapGestureAdapter>
   // The pointers down on the map that it won, and the buttons of each.
   final _pointers = <int, int>{};
   // A trackpad gesture's last cumulative scale and rotation.
+  // Trackpad pan-zoom pointers, whose loss cancels their deltas (D286).
+  final _panZooms = <int>{};
   double _panZoomScale = 1;
   double _panZoomRotation = 0;
   double _lastTimeMs = 0;
@@ -335,8 +349,11 @@ class MapGestureAdapterState extends State<MapGestureAdapter>
             pointerId: id,
             pointerKind: _kind(event.kind),
             position: event.localPosition,
-            modes: event.buttons & kSecondaryMouseButton != 0
-                ? gestureModeRotate
+            dragAction: event.buttons & kSecondaryMouseButton != 0
+                ? gestureDragRotate
+                : gestureDragPan,
+            flags: event.kind == PointerDeviceKind.touch
+                ? gesturePointerAllowPinch | gesturePointerAllowTapDrag
                 : 0,
           ),
           time,
@@ -369,52 +386,35 @@ class MapGestureAdapterState extends State<MapGestureAdapter>
         _panZoomScale = 1;
         _panZoomRotation = 0;
         _pointers[event.pointer] = 0;
+        _panZooms.add(event.pointer);
         _setActive();
-        _send(
-          GestureInput(
-            type: GestureInputType.pinch,
-            position: event.localPosition,
-            phase: 0,
-          ),
-          time,
-        );
       case PointerPanZoomUpdateEvent():
-        if (widget.gestures.pan && event.localPanDelta != Offset.zero) {
+        final g = widget.gestures;
+        final pan = g.pan ? event.localPanDelta : Offset.zero;
+        final zoom = g.zoom
+            ? math.log(event.scale / _panZoomScale) / math.ln2
+            : 0.0;
+        final bearing = g.rotate
+            ? -(event.rotation - _panZoomRotation) * 180 / math.pi
+            : 0.0;
+        _panZoomScale = event.scale;
+        _panZoomRotation = event.rotation;
+        if (pan != Offset.zero || zoom != 0 || bearing != 0) {
           _send(
             GestureInput(
               type: GestureInputType.delta,
               position: event.localPosition,
-              pan: event.localPanDelta,
-            ),
-            time,
-          );
-        }
-        final scale = event.scale / _panZoomScale;
-        final rotation = (event.rotation - _panZoomRotation) * 180 / math.pi;
-        _panZoomScale = event.scale;
-        _panZoomRotation = event.rotation;
-        if (scale != 1 || rotation != 0) {
-          _send(
-            GestureInput(
-              type: GestureInputType.pinch,
-              position: event.localPosition,
-              scale: widget.gestures.zoom ? scale : 1,
-              rotation: widget.gestures.rotate ? rotation : 0,
-              phase: 1,
+              pan: pan,
+              zoom: zoom,
+              bearing: bearing,
             ),
             time,
           );
         }
       case PointerPanZoomEndEvent():
-        _send(
-          GestureInput(
-            type: GestureInputType.pinch,
-            position: event.localPosition,
-            phase: 2,
-          ),
-          time,
-        );
+        _send(const GestureInput(type: GestureInputType.deltaEnd), time);
         _pointers.remove(event.pointer);
+        _panZooms.remove(event.pointer);
         _setActive();
       default:
         break;
@@ -429,10 +429,12 @@ class MapGestureAdapterState extends State<MapGestureAdapter>
   void _cancel(int pointer, double time) {
     if (_pointers.remove(pointer) == null) return;
     _send(
-      GestureInput(
-        type: GestureInputType.pointerCancel,
-        pointerId: _id(pointer),
-      ),
+      _panZooms.remove(pointer)
+          ? const GestureInput(type: GestureInputType.deltaCancel)
+          : GestureInput(
+              type: GestureInputType.pointerCancel,
+              pointerId: _id(pointer),
+            ),
       time,
     );
     _setActive();

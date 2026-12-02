@@ -1,6 +1,11 @@
 ## Unreleased
 
 - `MapigradeMarker.altitude` places a marker at a height in meters above the ground, terrain included, for example to keep a weather icon above a point of a route when the map is tilted. The marker is ordered, scaled with perspective and hidden by the point at that height. Markers at any altitude aren't hidden behind terrain.
+- On macOS, `MapigradeMap` keeps panning after a two-finger scroll on a trackpad when the fingers lift while they move, and slows down to a stop, as it already keeps zooming after a trackpad pinch.
+- On touch screens, a double-tap drag in `MapigradeMap` zooms around the middle of the map instead of around the point where the finger pressed.
+- A double tap in `MapigradeMap` needs the second tap within 300 ms of the first, instead of 500 ms, which matches the time for which `onTap` waits for a second tap. A second tap after 300 ms is a tap of its own.
+- **BREAKING**: a color that `MapigradeController.style.rootProperty` or `layerProperty` reads back has another form: a color set as `"#ff0000"` reads back as the string `"rgba(255,0,0,1)"` instead of the list `["rgba", 255, 0, 0, 1]`. If your code compares or parses a color that it read back, change it to the new form, or keep the value that you set.
+- Fixed: `MapigradeController.style.layerProperty` returned null for a layer's `visibility` in 0.2.0-beta.3.
 
 ## 0.2.0-beta.3
 

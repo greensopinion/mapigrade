@@ -70,7 +70,7 @@ Only a prerelease of the packages may have a hosted pin; `ffi_pins_test.dart` fa
 ### Make a hosted build
 
 1. Set `MAPLIBRE_FFI_REPO` and `MAPLIBRE_FFI_COMMIT` in the lock. To build an mln-rs commit that the FFI commit doesn't record, first make a commit on `greensopinion/maplibre-native-ffi` that contains the FFI commit with its `third_party/mln-rs` submodule at that mln-rs commit (design D276), and set those two values to it.
-2. Run `scripts/build_hosted_ffi.sh`. It checks out the commit, builds and packages the presets of the FFI's xcframework and Android runtime with the FFI's own tasks, checks every library with `scripts/check_ffi_artifacts.sh` (exports, dependencies, `libicucore` imports, 16 KB alignment), and writes the assets and release notes into `third_party/maplibre-native-ffi-hosted/<tag>/`. It writes nothing when a check fails. A full build takes about 40 minutes on an M-series Mac, and needs the tvOS and visionOS platforms installed in Xcode.
+2. Run `scripts/build_hosted_ffi.sh`. It checks out the commit, builds and packages the presets of the FFI's xcframework and Android runtime with the FFI's own tasks, checks every library with `scripts/check_ffi_artifacts.sh` (exports, dependencies, `libicucore` imports, 16 KB alignment), and writes the assets and release notes into `third_party/maplibre-native-ffi-hosted/<tag>/`. It writes nothing when a check fails. A full build takes about 40 minutes on an M-series Mac, and needs the tvOS and visionOS platforms installed in Xcode, and Homebrew's `vulkan-loader` and `molten-vk` for the macOS presets' Vulkan backend, which the FFI's `.config/mise.macos.toml` lists.
 3. Create the prerelease and upload the assets:
 
    ```sh

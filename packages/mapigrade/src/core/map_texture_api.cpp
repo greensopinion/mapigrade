@@ -156,26 +156,35 @@ mln_gesture_axis_options Axis(bool enabled,
   return axis;
 }
 
-// The FFI's options for `options` (design D240).
+// A zoom of 0 leaves the tap to Dart; the recognizer still reports it.
+mln_gesture_tap_zoom_options TapZoom(double zoom_levels) {
+  mln_gesture_tap_zoom_options tap{};
+  tap.fields =
+      MLN_GESTURE_TAP_ZOOM_OPTION_ENABLED | MLN_GESTURE_TAP_ZOOM_OPTION_ZOOM_LEVELS;
+  tap.enabled = zoom_levels != 0;
+  tap.zoom_levels = zoom_levels;
+  return tap;
+}
+
+// The FFI's options for `options` (designs D240 and D285).
 mln_gesture_options GestureOptionsOf(
     const map_texture_gesture_options& options) {
   mln_gesture_options out{};
   out.size = sizeof(out);
-  out.fields =
-      MLN_GESTURE_OPTION_DOUBLE_TAP_ZOOM | MLN_GESTURE_OPTION_TWO_FINGER_TAP_ZOOM;
-  out.double_tap_zoom = options.double_tap_zoom;
-  out.two_finger_tap_zoom = options.two_finger_tap_zoom;
-  out.pan.fields = MLN_GESTURE_PAN_OPTION_ENABLED |
-                   MLN_GESTURE_PAN_OPTION_GLIDES |
-                   MLN_GESTURE_PAN_OPTION_MOMENTUM;
-  out.pan.enabled = options.pan != 0;
-  out.pan.glides = options.glides != 0;
-  out.pan.momentum = Decay(options);
-  out.zoom = Axis(options.zoom != 0, options);
-  out.bearing = Axis(options.rotate != 0, options);
-  out.bearing.fields |= MLN_GESTURE_AXIS_OPTION_SNAPS;
-  out.bearing.snaps = options.snap_to_north != 0;
-  out.pitch = Axis(options.pitch != 0, options);
+  mln_gesture_axes& axes = out.axes;
+  axes.pan.fields = MLN_GESTURE_PAN_OPTION_ENABLED |
+                    MLN_GESTURE_PAN_OPTION_GLIDES |
+                    MLN_GESTURE_PAN_OPTION_MOMENTUM;
+  axes.pan.enabled = options.pan != 0;
+  axes.pan.glides = options.glides != 0;
+  axes.pan.momentum = Decay(options);
+  axes.zoom = Axis(options.zoom != 0, options);
+  axes.bearing = Axis(options.rotate != 0, options);
+  axes.bearing.fields |= MLN_GESTURE_AXIS_OPTION_SNAPS;
+  axes.bearing.snaps = options.snap_to_north != 0;
+  axes.pitch = Axis(options.pitch != 0, options);
+  out.gestures.double_tap = TapZoom(options.double_tap_zoom);
+  out.gestures.two_finger_tap = TapZoom(options.two_finger_tap_zoom);
   return out;
 }
 
@@ -187,9 +196,10 @@ mln_gesture_input GestureInputOf(const map_texture_gesture_input& input) {
   uint32_t id = static_cast<uint32_t>(input.pointer_id);
   switch (out.type) {
     case MLN_GESTURE_INPUT_POINTER_DOWN:
-      out.data.pointer_down = {id, static_cast<mln_pointer_kind>(input.pointer_kind),
-                               position,
-                               static_cast<mln_gesture_modes>(input.modes)};
+      out.data.pointer_down = {
+          id, static_cast<mln_pointer_kind>(input.pointer_kind), position,
+          static_cast<mln_gesture_drag_action>(input.drag_action),
+          static_cast<mln_gesture_pointer_flags>(input.flags)};
       break;
     case MLN_GESTURE_INPUT_POINTER_MOVE:
       out.data.pointer_move = {id, position};
@@ -204,14 +214,18 @@ mln_gesture_input GestureInputOf(const map_texture_gesture_input& input) {
       out.data.modes = static_cast<mln_gesture_modes>(input.modes);
       break;
     case MLN_GESTURE_INPUT_DELTA:
-      out.data.delta = {position,     input.discrete != 0,
+      out.data.delta = {input.has_anchor != 0,
+                        position,
+                        input.discrete != 0,
                         {input.pan_x, input.pan_y},
-                        input.zoom,   input.bearing,
+                        input.zoom,
+                        input.bearing,
                         input.pitch};
       break;
-    case MLN_GESTURE_INPUT_PINCH:
-      out.data.pinch = {position, input.scale, input.rotation,
-                        static_cast<mln_pinch_phase>(input.phase)};
+    case MLN_GESTURE_INPUT_DELTA_END:
+      out.data.delta_end = {};
+      break;
+    case MLN_GESTURE_INPUT_DELTA_CANCEL:
       break;
   }
   return out;

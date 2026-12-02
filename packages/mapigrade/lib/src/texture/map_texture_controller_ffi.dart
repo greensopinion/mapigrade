@@ -717,7 +717,10 @@ class _FfiMapTextureController implements MapTextureController {
       ..type = input.type
       ..pointerId = input.pointerId
       ..pointerKind = input.pointerKind
+      ..dragAction = input.dragAction
+      ..flags = input.flags
       ..modes = input.modes
+      ..hasAnchor = input.hasAnchor ? 1 : 0
       ..x = input.position.dx
       ..y = input.position.dy
       ..discrete = input.discrete ? 1 : 0
@@ -725,10 +728,7 @@ class _FfiMapTextureController implements MapTextureController {
       ..panY = input.pan.dy
       ..zoom = input.zoom
       ..bearing = input.bearing
-      ..pitch = input.pitch
-      ..scale = input.scale
-      ..rotation = input.rotation
-      ..phase = input.phase;
+      ..pitch = input.pitch;
     _check(
       mapTextureGestureHandle(_handle, _gestureInput, timeMs, _gestureResult),
     );
