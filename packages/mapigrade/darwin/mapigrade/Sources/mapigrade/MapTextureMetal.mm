@@ -19,9 +19,8 @@
 #import <Flutter/Flutter.h>
 #endif
 #import <Metal/Metal.h>
-#include <libproc.h>
 #include <mach/mach.h>
-#include <unistd.h>
+#include <pthread.h>
 
 #import <IOSurface/IOSurfaceRef.h>
 
@@ -469,16 +468,10 @@ extern "C" char* map_texture_process_thread_names_for_testing(void) {
   }
   std::string names;
   for (mach_msg_type_number_t i = 0; i < count; ++i) {
-    thread_identifier_info_data_t identifier{};
-    mach_msg_type_number_t size = THREAD_IDENTIFIER_INFO_COUNT;
-    proc_threadinfo info{};
-    if (thread_info(threads[i], THREAD_IDENTIFIER_INFO,
-                    reinterpret_cast<thread_info_t>(&identifier),
-                    &size) == KERN_SUCCESS &&
-        proc_pidinfo(getpid(), PROC_PIDTHREADINFO, identifier.thread_handle,
-                     &info, sizeof(info)) == sizeof(info)) {
-      names += info.pth_name;
-    }
+    char name[64] = {};
+    pthread_t thread = pthread_from_mach_thread_np(threads[i]);
+    if (thread != nullptr) pthread_getname_np(thread, name, sizeof(name));
+    names += name;
     if (i + 1 < count) names += '\n';
     mach_port_deallocate(mach_task_self(), threads[i]);
   }
