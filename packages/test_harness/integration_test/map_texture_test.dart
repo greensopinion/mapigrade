@@ -17,6 +17,11 @@ import 'package:integration_test/integration_test.dart';
 import 'view_size.dart';
 
 const demoStyleUrl = 'https://demotiles.maplibre.org/style.json';
+
+// A style that loads once. MapLibre can load a style URL twice, from its cache
+// and then from the network, and draws the map again after the second load
+// (design D4 of the fix-flaky-tests change), so the idle tests don't use one.
+const idleStyleUrl = 'asset://assets/style.json';
 const unreachableStyleUrl = 'https://invalid.example.invalid/style.json';
 
 String colorStyle(String color) => jsonEncode({
@@ -377,7 +382,7 @@ void main() {
     // A thread leaked by each cycle adds 50 threads. The Dart VM and Android
     // start and stop threads of their own pools as needed, so the count may
     // grow by a few: DartWorker and binder threads don't count, and two other
-    // threads are allowed. Thread names are read on Android only.
+    // threads are allowed.
     var poolThreadsAdded = 0;
     if (after > before) {
       final namesAfter = _threadNames();
@@ -389,6 +394,14 @@ void main() {
         'threads added: $added; '
         'removed: ${_subtract(namesBefore, namesAfter)}',
       );
+    }
+    if (after - poolThreadsAdded > before + 2) {
+      // Time for `sample <pid>` on the host to record every thread's stack.
+      debugPrint('THREAD_COUNT_EXCEEDED pid=$pid');
+      for (var second = 5; second <= 15; second += 5) {
+        await Future<void>.delayed(const Duration(seconds: 5));
+        debugPrint('thread count $second s later: ${processThreadCount()}');
+      }
     }
     expect(after - poolThreadsAdded, lessThanOrEqualTo(before + 2));
   });
@@ -415,14 +428,19 @@ void main() {
   testWidgets('idle map renders no frames for 10 seconds', (tester) async {
     final controller = await showMap(tester);
     final idle = waitFor<MapIdle>(controller.events, (_) => true);
-    controller.loadStyleUrl(demoStyleUrl);
+    controller.loadStyleUrl(idleStyleUrl);
     await idle;
     final before = controller.stats();
+    final seen = <String>[];
+    final watch = controller.events.listen(
+      (e) => seen.add(e.runtimeType.toString()),
+    );
     await Future<void>.delayed(const Duration(seconds: 10));
+    await watch.cancel();
     final after = controller.stats();
     debugPrint(
       'idle: rendered ${before.renderedFrames} -> '
-      '${after.renderedFrames} over 10 s',
+      '${after.renderedFrames} over 10 s; events $seen',
     );
     // The map can render one more frame after it reports idle.
     expect(after.renderedFrames - before.renderedFrames, lessThanOrEqualTo(1));
@@ -447,14 +465,19 @@ void main() {
   ) async {
     final controller = await showMap(tester, copyFree: true);
     final idle = waitFor<MapIdle>(controller.events, (_) => true);
-    controller.loadStyleUrl(demoStyleUrl);
+    controller.loadStyleUrl(idleStyleUrl);
     await idle;
     final before = controller.stats();
+    final seen = <String>[];
+    final watch = controller.events.listen(
+      (e) => seen.add(e.runtimeType.toString()),
+    );
     await Future<void>.delayed(const Duration(seconds: 10));
+    await watch.cancel();
     final after = controller.stats();
     debugPrint(
       'idle copy-free: rendered ${before.renderedFrames} -> '
-      '${after.renderedFrames} over 10 s',
+      '${after.renderedFrames} over 10 s; events $seen',
     );
     // The map can render one more frame after it reports idle.
     expect(after.renderedFrames - before.renderedFrames, lessThanOrEqualTo(1));
@@ -467,13 +490,20 @@ void main() {
     controller.loadStyleJson(colorStyle('#00ff00'));
     await loaded;
     await waitFor<FrameCamera>(controller.frames, (_) => true);
-    final stats = controller.stats();
+    var stats = controller.stats();
     expect(stats.renderedFrames, greaterThan(0));
     if (Platform.isAndroid) {
       // Every map renders directly into Flutter's buffers on Android.
       expect(stats.copyCount, 0);
     } else {
-      // A frame is counted as copied just before it's counted as rendered.
+      // The map thread counts a frame as rendered before it copies it, so
+      // the copy count can be one behind for a moment.
+      final deadline = DateTime.now().add(const Duration(seconds: 1));
+      while (stats.copyCount < stats.renderedFrames &&
+          DateTime.now().isBefore(deadline)) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+        stats = controller.stats();
+      }
       expect(stats.copyCount, greaterThanOrEqualTo(stats.renderedFrames));
     }
   });
@@ -483,14 +513,19 @@ void main() {
   ) async {
     final controller = await showMap(tester, copyFree: false);
     final idle = waitFor<MapIdle>(controller.events, (_) => true);
-    controller.loadStyleUrl(demoStyleUrl);
+    controller.loadStyleUrl(idleStyleUrl);
     await idle;
     final before = controller.stats();
+    final seen = <String>[];
+    final watch = controller.events.listen(
+      (e) => seen.add(e.runtimeType.toString()),
+    );
     await Future<void>.delayed(const Duration(seconds: 10));
+    await watch.cancel();
     final after = controller.stats();
     debugPrint(
       'idle with copy: rendered ${before.renderedFrames} -> '
-      '${after.renderedFrames} over 10 s',
+      '${after.renderedFrames} over 10 s; events $seen',
     );
     // The map can render one more frame after it reports idle.
     expect(after.renderedFrames - before.renderedFrames, lessThanOrEqualTo(1));
@@ -1259,6 +1294,12 @@ class _SelectingViewState extends State<_SelectingView> {
 /// The names of the process's threads, from /proc/self/task/*/comm, on Android
 /// only; empty elsewhere.
 List<String> _threadNames() {
+  if (Platform.isMacOS || Platform.isIOS) {
+    return [
+      for (final name in processThreadNamesForTesting())
+        name.isEmpty ? '(unnamed)' : name,
+    ]..sort();
+  }
   if (!Platform.isAndroid) return const [];
   final names = <String>[];
   for (final task in Directory('/proc/self/task').listSync()) {

@@ -19,7 +19,9 @@
 #import <Flutter/Flutter.h>
 #endif
 #import <Metal/Metal.h>
+#include <libproc.h>
 #include <mach/mach.h>
+#include <unistd.h>
 
 #import <IOSurface/IOSurfaceRef.h>
 
@@ -28,6 +30,7 @@
 #include <atomic>
 #include <memory>
 #include <mutex>
+#include <string>
 #include <vector>
 
 #include "MapTextureRegistry.h"
@@ -456,6 +459,32 @@ extern "C" int32_t map_texture_process_thread_count(void) {
   vm_deallocate(mach_task_self(), reinterpret_cast<vm_address_t>(threads),
                 count * sizeof(thread_act_t));
   return static_cast<int32_t>(count);
+}
+
+extern "C" char* map_texture_process_thread_names_for_testing(void) {
+  thread_act_array_t threads = nullptr;
+  mach_msg_type_number_t count = 0;
+  if (task_threads(mach_task_self(), &threads, &count) != KERN_SUCCESS) {
+    return nullptr;
+  }
+  std::string names;
+  for (mach_msg_type_number_t i = 0; i < count; ++i) {
+    thread_identifier_info_data_t identifier{};
+    mach_msg_type_number_t size = THREAD_IDENTIFIER_INFO_COUNT;
+    proc_threadinfo info{};
+    if (thread_info(threads[i], THREAD_IDENTIFIER_INFO,
+                    reinterpret_cast<thread_info_t>(&identifier),
+                    &size) == KERN_SUCCESS &&
+        proc_pidinfo(getpid(), PROC_PIDTHREADINFO, identifier.thread_handle,
+                     &info, sizeof(info)) == sizeof(info)) {
+      names += info.pth_name;
+    }
+    if (i + 1 < count) names += '\n';
+    mach_port_deallocate(mach_task_self(), threads[i]);
+  }
+  vm_deallocate(mach_task_self(), reinterpret_cast<vm_address_t>(threads),
+                count * sizeof(thread_act_t));
+  return strdup(names.c_str());
 }
 
 extern "C" int32_t map_texture_thermal_state(void) {

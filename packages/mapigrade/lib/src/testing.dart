@@ -28,6 +28,7 @@ export 'texture/test_hooks.dart'
     show
         memoryFootprintForTesting,
         processThreadCount,
+        processThreadNamesForTesting,
         reduceMemoryUseForTesting,
         releasedBuffersForTesting,
         resetReleasedBuffersForTesting,

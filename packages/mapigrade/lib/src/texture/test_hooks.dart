@@ -7,6 +7,18 @@ import 'bindings.dart';
 /// The number of threads in this process, for lifecycle tests.
 int processThreadCount() => mapTextureProcessThreadCount();
 
+/// The name of each thread of this process, with an empty name for a thread
+/// without one, for lifecycle tests on macOS and iOS. Empty on failure.
+List<String> processThreadNamesForTesting() {
+  final names = mapTextureProcessThreadNamesForTesting();
+  if (names == nullptr) return const [];
+  try {
+    return names.toDartString().split('\n');
+  } finally {
+    mapTextureStringFree(names);
+  }
+}
+
 /// Waits until the release of every disposed map has finished, which happens
 /// after dispose returns. Returns false if that takes longer than [timeout].
 bool waitForReleasesForTesting({
