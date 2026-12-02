@@ -20,6 +20,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:latlong2/latlong.dart';
 
+import 'view_size.dart';
+
 /// Captures are taken at this many image pixels per logical pixel.
 const capturePixelRatio = 2.0;
 const radius = 12.0;
@@ -108,7 +110,6 @@ const cases = [
     LatLng(40.7, -74),
     11.5,
     rotation: -20,
-    // Both sizes fit an iPhone screen (402 logical pixels wide).
     size: Size(300, 240),
     resizeTo: Size(380, 320),
     pointAt: Offset(290, 80),
@@ -138,12 +139,14 @@ void main() {
     for (final c in cases) {
       final variant = children ? ' with children' : '';
       testWidgets('alignment at rest$variant: ${c.name}', (tester) async {
+        final size = fitView(c.size);
+        final finalSize = fitView(c.finalSize);
         final camera = fm.MapCamera(
           crs: const fm.Epsg3857(),
           center: c.center,
           zoom: c.zoom,
           rotation: c.rotation,
-          nonRotatedSize: c.finalSize,
+          nonRotatedSize: finalSize,
         );
         final point = c.point ?? camera.screenOffsetToLatLng(c.pointAt);
         final style = styleWithPoint(point);
@@ -188,7 +191,7 @@ void main() {
           );
         }
 
-        await tester.pumpWidget(app(c.size, overlay: false));
+        await tester.pumpWidget(app(size, overlay: false));
         // The layer creates its map asynchronously (design D155 of the
         // multiple-flutter-engines change).
         final deadline = DateTime.now().add(const Duration(seconds: 20));
@@ -200,13 +203,13 @@ void main() {
             .timeout(const Duration(seconds: 20));
         if (c.resizeTo != null) {
           await controller!.frames.first.timeout(const Duration(seconds: 20));
-          await tester.pumpWidget(app(c.finalSize, overlay: false));
+          await tester.pumpWidget(app(finalSize, overlay: false));
         }
         await idle;
-        await _waitForDisplayedCamera(tester, controller!, camera, c.finalSize);
+        await _waitForDisplayedCamera(tester, controller!, camera, finalSize);
 
         final green = await _centroid(boundaryKey, _isGreen);
-        await tester.pumpWidget(app(c.finalSize, overlay: true));
+        await tester.pumpWidget(app(finalSize, overlay: true));
         await tester.pump();
         final blue = await _centroid(boundaryKey, _isBlue);
 

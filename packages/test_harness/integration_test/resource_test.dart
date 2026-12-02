@@ -21,6 +21,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:latlong2/latlong.dart';
 
+import 'view_size.dart';
+
 const center = LatLng(51.5, -0.12);
 
 // The colors of assets/style.json: the background, and the square of
@@ -126,14 +128,13 @@ void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   binding.framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
 
-  /// A 400x300 FlutterMap at [center] with [layer] as its only child.
+  /// A 400x300 FlutterMap, or narrower on a narrower screen, at [center] with [layer] as its only child.
   Widget appWith(Widget layer, {GlobalKey? boundaryKey}) => MaterialApp(
     home: Center(
       child: RepaintBoundary(
         key: boundaryKey,
-        child: SizedBox(
-          width: 400,
-          height: 300,
+        child: SizedBox.fromSize(
+          size: fitView(const Size(400, 300)),
           child: FlutterMap(
             options: const MapOptions(initialCenter: center, initialZoom: 12),
             children: [layer],

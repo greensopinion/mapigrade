@@ -17,6 +17,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:latlong2/latlong.dart';
 
+import 'view_size.dart';
+
 final redStyle = jsonEncode({
   'version': 8,
   'sources': {},
@@ -40,7 +42,10 @@ void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   binding.framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
 
-  /// A 400x300 FlutterMap with the layer, if [withLayer], and a 40x40 marker
+  // 400x300, or narrower on a narrower screen.
+  final mapSize = fitView(const Size(400, 300));
+
+  /// A [mapSize] FlutterMap with the layer, if [withLayer], and a 40x40 marker
   /// at the center.
   Widget mapApp(
     GlobalKey boundaryKey, {
@@ -50,9 +55,8 @@ void main() {
     home: Center(
       child: RepaintBoundary(
         key: boundaryKey,
-        child: SizedBox(
-          width: 400,
-          height: 300,
+        child: SizedBox.fromSize(
+          size: mapSize,
           child: FlutterMap(
             options: const MapOptions(initialCenter: center, initialZoom: 12),
             children: [
@@ -133,16 +137,18 @@ void main() {
 
     final pixel = await capture(boundaryKey);
     // The map fills the viewport up to its corners.
-    for (final (x, y) in const [
+    final right = mapSize.width - 3;
+    final bottom = mapSize.height - 3;
+    for (final (x, y) in [
       (2.0, 2.0),
-      (397.0, 2.0),
-      (2.0, 297.0),
-      (397.0, 297.0),
+      (right, 2.0),
+      (2.0, bottom),
+      (right, bottom),
     ]) {
       expect(pixel(x, y), [255, 0, 0], reason: 'map at ($x, $y)');
     }
     // The marker after the layer is drawn above it.
-    expect(pixel(200, 150), [0, 0, 255]);
+    expect(pixel(mapSize.width / 2, mapSize.height / 2), [0, 0, 255]);
   });
 
   testWidgets('a camera jump larger than the viewport shows the new camera', (
@@ -153,9 +159,8 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: Center(
-          child: SizedBox(
-            width: 400,
-            height: 300,
+          child: SizedBox.fromSize(
+            size: mapSize,
             child: FlutterMap(
               mapController: mapController,
               options: const MapOptions(initialCenter: center, initialZoom: 12),
@@ -192,7 +197,7 @@ void main() {
     expect(shown.camera.longitude, closeTo(target.longitude, 1e-9));
   });
 
-  /// A 400x300 FlutterMap at [center] with only the layer, with [alignment]
+  /// A [mapSize] FlutterMap at [center] with only the layer, with [alignment]
   /// or, if null, the layer's default.
   Widget layerApp(
     MapController mapController, {
@@ -200,9 +205,8 @@ void main() {
     required void Function(MapTextureController) onController,
   }) => MaterialApp(
     home: Center(
-      child: SizedBox(
-        width: 400,
-        height: 300,
+      child: SizedBox.fromSize(
+        size: mapSize,
         child: FlutterMap(
           mapController: mapController,
           options: const MapOptions(initialCenter: center, initialZoom: 12),
@@ -372,12 +376,11 @@ void main() {
     expect(footprintAfter - footprintBefore, lessThan(100 * 1024 * 1024));
   });
 
-  /// A 400x300 FlutterMap at [center] with [layer] as its only child.
+  /// A [mapSize] FlutterMap at [center] with [layer] as its only child.
   Widget appWith(Widget layer) => MaterialApp(
     home: Center(
-      child: SizedBox(
-        width: 400,
-        height: 300,
+      child: SizedBox.fromSize(
+        size: mapSize,
         child: FlutterMap(
           options: const MapOptions(initialCenter: center, initialZoom: 12),
           children: [layer],
@@ -507,9 +510,8 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: Center(
-          child: SizedBox(
-            width: 400,
-            height: 300,
+          child: SizedBox.fromSize(
+            size: mapSize,
             child: FlutterMap(
               mapController: mapController,
               options: const MapOptions(initialCenter: center, initialZoom: 12),
