@@ -38,7 +38,7 @@ Lets an application change and read root, layer and global-state properties of t
 
 #### Scenario: Value read back in another form
 - **WHEN** the application sets `sky` to `{"sky-color": "#ff0000"}` and reads `sky`
-- **THEN** the value's `sky-color` is a color that MapLibre encodes, such as `["rgba", 255, 0, 0, 1]`, not the string `"#ff0000"`
+- **THEN** the value's `sky-color` is a color that MapLibre encodes, such as `"rgba(255,0,0,1)"`, not the string `"#ff0000"`
 
 #### Scenario: Property that only a style load sets
 - **WHEN** the application sets `sprite`
