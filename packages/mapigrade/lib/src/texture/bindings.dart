@@ -176,7 +176,13 @@ final class MapTextureGestureInputStruct extends Struct {
   @Int32()
   external int pointerKind;
   @Int32()
+  external int dragAction;
+  @Int32()
+  external int flags;
+  @Int32()
   external int modes;
+  @Int32()
+  external int hasAnchor;
   @Double()
   external double x;
   @Double()
@@ -193,12 +199,6 @@ final class MapTextureGestureInputStruct extends Struct {
   external double bearing;
   @Double()
   external double pitch;
-  @Double()
-  external double scale;
-  @Double()
-  external double rotation;
-  @Int32()
-  external int phase;
 }
 
 final class MapTextureGestureEventStruct extends Struct {

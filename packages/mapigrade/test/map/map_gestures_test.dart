@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -244,9 +246,8 @@ void main() {
   });
 
   group('desktop input', () {
-    testWidgets('a trackpad pan and pinch become a delta and a pinch', (
-      tester,
-    ) async {
+    testWidgets('a trackpad pan-zoom becomes continuous deltas and a delta '
+        'end (D286)', (tester) async {
       await pumpMap(
         tester,
         Align(alignment: Alignment.topLeft, child: mapWidget()),
@@ -265,20 +266,60 @@ void main() {
       );
       await tester.sendEventToBinding(pointer.panZoomEnd());
       await tester.pump();
-      expect(types(), [
-        GestureInputType.pinch,
-        GestureInputType.delta,
-        GestureInputType.pinch,
-        GestureInputType.pinch,
-      ]);
-      final delta = map.inputs[1];
+      expect(types(), [GestureInputType.delta, GestureInputType.deltaEnd]);
+      final delta = map.inputs.first;
       expect(delta.discrete, isFalse);
+      expect(delta.hasAnchor, isTrue);
+      expect(delta.position, const Offset(200, 200));
       expect(delta.pan, const Offset(10, 5));
-      final update = map.inputs[2];
-      expect(update.phase, 1);
-      expect(update.scale, closeTo(1.5, 1e-9));
-      expect(update.rotation, closeTo(0.1 * 180 / 3.141592653589793, 1e-9));
-      expect(map.inputs.last.phase, 2);
+      expect(delta.zoom, closeTo(math.log(1.5) / math.ln2, 1e-9));
+      expect(delta.bearing, closeTo(-0.1 * 180 / math.pi, 1e-9));
+    });
+
+    testWidgets('a trackpad pan-zoom without movement sends only a delta end', (
+      tester,
+    ) async {
+      await pumpMap(
+        tester,
+        Align(alignment: Alignment.topLeft, child: mapWidget()),
+      );
+      final pointer = TestPointer(1, PointerDeviceKind.trackpad);
+      await tester.sendEventToBinding(
+        pointer.panZoomStart(const Offset(200, 200)),
+      );
+      await tester.sendEventToBinding(
+        pointer.panZoomUpdate(const Offset(200, 200)),
+      );
+      await tester.sendEventToBinding(pointer.panZoomEnd());
+      await tester.pump();
+      expect(types(), [GestureInputType.deltaEnd]);
+    });
+
+    testWidgets('touch pointers may pinch and tap-drag; mouse pointers may '
+        'not (D284)', (tester) async {
+      await pumpMap(
+        tester,
+        Align(alignment: Alignment.topLeft, child: mapWidget()),
+      );
+      final touch = await tester.startGesture(const Offset(200, 200));
+      await touch.up();
+      expect(map.inputs.first.type, GestureInputType.pointerDown);
+      expect(map.inputs.first.dragAction, gestureDragPan);
+      expect(
+        map.inputs.first.flags,
+        gesturePointerAllowPinch | gesturePointerAllowTapDrag,
+      );
+      map.inputs.clear();
+      final mouse = await tester.startGesture(
+        const Offset(200, 200),
+        kind: PointerDeviceKind.mouse,
+      );
+      await mouse.up();
+      final down = map.inputs.firstWhere(
+        (i) => i.type == GestureInputType.pointerDown,
+      );
+      expect(down.dragAction, gestureDragPan);
+      expect(down.flags, 0);
     });
 
     testWidgets('a wheel detent zooms a third of a level and doesn\'t scroll '
@@ -305,7 +346,9 @@ void main() {
       expect(delta.position, const Offset(200, 200));
     });
 
-    testWidgets('the right button and held keys select modes', (tester) async {
+    testWidgets('the right button rotates and held keys select modes', (
+      tester,
+    ) async {
       await pumpMap(
         tester,
         Align(alignment: Alignment.topLeft, child: mapWidget()),
@@ -317,7 +360,8 @@ void main() {
       );
       await right.up();
       expect(map.inputs.first.type, GestureInputType.pointerDown);
-      expect(map.inputs.first.modes, gestureModeRotate);
+      expect(map.inputs.first.dragAction, gestureDragRotate);
+      expect(map.inputs.first.flags, 0);
       expect(map.inputs.first.pointerKind, 0);
       map.inputs.clear();
       await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);

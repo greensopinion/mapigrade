@@ -474,11 +474,14 @@ abstract final class GestureInputType {
   /// The modes that held keys select.
   static const modes = 5;
 
-  /// Camera movement from a wheel, a trackpad scroll or keys.
+  /// Camera movement from a wheel, a trackpad pan-zoom or keys.
   static const delta = 6;
 
-  /// A pinch that the platform recognized.
-  static const pinch = 7;
+  /// The platform ended the deltas under way; they glide on.
+  static const deltaEnd = 7;
+
+  /// The platform took the deltas under way away.
+  static const deltaCancel = 8;
 }
 
 /// One input of the gesture recognizer; `map_texture_gesture_input`.
@@ -488,16 +491,16 @@ class GestureInput {
     required this.type,
     this.pointerId = 0,
     this.pointerKind = 0,
+    this.dragAction = 0,
+    this.flags = 0,
     this.modes = 0,
+    this.hasAnchor = true,
     this.position = Offset.zero,
     this.discrete = false,
     this.pan = Offset.zero,
     this.zoom = 0,
     this.bearing = 0,
     this.pitch = 0,
-    this.scale = 1,
-    this.rotation = 0,
-    this.phase = 0,
   });
 
   /// A [GestureInputType].
@@ -509,10 +512,20 @@ class GestureInput {
   /// `mln_pointer_kind`: 0 mouse, 1 touch, 2 pen.
   final int pointerKind;
 
-  /// `mln_gesture_mode` bits.
+  /// For a pointer down: the `mln_gesture_drag_action`.
+  final int dragAction;
+
+  /// For a pointer down: `mln_gesture_pointer_flag` bits.
+  final int flags;
+
+  /// For [GestureInputType.modes]: `mln_gesture_mode` bits.
   final int modes;
 
-  /// The pointer's position, a delta's position or a pinch's center.
+  /// For a delta: whether [position] is its anchor, or else the padded
+  /// camera center.
+  final bool hasAnchor;
+
+  /// The pointer's position, or a delta's anchor.
   final Offset position;
 
   /// For a delta: whether it eases.
@@ -530,21 +543,12 @@ class GestureInput {
   /// For a delta: degrees to tilt.
   final double pitch;
 
-  /// For a pinch: the scale since the last update.
-  final double scale;
-
-  /// For a pinch: degrees turned clockwise since the last update.
-  final double rotation;
-
-  /// For a pinch: the `mln_pinch_phase`.
-  final int phase;
-
   @override
   String toString() =>
       'GestureInput(type: $type, id: $pointerId, kind: $pointerKind, '
-      'modes: $modes, position: $position, discrete: $discrete, pan: $pan, '
-      'zoom: $zoom, bearing: $bearing, pitch: $pitch, scale: $scale, '
-      'rotation: $rotation, phase: $phase)';
+      'dragAction: $dragAction, flags: $flags, modes: $modes, '
+      'hasAnchor: $hasAnchor, position: $position, discrete: $discrete, '
+      'pan: $pan, zoom: $zoom, bearing: $bearing, pitch: $pitch)';
 }
 
 /// The kinds of [GestureEvent]; `mln_gesture_event_type`.
