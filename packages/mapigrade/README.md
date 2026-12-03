@@ -97,10 +97,10 @@ The map takes part in Flutter's gesture arena, so a marker's own `GestureDetecto
 
 ## Supported platforms
 
-Version 0.2.0-beta.5 uses a build of MapLibre Native FFI that MapLibre didn't publish, from a commit that no FFI release contains yet. To try the beta, add it with its version, because pub doesn't choose a prerelease otherwise:
+Version 0.2.0-beta.6 uses a build of MapLibre Native FFI that MapLibre didn't publish. To try the beta, add it with its version, because pub doesn't choose a prerelease otherwise:
 
 ```sh
-flutter pub add mapigrade:0.2.0-beta.5
+flutter pub add mapigrade:0.2.0-beta.6
 ```
 
 | Platform | Minimum version | Architecture |
