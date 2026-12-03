@@ -276,6 +276,10 @@ typedef struct map_texture_stats {
   int64_t camera_latency_count;
   int64_t camera_latency_total_ns;
   int64_t camera_latency_max_ns;
+  // Sleeps that the map thread applied, and render sessions it attached
+  // (design D294 of the sleep-maps-when-hidden change).
+  int64_t sleeps;
+  int64_t session_attachments;
 } map_texture_stats;
 
 // Creates a map that renders at `pixel_ratio` and starts its map thread. The
@@ -595,6 +599,37 @@ MAP_TEXTURE_EXPORT int32_t map_texture_thermal_state(void);
 // shows), on Android the proportional set size (PSS).
 MAP_TEXTURE_EXPORT int64_t map_texture_memory_footprint(void);
 
+// For measurements, on macOS and iOS: the process's dirty memory in bytes as
+// iOS's freezer counts it, shared in `out_shared` and private in
+// `out_private`. Returns MAP_TEXTURE_OK, or MAP_TEXTURE_ERROR_INVALID_ARGUMENT
+// on Android.
+MAP_TEXTURE_EXPORT int32_t map_texture_memory_census_for_testing(
+    int64_t* out_shared, int64_t* out_private);
+// For measurements, on iOS: the next time the application enters the
+// background, takes the census of map_texture_memory_census_for_testing
+// `delay_ms` later, keeping the application awake until then. Does nothing on
+// macOS and Android.
+MAP_TEXTURE_EXPORT void map_texture_background_census_for_testing(
+    int64_t delay_ms);
+// For measurements: the result of the census that
+// map_texture_background_census_for_testing took, in `out_shared` and
+// `out_private`. Returns MAP_TEXTURE_OK, or MAP_TEXTURE_ERROR_INVALID_ARGUMENT
+// before one was taken.
+MAP_TEXTURE_EXPORT int32_t map_texture_background_census_result_for_testing(
+    int64_t* out_shared, int64_t* out_private);
+// For measurements, on macOS and iOS: the census of
+// map_texture_memory_census_for_testing by VM region tag, one line per tag,
+// "<tag> <shared bytes> <private bytes>", by decreasing shared bytes; to free
+// with map_texture_string_free(). Null on Android.
+MAP_TEXTURE_EXPORT char* map_texture_memory_census_breakdown_for_testing(void);
+// For measurements, on iOS: the breakdown, as
+// map_texture_memory_census_breakdown_for_testing returns it, of the census
+// that map_texture_background_census_for_testing took; to free with
+// map_texture_string_free(). Null before one was taken, and on macOS and
+// Android.
+MAP_TEXTURE_EXPORT char* map_texture_background_census_breakdown_for_testing(
+    void);
+
 // For tests: how many display buffers released since the last reset are still
 // alive (kept alive by something other than the plugin), and their size in
 // bytes in `out_bytes` (may be null).
@@ -613,17 +648,21 @@ MAP_TEXTURE_EXPORT void map_texture_set_render_ahead_for_testing(int32_t mode);
 // map has finished. Returns 1, or 0 if that takes longer than `timeout_ms`.
 MAP_TEXTURE_EXPORT int32_t map_texture_wait_for_releases_for_testing(
     int64_t timeout_ms);
-// For tests: pauses (non-zero) or resumes (zero) rendering of every map, as
-// the platform does when the application enters the background or foreground.
+// For tests: pauses (non-zero) or resumes (zero) rendering of every map.
+// Unlike a sleep, a pause keeps the render session and the display buffers.
 MAP_TEXTURE_EXPORT void map_texture_set_paused_for_testing(int32_t paused);
+// For tests, on the platform thread: puts every map to sleep (non-zero) or
+// wakes it (zero), as the platform does when the application is hidden or
+// shown again.
+MAP_TEXTURE_EXPORT void map_texture_set_asleep_for_testing(int32_t asleep);
+// For tests, on macOS, on the platform thread: with `how` 1 minimizes the
+// window of every engine that registered the plugin, with 2 hides the
+// application, and with 0 restores the windows and shows the application.
+// Does nothing on iOS and Android.
+MAP_TEXTURE_EXPORT void map_texture_hide_for_testing(int32_t how);
 // For tests: asks every map to release cached renderer resources, as the
 // platform does after a memory warning.
 MAP_TEXTURE_EXPORT void map_texture_reduce_memory_use_for_testing(void);
-// For tests, on Android: with `restore` zero, releases the image readers the
-// maps render into, as the plugin does when the activity stops; with `restore`
-// non-zero, creates them again, as it does when the activity starts. Call on
-// the platform thread. Does nothing on macOS and iOS.
-MAP_TEXTURE_EXPORT void map_texture_trim_surfaces_for_testing(int32_t restore);
 // Replaces the coordinates of marker list `list`, `count` latitude and
 // longitude pairs, which the map thread converts to positions on the ground of
 // each frame it renders afterwards; a `count` of 0 removes the list. Returns

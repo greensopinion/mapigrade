@@ -593,6 +593,35 @@ void main() {
       expect(map.errors, isEmpty);
     });
 
+    // Spec map-texture, "Maps sleep while the application is hidden",
+    // scenario "Overlays and feature state kept".
+    testWidgets('Route drawn again after a sleep, without a style load', (
+      tester,
+    ) async {
+      addTearDown(() => setAsleepForTesting(false));
+      final map = await _show(
+        tester,
+        styleJson: _lightStyle,
+        children: [
+          _polylines([
+            _route(const [Offset(40, 60), Offset(320, 60)], width: 6),
+          ]),
+        ],
+      );
+      await _eventually(tester, map, _pixel(180, 60, _isRed, 'the route'));
+      final stylesLoaded = map.stylesLoaded;
+      setAsleepForTesting(true);
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      setAsleepForTesting(false);
+      await _eventually(
+        tester,
+        map,
+        _pixel(180, 60, _isRed, 'the route after the wake'),
+      );
+      expect(map.stylesLoaded, stylesLoaded);
+      expect(map.errors, isEmpty);
+    });
+
     testWidgets('Polyline layer inside another widget', (tester) async {
       final notifier = ValueNotifier<int>(0);
       addTearDown(notifier.dispose);

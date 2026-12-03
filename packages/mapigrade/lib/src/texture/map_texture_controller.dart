@@ -670,6 +670,8 @@ class MapTextureStats {
     this.cameraLatencyCount = 0,
     this.cameraLatencyTotal = Duration.zero,
     this.cameraLatencyMax = Duration.zero,
+    this.sleeps = 0,
+    this.sessionAttachments = 0,
   });
 
   /// Frames the map rendered.
@@ -765,6 +767,14 @@ class MapTextureStats {
   /// The longest of the times counted by [cameraLatencyCount].
   final Duration cameraLatencyMax;
 
+  /// Times the map went to sleep and released its render session and display
+  /// buffers, because the application was hidden.
+  final int sleeps;
+
+  /// Render sessions attached to the map: the first one, and one after each
+  /// wake or change of the pixel ratio.
+  final int sessionAttachments;
+
   @override
   String toString() =>
       'MapTextureStats(rendered: $renderedFrames, presented: $presentedFrames, '
@@ -775,7 +785,8 @@ class MapTextureStats {
       'update_available: '
       '$renderUpdateAvailableEvents, needs_repaint: $needsRepaintFrames, '
       'paused: $pausedRenders, memory_reductions: $memoryReductions, '
-      'interval_waits: $intervalWaits, max_slots_in_use: $maxSlotsInUse)';
+      'interval_waits: $intervalWaits, max_slots_in_use: $maxSlotsInUse, '
+      'sleeps: $sleeps, session_attachments: $sessionAttachments)';
 
   static String _avg(Duration total, int count) => count == 0
       ? '-'
@@ -901,7 +912,9 @@ abstract interface class MapTextureController {
   /// The ids for `Texture` widgets, one per display slot. Dart chooses the
   /// frame to display with [selectNewest]. There are four slots on macOS and
   /// iOS, each with its own texture, and six on Android, which share one
-  /// texture, so that all six ids are equal there.
+  /// texture, so that all six ids are equal there. On macOS and iOS the ids
+  /// change when the map wakes after the application was hidden, so read them
+  /// in each build.
   List<int> get textureIds;
 
   /// Whether the map was created to render directly into the displayed

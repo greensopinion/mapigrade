@@ -455,6 +455,33 @@ void main() {
       await expectColor(tester, map, west, lightDefaultColor);
     });
 
+    // Spec map-texture, "Maps sleep while the application is hidden",
+    // scenario "Overlays and feature state kept".
+    testWidgets('state and style are kept across a sleep', (tester) async {
+      addTearDown(() => setAsleepForTesting(false));
+      final map = await _show(tester);
+      map.controller.setFeatureState(
+        sourceId: 'highlights',
+        id: 10,
+        state: {'selected': true},
+      );
+      await expectColor(tester, map, west, selectedColor);
+      final stylesLoaded = map.stylesLoaded;
+
+      setAsleepForTesting(true);
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      // The new renderer loads its tiles again, and queries report what it
+      // has rendered.
+      final idle = map.texture!.events
+          .firstWhere((e) => e is MapIdle)
+          .timeout(const Duration(seconds: 20));
+      setAsleepForTesting(false);
+      await idle;
+      await expectColor(tester, map, west, selectedColor);
+      expect((await highlightAt(map, west)).state, {'selected': true});
+      expect(map.stylesLoaded, stylesLoaded);
+    });
+
     testWidgets('a query returns the state, also when set with an integral '
         'double ID', (tester) async {
       final map = await _show(tester);

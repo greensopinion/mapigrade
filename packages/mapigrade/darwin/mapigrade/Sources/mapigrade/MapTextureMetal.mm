@@ -25,10 +25,13 @@
 #import <IOSurface/IOSurfaceRef.h>
 
 #include <array>
+#include <algorithm>
 #include <functional>
+#include <map>
 #include <atomic>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -68,6 +71,19 @@ using map_texture::TargetSize;
 
 @end
 
+#if TARGET_OS_IOS
+// A texture without frames. Destroying a texture makes Flutter flush its
+// texture cache on iOS (D292).
+@interface MLTEmptyTexture : NSObject <FlutterTexture>
+@end
+
+@implementation MLTEmptyTexture
+- (CVPixelBufferRef _Nullable)copyPixelBuffer {
+  return nullptr;
+}
+@end
+#endif
+
 // For tests: the IOSurfaces of released pixel buffers, to check that they are
 // freed (map_texture_released_buffers_alive_for_testing).
 static std::mutex gReleasedMutex;
@@ -91,6 +107,49 @@ void RunOnMainSync(dispatch_block_t block) {
     dispatch_sync(dispatch_get_main_queue(), block);
   }
 }
+
+#if TARGET_OS_IOS
+// On iOS, Flutter's texture cache keeps the buffers that a texture sampled
+// until a flush, and flushes only when it destroys a texture
+// (flutter/flutter#197663). On macOS nothing flushes it.
+// Main thread: 2 s after the last call of a burst, registers and unregisters
+// an empty texture in each registry passed since the last flush, so that the
+// cache releases the buffers of the textures unregistered before. A
+// background task keeps the application awake until then (design D292 of the
+// sleep-maps-when-hidden change).
+constexpr int64_t kTextureCacheFlushDelayNs = 2'000'000'000;
+
+void ScheduleTextureCacheFlush(NSObject<FlutterTextureRegistry>* registry) {
+  static NSHashTable* registries = [NSHashTable weakObjectsHashTable];
+  static uint64_t generation = 0;
+  [registries addObject:registry];
+  uint64_t scheduled = ++generation;
+  static UIBackgroundTaskIdentifier task = UIBackgroundTaskInvalid;
+  UIApplication* app = [UIApplication sharedApplication];
+  void (^end_task)(void) = ^{
+    if (task == UIBackgroundTaskInvalid) return;
+    [app endBackgroundTask:task];
+    task = UIBackgroundTaskInvalid;
+  };
+  if (task == UIBackgroundTaskInvalid) {
+    task = [app beginBackgroundTaskWithName:@"mapigrade texture cache flush"
+                          expirationHandler:end_task];
+  }
+  dispatch_after(
+      dispatch_time(DISPATCH_TIME_NOW, kTextureCacheFlushDelayNs),
+      dispatch_get_main_queue(), ^{
+        if (scheduled != generation) return;
+        for (NSObject<FlutterTextureRegistry>* pending in registries
+                 .allObjects) {
+          int64_t texture_id =
+              [pending registerTexture:[[MLTEmptyTexture alloc] init]];
+          [pending unregisterTexture:texture_id];
+        }
+        [registries removeAllObjects];
+        end_task();
+      });
+}
+#endif
 
 struct BufferSet {
   std::array<CVPixelBufferRef, kBufferCount> pixel_buffers{};
@@ -141,7 +200,10 @@ class MetalRenderTarget : public BufferRenderTarget {
 
   int slot_count() const override { return kBufferCount; }
 
-  int64_t texture_id(int slot) const override { return slots_.ids[slot]; }
+  int64_t texture_id(int slot) const override {
+    std::lock_guard lock(slots_mutex_);
+    return slots_.ids[slot];
+  }
 
   bool PrepareBuffers(const TargetSize& size) override {
     prepared_.Release();
@@ -286,7 +348,7 @@ class MetalRenderTarget : public BufferRenderTarget {
   // that displays it. The engine asserts the platform thread, so a call from
   // another thread is dispatched to it.
   void FrameAvailable(int slot) override {
-    int64_t texture_id = slots_.ids[slot];
+    int64_t texture_id = this->texture_id(slot);
     if ([NSThread isMainThread]) {
       [registry_ textureFrameAvailable:texture_id];
       return;
@@ -304,7 +366,12 @@ class MetalRenderTarget : public BufferRenderTarget {
   void FrameAvailable() override {
     // Map thread; the engine asserts the platform thread.
     NSObject<FlutterTextureRegistry>* registry = registry_;
-    SlotTextures slots = slots_;
+    SlotTextures slots;
+    {
+      std::lock_guard lock(slots_mutex_);
+      if (!registered_) return;
+      slots = slots_;
+    }
     dispatch_async(dispatch_get_main_queue(), ^{
       for (int64_t texture_id : slots.ids) {
         [registry textureFrameAvailable:texture_id];
@@ -323,12 +390,45 @@ class MetalRenderTarget : public BufferRenderTarget {
 
   void Unregister() override {
     NSObject<FlutterTextureRegistry>* registry = registry_;
-    SlotTextures slots = slots_;
+    SlotTextures slots;
+    {
+      std::lock_guard lock(slots_mutex_);
+      if (!registered_) return;
+      registered_ = false;
+      slots = slots_;
+    }
     RunOnMainSync(^{
       for (int64_t texture_id : slots.ids) {
         [registry unregisterTexture:texture_id];
       }
     });
+  }
+
+  // Flutter keeps the last buffer that each registered texture sampled, so
+  // a sleeping map unregisters its textures, and registers them again with
+  // new ids when it wakes (design D291 of the sleep-maps-when-hidden change).
+  void WillSleep() override {
+    {
+      std::lock_guard lock(slots_mutex_);
+      if (!registered_) return;
+      registered_ = false;
+    }
+    for (int64_t texture_id : slots_.ids) {
+      [registry_ unregisterTexture:texture_id];
+    }
+#if TARGET_OS_IOS
+    ScheduleTextureCacheFlush(registry_);
+#endif
+  }
+
+  void WillWake() override {
+    SlotTextures slots = slots_;
+    for (int slot = 0; slot < kBufferCount; ++slot) {
+      slots.ids[slot] = [registry_ registerTexture:slots.textures[slot]];
+    }
+    std::lock_guard lock(slots_mutex_);
+    slots_ = slots;
+    registered_ = true;
   }
 
  private:
@@ -364,7 +464,11 @@ class MetalRenderTarget : public BufferRenderTarget {
   // Wraps device_ and queue_; made at the first attachment.
   mln_gpu_device gpu_device_ = MLN_HANDLE_NULL;
   NSObject<FlutterTextureRegistry>* registry_;
-  const SlotTextures slots_;
+  // The slots' textures and their ids, which the platform thread replaces at
+  // a wake, and whether they are registered. The map thread reads them.
+  mutable std::mutex slots_mutex_;
+  SlotTextures slots_;
+  bool registered_ = true;
   std::atomic<bool> logged_select_off_main_{false};
 
   BufferSet current_;
@@ -494,6 +598,94 @@ extern "C" int64_t map_texture_memory_footprint(void) {
   return static_cast<int64_t>(info.phys_footprint);
 }
 
+namespace {
+
+struct CensusPages {
+  int64_t shared = 0;
+  int64_t private_pages = 0;
+};
+
+// Counts as vm_map_freeze does (design D295 of the sleep-maps-when-hidden
+// change): each VM object once, its dirty pages as the pages dirtied plus the
+// compressed ones, shared when the object has more than one reference or is
+// mapped shared, and without purgeable volatile or empty objects. Adds the
+// pages of each region to the entry of its tag in `by_tag`.
+CensusPages TakeCensus(std::map<uint32_t, CensusPages>* by_tag) {
+  task_t task = mach_task_self();
+  std::set<uint32_t> seen;
+  CensusPages total;
+  vm_address_t address = 0;
+  natural_t depth = 0;
+  while (true) {
+    vm_size_t size = 0;
+    vm_region_submap_info_data_64_t info{};
+    mach_msg_type_number_t count = VM_REGION_SUBMAP_INFO_COUNT_64;
+    if (vm_region_recurse_64(task, &address, &size, &depth,
+                             reinterpret_cast<vm_region_recurse_info_t>(&info),
+                             &count) != KERN_SUCCESS) {
+      break;
+    }
+    if (info.is_submap) {
+      ++depth;
+      continue;
+    }
+    int64_t dirty = static_cast<int64_t>(info.pages_dirtied) +
+                    static_cast<int64_t>(info.pages_swapped_out);
+    bool counted = dirty > 0 && info.share_mode != SM_EMPTY &&
+                   info.object_id != 0 && seen.insert(info.object_id).second;
+    if (counted) {
+      // Fails for an object that isn't purgeable.
+      int state = 0;
+      if (vm_purgable_control(task, address, VM_PURGABLE_GET_STATE, &state) ==
+              KERN_SUCCESS &&
+          (state & VM_PURGABLE_STATE_MASK) != VM_PURGABLE_NONVOLATILE) {
+        counted = false;
+      }
+    }
+    if (counted) {
+      bool shared = info.ref_count > 1 || info.share_mode == SM_SHARED ||
+                    info.share_mode == SM_TRUESHARED ||
+                    info.share_mode == SM_SHARED_ALIASED;
+      (shared ? total.shared : total.private_pages) += dirty;
+      CensusPages& tag = (*by_tag)[info.user_tag];
+      (shared ? tag.shared : tag.private_pages) += dirty;
+    }
+    address += size;
+  }
+  return total;
+}
+
+}  // namespace
+
+extern "C" int32_t map_texture_memory_census_for_testing(int64_t* out_shared,
+                                                         int64_t* out_private) {
+  if (out_shared == nullptr || out_private == nullptr) {
+    return MAP_TEXTURE_ERROR_INVALID_ARGUMENT;
+  }
+  std::map<uint32_t, CensusPages> by_tag;
+  CensusPages total = TakeCensus(&by_tag);
+  *out_shared = total.shared * static_cast<int64_t>(vm_kernel_page_size);
+  *out_private = total.private_pages * static_cast<int64_t>(vm_kernel_page_size);
+  return MAP_TEXTURE_OK;
+}
+
+extern "C" char* map_texture_memory_census_breakdown_for_testing(void) {
+  std::map<uint32_t, CensusPages> by_tag;
+  TakeCensus(&by_tag);
+  std::vector<std::pair<uint32_t, CensusPages>> tags(by_tag.begin(),
+                                                     by_tag.end());
+  std::sort(tags.begin(), tags.end(), [](const auto& a, const auto& b) {
+    return a.second.shared > b.second.shared;
+  });
+  auto page = static_cast<int64_t>(vm_kernel_page_size);
+  std::string lines;
+  for (const auto& [tag, pages] : tags) {
+    lines += std::to_string(tag) + " " + std::to_string(pages.shared * page) +
+             " " + std::to_string(pages.private_pages * page) + "\n";
+  }
+  return strdup(lines.c_str());
+}
+
 extern "C" int32_t map_texture_released_buffers_alive_for_testing(
     int64_t* out_bytes) {
   std::lock_guard lock(gReleasedMutex);
@@ -519,6 +711,3 @@ extern "C" int32_t map_texture_released_buffers_for_testing(int32_t reset) {
   return count;
 }
 
-// The display buffers belong to the plugin on macOS and iOS, and Flutter
-// never removes them.
-extern "C" void map_texture_trim_surfaces_for_testing(int32_t restore) {}

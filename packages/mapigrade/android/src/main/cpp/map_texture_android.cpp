@@ -16,9 +16,8 @@
 // Threads: MapSurface is created, resized and released on Android's main
 // thread, which is also Dart's UI thread. The reader's Surface goes to the map
 // thread as an ANativeWindow in a target task, and the map thread creates the
-// EGL objects. While the activity is stopped, the session presents to a 1x1
-// pbuffer surface and no frame is rendered. The map thread never calls into
-// Java.
+// EGL objects. While the map sleeps, it has no session, no window surface and
+// no reader. The map thread never calls into Java.
 #include <EGL/egl.h>
 #include <android/log.h>
 #include <android/looper.h>
@@ -36,7 +35,6 @@
 #include <cstring>
 #include <memory>
 #include <mutex>
-#include <set>
 #include <string>
 #include <thread>
 #include <unordered_map>
@@ -125,24 +123,12 @@ std::string EglError(const char* what) {
   return message;
 }
 
-class AndroidSurfaceTarget;
-
-// The live targets, so that the plugin can release and restore their readers
-// when the activity stops and starts. Main thread only.
-std::set<AndroidSurfaceTarget*>& Targets() {
-  static std::set<AndroidSurfaceTarget*> targets;
-  return targets;
-}
-
 class AndroidSurfaceTarget : public SurfaceRenderTarget {
  public:
   AndroidSurfaceTarget(std::weak_ptr<MapTexture> owner)
-      : owner_(std::move(owner)) {
-    Targets().insert(this);
-  }
+      : owner_(std::move(owner)) {}
 
   ~AndroidSurfaceTarget() override {
-    Targets().erase(this);
     // Unregister() released MapSurface; this covers a failed create.
     if (map_surface_ != nullptr) {
       if (JNIEnv* env = Env()) env->DeleteGlobalRef(map_surface_);
@@ -180,22 +166,17 @@ class AndroidSurfaceTarget : public SurfaceRenderTarget {
     if (!released_) CreateReader();
   }
 
-  bool OwnerDisposed() const {
-    auto owner = owner_.lock();
-    return !owner || owner->disposed();
-  }
-
-  // Main thread, when the activity stops. Returns when the map thread no longer
-  // uses the reader's surface, and the slots' images and the readers are
-  // closed.
-  void ReleaseReader() {
+  // Main thread. The sleep, queued before this target task, has detached the
+  // session. Returns when the map thread has destroyed the window surface, and
+  // the slots' images and the readers are closed.
+  void WillSleep() override {
     if (released_) return;
     released_ = true;
     auto owner = owner_.lock();
     if (!owner) return;
     owner->RunTargetTask(
-        [this](mln_render_session session, const TargetSize& size) {
-          Park(session, size);
+        [this](mln_render_session, const TargetSize&) {
+          DestroyWindowSurface();
         },
         /*wait=*/true);
     owner->ResetSlots();
@@ -206,9 +187,9 @@ class AndroidSurfaceTarget : public SurfaceRenderTarget {
     CheckException(env, "MapSurface.releaseReaders");
   }
 
-  // Main thread, when the activity starts: creates a reader for the map to
-  // render into again.
-  void RestoreReader() {
+  // Main thread: creates a reader of the latest size, whose window the map
+  // thread receives before the wake.
+  void WillWake() override {
     if (!released_) return;
     released_ = false;
     CreateReader();
@@ -272,7 +253,7 @@ class AndroidSurfaceTarget : public SurfaceRenderTarget {
                     mln_render_session* out_session,
                     const AsyncCall& call) override {
     if (!EnsureDisplay()) return MLN_STATUS_NATIVE_ERROR;
-    EGLSurface surface = CurrentSurface();
+    EGLSurface surface = window_surface_;
     if (surface == EGL_NO_SURFACE) return MLN_STATUS_NATIVE_ERROR;
     if (gpu_device_ == MLN_HANDLE_NULL) {
       mln_open_gl_context_descriptor context{};
@@ -291,7 +272,7 @@ class AndroidSurfaceTarget : public SurfaceRenderTarget {
 
   mln_status SetTarget(mln_render_session session, const TargetSize& size,
                        const AsyncCall& call) override {
-    EGLSurface surface = CurrentSurface();
+    EGLSurface surface = window_surface_;
     if (surface == EGL_NO_SURFACE) return MLN_STATUS_NATIVE_ERROR;
     mln_render_target target = Target(size, surface);
     return mln_render_session_set_target(session, &target, call.completion,
@@ -307,10 +288,6 @@ class AndroidSurfaceTarget : public SurfaceRenderTarget {
     // The session's context was released with the session.
     eglMakeCurrent(display_, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
     DestroyWindowSurface();
-    if (pbuffer_ != EGL_NO_SURFACE) {
-      eglDestroySurface(display_, pbuffer_);
-      pbuffer_ = EGL_NO_SURFACE;
-    }
     if (context_ != EGL_NO_CONTEXT) {
       eglDestroyContext(display_, context_);
       context_ = EGL_NO_CONTEXT;
@@ -397,17 +374,6 @@ class AndroidSurfaceTarget : public SurfaceRenderTarget {
     if (previous != EGL_NO_SURFACE) eglDestroySurface(display_, previous);
   }
 
-  // Map thread. Moves the session to the pbuffer surface and destroys the
-  // window surface, so that the window is no longer used.
-  void Park(mln_render_session session, const TargetSize& size) {
-    if (window_surface_ == EGL_NO_SURFACE) return;
-    if (session != MLN_HANDLE_NULL) {
-      if (!EnsurePbuffer()) return;
-      SwitchSession(session, size, pbuffer_);
-    }
-    DestroyWindowSurface();
-  }
-
   // Map thread. Makes the session present through `surface`. The replacement
   // is an ordered operation, and the caller destroys the previous surface
   // after this returns, so this services the session until the replacement
@@ -478,7 +444,7 @@ class AndroidSurfaceTarget : public SurfaceRenderTarget {
   // queues frames in async mode: a frame replaces a queued frame that the
   // listener hasn't acquired yet, and eglSwapBuffers never waits for a buffer
   // to be released. A swap that waited could deadlock with the main thread's
-  // waits for the map thread (dispose, activity stop). The interval is a
+  // waits for the map thread (dispose, sleep). The interval is a
   // property of the surface, and is set through the share context, which the
   // session doesn't use.
   void SetNonBlockingSwap(EGLSurface surface) {
@@ -498,13 +464,6 @@ class AndroidSurfaceTarget : public SurfaceRenderTarget {
     window_.reset();
   }
 
-  // The surface the session presents through: the window, or the pbuffer
-  // while Flutter has removed the window.
-  EGLSurface CurrentSurface() {
-    if (window_surface_ != EGL_NO_SURFACE) return window_surface_;
-    return EnsurePbuffer() ? pbuffer_ : EGL_NO_SURFACE;
-  }
-
   bool EnsureDisplay() {
     if (display_ != EGL_NO_DISPLAY) return true;
     EGLDisplay display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
@@ -512,10 +471,9 @@ class AndroidSurfaceTarget : public SurfaceRenderTarget {
       Report(EglError("eglInitialize"));
       return false;
     }
-    // One config serves the window surface and the pbuffer surface.
     const EGLint attributes[] = {
         EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT,
-        EGL_SURFACE_TYPE,    EGL_WINDOW_BIT | EGL_PBUFFER_BIT,
+        EGL_SURFACE_TYPE,    EGL_WINDOW_BIT,
         EGL_RED_SIZE,        8,
         EGL_GREEN_SIZE,      8,
         EGL_BLUE_SIZE,       8,
@@ -527,7 +485,7 @@ class AndroidSurfaceTarget : public SurfaceRenderTarget {
     EGLint count = 0;
     if (!eglChooseConfig(display, attributes, &config_, 1, &count) ||
         count < 1) {
-      Report("no EGL config supports OpenGL ES 3 window and pbuffer surfaces");
+      Report("no EGL config supports OpenGL ES 3 window surfaces");
       return false;
     }
     // The context that the session's context shares objects with.
@@ -545,18 +503,6 @@ class AndroidSurfaceTarget : public SurfaceRenderTarget {
         eglGetProcAddress("eglPresentationTimeANDROID"));
     if (presentation_time_ == nullptr) {
       Report("eglPresentationTimeANDROID isn't available");
-    }
-    return true;
-  }
-
-  bool EnsurePbuffer() {
-    if (pbuffer_ != EGL_NO_SURFACE) return true;
-    if (!EnsureDisplay()) return false;
-    const EGLint attributes[] = {EGL_WIDTH, 1, EGL_HEIGHT, 1, EGL_NONE};
-    pbuffer_ = eglCreatePbufferSurface(display_, config_, attributes);
-    if (pbuffer_ == EGL_NO_SURFACE) {
-      Report(EglError("eglCreatePbufferSurface"));
-      return false;
     }
     return true;
   }
@@ -588,7 +534,7 @@ class AndroidSurfaceTarget : public SurfaceRenderTarget {
   int64_t texture_id_ = 0;
   uint32_t requested_width_ = 0;
   uint32_t requested_height_ = 0;
-  // Whether ReleaseReader() released the reader.
+  // Whether WillSleep() released the reader.
   bool released_ = false;
 
   // Map thread.
@@ -596,7 +542,6 @@ class AndroidSurfaceTarget : public SurfaceRenderTarget {
   EGLConfig config_ = nullptr;
   WindowRef window_;
   EGLSurface window_surface_ = EGL_NO_SURFACE;
-  EGLSurface pbuffer_ = EGL_NO_SURFACE;
   // The share group's root, which the GPU device wraps; current only while
   // the map thread sets a window surface's swap interval.
   EGLContext context_ = EGL_NO_CONTEXT;
@@ -607,23 +552,6 @@ class AndroidSurfaceTarget : public SurfaceRenderTarget {
   // during a window replacement.
   uint64_t next_frame_id_ = 0;
 };
-
-// Main thread. Releases or restores the reader of every map.
-void SetReadersReleased(bool released) {
-  // A copy: a release waits for the map thread, and no target is created or
-  // destroyed meanwhile, but the set is not iterated across the waits.
-  std::set<AndroidSurfaceTarget*> targets = Targets();
-  for (AndroidSurfaceTarget* target : targets) {
-    // The map thread of a disposed map may still use the surface; the
-    // release closes the readers after it has stopped.
-    if (target->OwnerDisposed()) continue;
-    if (released) {
-      target->ReleaseReader();
-    } else {
-      target->RestoreReader();
-    }
-  }
-}
 
 }  // namespace
 
@@ -808,22 +736,17 @@ Java_com_greensopinion_mapigrade_MapigradePlugin_nativeDetach(
   DisposeEngineMaps(token);
 }
 
+// The activity of the engine of `token` stopped (`asleep`) or started.
 JNIEXPORT void JNICALL
-Java_com_greensopinion_mapigrade_MapigradePlugin_nativeSetPaused(
-    JNIEnv*, jobject, jboolean paused) {
-  map_texture::SetAllPaused(paused);
+Java_com_greensopinion_mapigrade_MapigradePlugin_nativeSetAsleep(
+    JNIEnv*, jobject, jlong token, jboolean asleep) {
+  map_texture::SetEngineAsleep(token, asleep);
 }
 
 JNIEXPORT void JNICALL
 Java_com_greensopinion_mapigrade_MapigradePlugin_nativeReduceMemoryUse(
     JNIEnv*, jobject) {
   map_texture::ReduceAllMemoryUse();
-}
-
-JNIEXPORT void JNICALL
-Java_com_greensopinion_mapigrade_MapigradePlugin_nativeSetReadersReleased(
-    JNIEnv*, jobject, jboolean released) {
-  map_texture::SetReadersReleased(released);
 }
 
 JNIEXPORT jboolean JNICALL
@@ -833,10 +756,6 @@ Java_com_greensopinion_mapigrade_MapSurface_nativeFrameImage(
              env, static_cast<uint64_t>(frame_id), image)
              ? JNI_TRUE
              : JNI_FALSE;
-}
-
-void map_texture_trim_surfaces_for_testing(int32_t restore) {
-  map_texture::SetReadersReleased(restore == 0);
 }
 
 // Measurement functions.
@@ -891,6 +810,24 @@ int32_t map_texture_thermal_state(void) {
   if (value <= 2) return 1;
   if (value == 3) return 2;
   return 3;
+}
+
+void map_texture_hide_for_testing(int32_t) {}
+
+int32_t map_texture_memory_census_for_testing(int64_t*, int64_t*) {
+  return MAP_TEXTURE_ERROR_INVALID_ARGUMENT;
+}
+
+void map_texture_background_census_for_testing(int64_t) {}
+
+char* map_texture_memory_census_breakdown_for_testing(void) { return nullptr; }
+
+char* map_texture_background_census_breakdown_for_testing(void) {
+  return nullptr;
+}
+
+int32_t map_texture_background_census_result_for_testing(int64_t*, int64_t*) {
+  return MAP_TEXTURE_ERROR_INVALID_ARGUMENT;
 }
 
 // The plugin owns no display buffers on Android.

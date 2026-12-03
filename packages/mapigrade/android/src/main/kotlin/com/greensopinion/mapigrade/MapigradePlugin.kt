@@ -18,9 +18,9 @@ import io.flutter.view.TextureRegistry
 
 /**
  * Loads the plugin's native library, which Dart calls through @Native bindings, and passes it the
- * texture registry and the application context. Rendering pauses while the Flutter activity is
- * stopped, and the maps release their image readers then. The renderers release cached resources
- * under memory pressure.
+ * texture registry and the application context. The maps of this instance's engine sleep while its
+ * Flutter activity is stopped: they release their render sessions and image readers. The renderers
+ * release cached resources under memory pressure.
  *
  * Each engine that attaches the plugin has its own instance. The native library keeps the engine's
  * texture registry under a token, which the instance gives to Dart on the channel
@@ -41,17 +41,11 @@ class MapigradePlugin : FlutterPlugin, ActivityAware {
     private val activityCallbacks =
         object : Application.ActivityLifecycleCallbacks {
             override fun onActivityStarted(started: Activity) {
-                if (libraryLoaded && started === activity) {
-                    nativeSetReadersReleased(false)
-                    nativeSetPaused(false)
-                }
+                if (libraryLoaded && started === activity) nativeSetAsleep(token, false)
             }
 
             override fun onActivityStopped(stopped: Activity) {
-                if (libraryLoaded && stopped === activity) {
-                    nativeSetPaused(true)
-                    nativeSetReadersReleased(true)
-                }
+                if (libraryLoaded && stopped === activity) nativeSetAsleep(token, true)
             }
 
             override fun onActivityCreated(created: Activity, state: Bundle?) {}
@@ -114,12 +108,12 @@ class MapigradePlugin : FlutterPlugin, ActivityAware {
         val attached = binding.activity
         activity = attached
         attached.application.registerActivityLifecycleCallbacks(activityCallbacks)
-        // An activity that isn't started yet, or is already stopped, gets no stop callback
-        // before its next start, so rendering pauses here; the start callback resumes it.
+        // The callbacks report only later changes, so the maps sleep here if the activity isn't
+        // started, and wake if a new activity after a configuration change is already started.
         val started =
             (attached as? LifecycleOwner)?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED)
                 ?: true
-        if (!started) nativeSetPaused(true)
+        nativeSetAsleep(token, !started)
     }
 
     override fun onDetachedFromActivity() {
@@ -143,11 +137,9 @@ class MapigradePlugin : FlutterPlugin, ActivityAware {
 
     private external fun nativeDetach(token: Long)
 
-    private external fun nativeSetPaused(paused: Boolean)
+    private external fun nativeSetAsleep(token: Long, asleep: Boolean)
 
     private external fun nativeReduceMemoryUse()
-
-    private external fun nativeSetReadersReleased(released: Boolean)
 
     companion object {
         private const val LIBRARY = "mapigrade"

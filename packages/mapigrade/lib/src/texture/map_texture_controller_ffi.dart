@@ -87,12 +87,7 @@ Future<MapTextureController> createMapTextureController({
       error ?? 'map_texture_create failed with $handle',
     );
   }
-  final textureIds = using((arena) {
-    final ids = arena<Int64>(_maxSlots);
-    final count = mapTextureTextureIds(handle, ids, _maxSlots);
-    return [for (var i = 0; i < count && i < _maxSlots; ++i) ids[i]];
-  });
-  controller = _FfiMapTextureController(handle, textureIds, copyFree, callable);
+  controller = _FfiMapTextureController(handle, copyFree, callable);
   return controller;
 }
 
@@ -255,15 +250,14 @@ MapTextureStats _statsOf(MapTextureStatsStruct s) => MapTextureStats(
   cameraLatencyCount: s.cameraLatencyCount,
   cameraLatencyTotal: Duration(microseconds: s.cameraLatencyTotalNs ~/ 1000),
   cameraLatencyMax: Duration(microseconds: s.cameraLatencyMaxNs ~/ 1000),
+  sleeps: s.sleeps,
+  sessionAttachments: s.sessionAttachments,
 );
 
 class _FfiMapTextureController implements MapTextureController {
-  _FfiMapTextureController(
-    this._handle,
-    this.textureIds,
-    this.copyFree,
-    this._callable,
-  );
+  _FfiMapTextureController(this._handle, this.copyFree, this._callable) {
+    _readTextureIds();
+  }
 
   final int _handle;
   final NativeCallable<MapTextureEventCallback> _callable;
@@ -275,8 +269,30 @@ class _FfiMapTextureController implements MapTextureController {
   final Pointer<MapTextureGestureResultStruct> _gestureResult =
       calloc<MapTextureGestureResultStruct>();
 
+  // The texture ids as the platform registered them last, and the buffer
+  // they are read into (design D293 of the sleep-maps-when-hidden change).
+  List<int> _textureIds = const [];
+  final Pointer<Int64> _textureIdBuffer = calloc<Int64>(_maxSlots);
+
   @override
-  final List<int> textureIds;
+  List<int> get textureIds {
+    if (!_disposed) _readTextureIds();
+    return _textureIds;
+  }
+
+  void _readTextureIds() {
+    final count = mapTextureTextureIds(_handle, _textureIdBuffer, _maxSlots);
+    if (count < 0) return;
+    final n = count < _maxSlots ? count : _maxSlots;
+    var same = _textureIds.length == n;
+    for (var i = 0; same && i < n; ++i) {
+      same = _textureIds[i] == _textureIdBuffer[i];
+    }
+    if (same) return;
+    _textureIds = List.unmodifiable([
+      for (var i = 0; i < n; ++i) _textureIdBuffer[i],
+    ]);
+  }
 
   @override
   final bool copyFree;
@@ -853,6 +869,7 @@ class _FfiMapTextureController implements MapTextureController {
     // No event is sent after dispose returns, so the callable can close.
     _callable.close();
     calloc.free(_chosen);
+    calloc.free(_textureIdBuffer);
     calloc.free(_gestureInput);
     calloc.free(_gestureResult);
     _events.close();

@@ -8,6 +8,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -34,6 +35,29 @@ std::unordered_map<int64_t, std::shared_ptr<MapTexture>>& Registry() {
 int64_t next_handle = 1;
 // Guarded by registry_mutex.
 bool all_paused = false;
+// Whether all maps sleep, and the engines whose maps sleep (design D290 of the
+// sleep-maps-when-hidden change); guarded by registry_mutex.
+bool all_asleep = false;
+std::set<int64_t>& AsleepEngines() {
+  static auto* engines = new std::set<int64_t>();
+  return *engines;
+}
+bool ShouldSleepLocked(int64_t engine) {
+  return all_asleep || AsleepEngines().count(engine) > 0;
+}
+
+// Applies the sleep state to every live map. The calls run outside the lock,
+// because a target's WillSleep() can wait for the map thread.
+void ApplySleepStates() {
+  std::vector<std::pair<std::shared_ptr<MapTexture>, bool>> maps;
+  {
+    std::lock_guard lock(registry_mutex);
+    for (auto& [handle, texture] : Registry()) {
+      maps.emplace_back(texture, ShouldSleepLocked(texture->engine()));
+    }
+  }
+  for (auto& [texture, asleep] : maps) texture->SetAsleep(asleep);
+}
 // The maximum size in bytes of the tile cache for maps created next, or -1 if
 // Dart hasn't set one; guarded by registry_mutex.
 int64_t maximum_cache_size = -1;
@@ -282,6 +306,26 @@ void SetAllPaused(bool paused) {
   for (auto& [handle, texture] : Registry()) texture->SetPaused(paused);
 }
 
+void SetAllAsleep(bool asleep) {
+  {
+    std::lock_guard lock(registry_mutex);
+    all_asleep = asleep;
+  }
+  ApplySleepStates();
+}
+
+void SetEngineAsleep(int64_t engine, bool asleep) {
+  {
+    std::lock_guard lock(registry_mutex);
+    if (asleep) {
+      AsleepEngines().insert(engine);
+    } else {
+      AsleepEngines().erase(engine);
+    }
+  }
+  ApplySleepStates();
+}
+
 void ReduceAllMemoryUse() {
   std::lock_guard lock(registry_mutex);
   for (auto& [handle, texture] : Registry()) texture->ReduceMemoryUse();
@@ -291,6 +335,7 @@ void DisposeEngineMaps(int64_t engine) {
   std::vector<std::shared_ptr<MapTexture>> textures;
   {
     std::lock_guard lock(registry_mutex);
+    AsleepEngines().erase(engine);
     for (auto it = Registry().begin(); it != Registry().end();) {
       if (it->second->engine() == engine) {
         textures.push_back(std::move(it->second));
@@ -363,6 +408,7 @@ int64_t map_texture_create(int64_t engine, double pixel_ratio,
   // The map can't have rendered yet: its render session is attached by the
   // first resize, which needs the handle returned here.
   if (all_paused) texture->SetPaused(true);
+  if (ShouldSleepLocked(engine)) texture->SetAsleep(true);
   Registry()[handle] = std::move(texture);
   return handle;
 }
@@ -905,6 +951,10 @@ int32_t map_texture_wait_for_releases_for_testing(int64_t timeout_ms) {
 
 void map_texture_set_paused_for_testing(int32_t paused) {
   map_texture::SetAllPaused(paused != 0);
+}
+
+void map_texture_set_asleep_for_testing(int32_t asleep) {
+  map_texture::SetAllAsleep(asleep != 0);
 }
 
 void map_texture_set_render_ahead_for_testing(int32_t mode) {
