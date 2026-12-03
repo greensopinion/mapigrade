@@ -92,6 +92,15 @@ class RenderTarget {
   // The platform thread, after the map thread has stopped. Unregisters the
   // Flutter textures.
   virtual void Unregister() = 0;
+
+  // The platform thread, from MapTexture::SetAsleep(true), after the sleep is
+  // queued for the map thread: releases what the platform holds for the map
+  // (design D291 of the sleep-maps-when-hidden change).
+  virtual void WillSleep() {}
+
+  // The platform thread, from MapTexture::SetAsleep(false), before the wake is
+  // queued for the map thread: restores what WillSleep() released.
+  virtual void WillWake() {}
 };
 
 // A target with plugin-owned display buffers (macOS and iOS).

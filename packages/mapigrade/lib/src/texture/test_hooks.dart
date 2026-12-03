@@ -25,10 +25,32 @@ bool waitForReleasesForTesting({
   Duration timeout = const Duration(seconds: 30),
 }) => mapTextureWaitForReleasesForTesting(timeout.inMilliseconds) == 1;
 
-/// Pauses or resumes rendering of every map, as the platform does when the
-/// application enters the background or the foreground.
+/// Pauses or resumes rendering of every map. Unlike a sleep, a pause keeps
+/// the render session and the display buffers.
 void setRenderingPausedForTesting(bool paused) =>
     mapTextureSetPausedForTesting(paused ? 1 : 0);
+
+/// Puts every map to sleep or wakes it, as the platform does when the
+/// application is hidden or shown again.
+void setAsleepForTesting(bool asleep) =>
+    mapTextureSetAsleepForTesting(asleep ? 1 : 0);
+
+/// How [hideForTesting] hides the application on macOS.
+enum HideForTesting {
+  /// Restores the windows and shows the application.
+  none,
+
+  /// Minimizes the window of every engine that registered the plugin.
+  minimizeWindows,
+
+  /// Hides the application.
+  hideApplication,
+}
+
+/// On macOS, minimizes the window of every engine that registered the plugin
+/// or hides the application, or with [HideForTesting.none] restores the
+/// windows and shows the application. Does nothing on iOS and Android.
+void hideForTesting(HideForTesting how) => mapTextureHideForTesting(how.index);
 
 /// Asks every map to release cached renderer resources, as the platform does
 /// after a memory warning.
@@ -49,6 +71,48 @@ String thermalStateForTesting() => switch (mapTextureThermalState()) {
 /// the proportional set size (PSS).
 int memoryFootprintForTesting() => mapTextureMemoryFootprint();
 
+/// The process's dirty memory in bytes as iOS's freezer counts it, on macOS
+/// and iOS, or null on Android.
+({int shared, int private})? memoryCensusForTesting() =>
+    _census(mapTextureMemoryCensusForTesting);
+
+/// On iOS, arms a census as [memoryCensusForTesting] takes it, [delay] after
+/// the application next enters the background. Does nothing elsewhere.
+void armBackgroundCensusForTesting(Duration delay) =>
+    mapTextureBackgroundCensusForTesting(delay.inMilliseconds);
+
+/// The result of the census that [armBackgroundCensusForTesting] armed, or
+/// null before it was taken.
+({int shared, int private})? backgroundCensusForTesting() =>
+    _census(mapTextureBackgroundCensusResultForTesting);
+
+/// The census that [armBackgroundCensusForTesting] armed, by VM region tag:
+/// one line per tag, `tag shared-bytes private-bytes`, by decreasing
+/// shared bytes; null before it was taken.
+String? backgroundCensusBreakdownForTesting() {
+  final lines = mapTextureBackgroundCensusBreakdownForTesting();
+  if (lines == nullptr) return null;
+  try {
+    return lines.toDartString();
+  } finally {
+    mapTextureStringFree(lines);
+  }
+}
+
+({int shared, int private})? _census(
+  int Function(Pointer<Int64>, Pointer<Int64>) read,
+) {
+  final shared = calloc<Int64>();
+  final private = calloc<Int64>();
+  try {
+    if (read(shared, private) != 0) return null;
+    return (shared: shared.value, private: private.value);
+  } finally {
+    calloc.free(shared);
+    calloc.free(private);
+  }
+}
+
 /// Display buffers that the plugin released since the last
 /// [resetReleasedBuffersForTesting] and that are still alive, because
 /// something other than the plugin keeps them alive.
@@ -65,12 +129,6 @@ int memoryFootprintForTesting() => mapTextureMemoryFootprint();
     calloc.free(bytes);
   }
 }
-
-/// On Android, releases the image readers the maps render into, as the plugin
-/// does when the activity stops, or with [restore], creates them again, as it
-/// does when the activity starts. Does nothing on macOS and iOS.
-void trimSurfacesForTesting({required bool restore}) =>
-    mapTextureTrimSurfacesForTesting(restore ? 1 : 0);
 
 /// Starts a new count for [releasedBuffersForTesting].
 void resetReleasedBuffersForTesting() => mapTextureReleasedBuffersForTesting(1);

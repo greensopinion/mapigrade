@@ -39,7 +39,7 @@ This document describes the implementation on macOS and iOS (Threads, Frame path
  and deliver events (style loaded, loading failed, render error, idle) ──► events stream
 ```
 
-Each loop iteration runs in an autorelease pool (`RunInPlatformScope`), so that Objective-C objects created on the map thread, such as each frame's command buffer, are released after the iteration. On iOS, the plugin pauses the map thread's rendering when the app enters the background and resumes it before the app enters the foreground, and asks the renderer to release cached resources after a memory warning. While rendering is paused, the map thread doesn't service the session, so the release runs when rendering resumes (design D185 of the adopt-ffi-core-executor change).
+Each loop iteration runs in an autorelease pool (`RunInPlatformScope`), so that Objective-C objects created on the map thread, such as each frame's command buffer, are released after the iteration. On iOS, the plugin asks the renderer to release cached resources after a memory warning; a map that sleeps (see Sleep) has no renderer, so the warning releases nothing for it.
 
 Dart never calls MapLibre. It calls the plugin's C ABI (`src/core/map_texture_api.h`), whose functions only write to the command queue or camera slot, record Dart's choice of a frame, and wake the map thread. The FFI's runtime threads own the map and apply its commands; the map thread submits the commands, and renders on its own thread as the session's graphics thread, so that it can replace targets and prepare each frame there (design D180). Camera updates coalesce in the slot, so the map renders the latest camera only. Consecutive resizes also coalesce. The map thread waits for each camera command's completion before it services the session, so the next render includes the camera (design D181).
 
@@ -150,7 +150,26 @@ A process can run more than one Flutter engine, for example a background engine 
 - `map_texture_create` takes the token, the map keeps it, and `CreatePlatformRenderTarget` registers the map's textures with the token's registry. An unknown token fails the creation.
 - When an engine detaches the plugin (Android `onDetachedFromEngine`, iOS `detachFromEngineForRegistrar:` when the engine is deallocated), the platform code removes the token and disposes the maps that have it (`DisposeEngineMaps`). macOS has no detach callback; its table holds the registry weakly, and a destroyed engine's undisposed maps stay until the process ends.
 
-Pausing and memory reduction stay process-wide: they apply to every map, whichever engine created it.
+Memory reduction stays process-wide: it applies to every map, whichever engine created it. Sleep applies to the maps of one engine on macOS and Android, and to every map on iOS (see Sleep).
+
+## Sleep
+
+A map sleeps while its application is hidden, and releases its render session and display buffers then (designs D289 to D296 of the sleep-maps-when-hidden change):
+
+- iOS: every map sleeps from the did-enter-background notification until the will-enter-foreground notification. In an app launched in the background, the maps sleep from their creation.
+- macOS: the maps of an engine sleep while the application is hidden or the engine's window is minimized. A window that other windows cover doesn't put its maps to sleep.
+- Android: the maps of an engine sleep while the engine's Flutter activity is stopped.
+
+`MapTexture::SetAsleep(true)` runs on the platform thread. It closes the render gate, so that no GPU work is submitted after it returns, and queues a sleep command. The map thread applies the command in order with the other commands: it detaches and destroys the render session, and releases the display buffers and the frames in the slots. After queueing the command, `SetAsleep` calls the target's `WillSleep()` on the platform thread, which releases what the platform holds:
+
+- The Metal target unregisters its slot textures. On iOS, 2 s after the last unregistration of a burst, it registers and unregisters an empty texture, which makes Flutter's texture cache release the buffers it kept, and a background task keeps the app running until then (design D292). On macOS nothing flushes the cache: it keeps the buffers until Flutter creates later textures from it, which it does only while it draws frames that sample a texture.
+- The Android target runs a target task that destroys the window surface, waits for it, and closes the slots' images and the image readers.
+
+The map, its style, sources, overlays, feature state and camera stay in place, and the map thread keeps applying commands, such as camera changes, while the map sleeps. Feature queries wait until the first frame after the wake.
+
+`SetAsleep(false)` calls the target's `WillWake()`, which registers new slot textures (Metal) or creates a reader of the latest size (Android), and queues a wake command. The map thread then prepares display buffers of the current size, attaches a new session at the current scale factor, and renders the latest camera. The renderer loads its tiles again from MapLibre's caches, and until the first frame after the wake Flutter displays no map frame. On iOS the new textures have new ids, so `MapTextureController.textureIds` reads the current ids from the native side, and Dart reads them in each build.
+
+The map thread attaches a session only while the map is awake, has a size, and the target can present (design D291): a surface target can present once it has a window surface, so an Android map attaches its first session when its first window arrives. The stats count the sleeps (`sleeps`) and the session attachments (`sessionAttachments`).
 
 ## Android
 
@@ -180,17 +199,18 @@ Android uses the same core, C ABI and Dart API. The core has two kinds of render
  layer build: selectNewest() ──► pushImage of the slot's image into the image texture,
    frames stream ◄── frame displayed (no display time)
                                                        Flutter raster thread takes the pushed image
- onActivityStopped ──► pause, park on a 1x1 pbuffer ─►  done; the main thread waits for it, then closes
-   surface, close the images and the readers           the images and the readers
- onActivityStarted ──► new ImageReader, resume ─────►  switch to the new window surface
+ onActivityStopped ──► sleep the engine's maps ─────►  detach the session, destroy the window surface;
+   (SetEngineAsleep)                                   the main thread waits for it, then closes
+                                                       the images and the readers
+ onActivityStarted ──► new ImageReader, wake ───────►  create the window surface, attach a new session
  onTrimMemory(≥ BACKGROUND), onLowMemory ───────────►  release cached renderer resources
 ```
 
-`MapTextureController.create` and `resize` run on Android's main thread, because Dart's UI thread is merged with it. The surface target calls `MapSurface` through JNI there: it creates the image texture and, for each physical size, an `ImageReader`, whose `Surface` goes to the map thread as an `ANativeWindow` (designs D130 and D136 of the android-layer-children-alignment change). The map thread never calls into Java and never waits for the main thread. The main thread waits for the map thread only when the activity stops and at dispose; to keep these waits short, each window surface has swap interval 0, so that `eglSwapBuffers` never waits for a buffer (design D53 of the android-texture-vertical-slice change).
+`MapTextureController.create` and `resize` run on Android's main thread, because Dart's UI thread is merged with it. The surface target calls `MapSurface` through JNI there: it creates the image texture and, for each physical size, an `ImageReader`, whose `Surface` goes to the map thread as an `ANativeWindow` (designs D130 and D136 of the android-layer-children-alignment change). The map thread never calls into Java and never waits for the main thread. The main thread waits for the map thread only when the maps go to sleep and at dispose; to keep these waits short, each window surface has swap interval 0, so that `eglSwapBuffers` never waits for a buffer (design D53 of the android-texture-vertical-slice change).
 
 Each `ImageReader` has a listener on a thread of its own, which passes each image to the native target (`MapTexture::OnFrameImage`). The target keeps a global reference to the image of each display slot. It gives an image to Flutter with `pushImage`, and closes it when its slot becomes free, under the `BufferState` lock, so the three are ordered (design D135).
 
-The plugin class registers activity lifecycle callbacks. When the Flutter activity stops, it pauses rendering, parks the session on a pbuffer surface, and closes the slots' images and the readers; when the activity starts again, it creates a reader and resumes rendering (design D137). The map, its style and its loaded tiles stay in place.
+The plugin class registers activity lifecycle callbacks. When the Flutter activity of the plugin's engine stops, the engine's maps go to sleep, and when it starts again, they wake (see Sleep). The map and its style stay in place; the renderer's loaded tiles don't.
 
 ### Frame path
 

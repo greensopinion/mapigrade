@@ -1,10 +1,10 @@
-// Stops the map thread from submitting GPU work while the application can't
-// use the GPU, for example while an iOS app is in the background.
+// Stops the map thread from submitting GPU work while the map sleeps (design
+// D289 of the sleep-maps-when-hidden change) or a test pauses rendering.
 //
 // The map thread brackets each render (render_update plus the copy into a
-// buffer) with TryBeginRender() and EndRender(). SetPaused(true) returns only
-// when no render is in progress, so that after it returns no GPU work is
-// submitted until SetPaused(false).
+// buffer) with TryBeginRender() and EndRender(). SetPaused(true) and
+// SetAsleep(true) return only when no render is in progress, so that after
+// they return no GPU work is submitted until both are false again.
 #pragma once
 
 #include <condition_variable>
@@ -18,7 +18,7 @@ class RenderGate {
   // progress until EndRender() and returns true.
   bool TryBeginRender() {
     std::lock_guard lock(mutex_);
-    if (paused_) return false;
+    if (paused_ || asleep_) return false;
     rendering_ = true;
     return true;
   }
@@ -34,21 +34,26 @@ class RenderGate {
 
   // Any thread except the map thread. Pausing waits until a render in
   // progress has ended.
-  void SetPaused(bool paused) {
-    std::unique_lock lock(mutex_);
-    paused_ = paused;
-    if (paused) cv_.wait(lock, [this] { return !rendering_; });
-  }
+  void SetPaused(bool paused) { Set(&paused_, paused); }
+  void SetAsleep(bool asleep) { Set(&asleep_, asleep); }
 
+  // Whether the map thread may not render, for either reason.
   bool paused() {
     std::lock_guard lock(mutex_);
-    return paused_;
+    return paused_ || asleep_;
   }
 
  private:
+  void Set(bool* reason, bool value) {
+    std::unique_lock lock(mutex_);
+    *reason = value;
+    if (value) cv_.wait(lock, [this] { return !rendering_; });
+  }
+
   std::mutex mutex_;
   std::condition_variable cv_;
   bool paused_ = false;
+  bool asleep_ = false;
   bool rendering_ = false;
 };
 

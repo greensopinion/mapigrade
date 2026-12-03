@@ -302,6 +302,59 @@ flutter drive -d <device> --driver=test_driver/integration_test.dart \
   --target=integration_test/memory_measurement.dart
 ```
 
+## Memory in the background
+
+iOS freezes a suspended app only while two checks of its dirty memory pass: dirty shared memory under about 76 MB, and dirty private memory at least twice the shared memory. Metal resources and IOSurfaces count as shared. `packages/test_harness/integration_test/background_memory_measurement.dart` shows one full-screen map with the OpenFreeMap Liberty style over San Francisco at zoom 14, waits until the map is idle, and takes a census in the foreground. It then arms a census 12 s after the app enters the background; the person running it presses the Home button, waits 15 s and opens the app again, and the test prints both censuses and the result of each check.
+
+The census (`map_texture_memory_census_for_testing`, design D295 of the sleep-maps-when-hidden change) walks the process's VM regions with `vm_region_recurse_64` and counts as the freezer does: each VM object once, its dirty pages as the pages dirtied plus the compressed ones, shared when the object has more than one reference or is mapped shared, and without purgeable volatile or empty objects. A background task keeps the app running until the census is taken.
+
+```sh
+cd packages/test_harness
+flutter drive --profile -d <iPhone id> --driver=test_driver/integration_test.dart \
+  --target=integration_test/background_memory_measurement.dart
+```
+
+### iPhone 13
+
+Measured 2026-12-02 on the iPhone 13, profile builds, one run each, before the change at commit `5514ad3` with the census added, and after it:
+
+| Census | Before: foreground | Before: background | After: foreground | After: background |
+| --- | --- | --- | --- | --- |
+| Dirty shared | 132.5 MB | 81.5 MB | 132.7 MB | 32.7 MB |
+| Dirty private | 43.4 MB | 66.2 MB | 45.3 MB | 54.7 MB |
+| Private ÷ shared | 0.33 | 0.81 | 0.34 | 1.67 |
+
+After the change the shared memory in the background is under 76 MB, but the private memory is less than twice the shared memory, so the app still fails one of the freezer's two checks.
+
+A second run after the change took the census by VM region tag: 33.7 MB shared and 36.1 MB private (ratio 1.07), so the private memory varied by 19 MB between the two runs. Of the shared memory, 24.0 MB was IOSurfaces (`VM_MEMORY_IOSURFACE`), 5.4 MB the GPU driver (`VM_MEMORY_IOACCELERATOR`) and 2.5 MB untagged. 24.0 MB is the size of two buffers of the screen's size (1170x2532 pixels, 11.85 MB each). They aren't the map's: the integration test "on iOS no display buffer is alive 3 s after a sleep" found all 4 display buffers that the sleep released freed on the iPhone 13.
+
+### Pixel
+
+Android doesn't freeze apps by their memory, so `background_memory_measurement.dart` takes no census there. `scripts/android_background_memory.sh` runs it in a profile build and saves `dumpsys meminfo` of the app with the map idle in the foreground, and again 12 s after it presses the Home button. Measured 2026-12-02 on the Pixel 4a (5G), one run each, before the change at commit `5514ad3` with the measurement added, and after it:
+
+| `dumpsys meminfo` | Before: foreground | Before: background | After: foreground | After: background |
+| --- | --- | --- | --- | --- |
+| TOTAL PSS | 285.5 MB | 223.9 MB | 285.1 MB | 223.3 MB |
+| Graphics | 121.4 MB | 61.9 MB | 121.4 MB | 61.7 MB |
+| EGL mtrack | 90.1 MB | 54.0 MB | 90.1 MB | 54.0 MB |
+| Native Heap | 50.0 MB | 45.8 MB | 49.2 MB | 44.2 MB |
+
+The sleep made no measurable difference on the Pixel: before the change the plugin already released the image readers when the activity stopped, and the render session that the sleep also releases doesn't appear in these values. After the change the map slept once and attached a second session at the return (`sleeps: 1`, `session_attachments: 2`).
+
+```sh
+cd packages/test_harness
+../../scripts/android_background_memory.sh <device id> <output prefix>
+```
+
+## Wake
+
+The integration test "time from a wake to the first displayed frame" (`map_texture_test.dart`, design D296 of the sleep-maps-when-hidden change) puts a map with the demo style to sleep through the test hook 5 times. Each time, it measures the time from the wake until Flutter displays the first map frame, and until the map is idle, with the style's tiles in MapLibre's caches. Debug builds, 2026-12-02:
+
+| | Mac | iPhone 13 | Pixel 4a (5G) |
+| --- | --- | --- | --- |
+| Wake to the first displayed frame | 8–15 ms | 24–28 ms | 81–94 ms |
+| Wake to idle | about 320 ms | 328–331 ms | 324–331 ms |
+
 ## No CPU readback on the frame path
 
 On 2026-11-27 we searched the sources of `packages/mapigrade` and `packages/flutter_mapigrade` for the CPU readback calls `mln_texture_read_premultiplied_rgba8`, `getBytes`, `CVPixelBufferLockBaseAddress`, `CVPixelBufferGetBaseAddress`, `IOSurfaceLock`, `replaceRegion` and `glReadPixels`, and found none. We also traced builds that copied each frame (`copyFree: false`) with Instruments' Metal System Trace:

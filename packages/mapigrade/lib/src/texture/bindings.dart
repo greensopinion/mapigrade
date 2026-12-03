@@ -353,6 +353,10 @@ final class MapTextureStatsStruct extends Struct {
   external int cameraLatencyTotalNs;
   @Int64()
   external int cameraLatencyMaxNs;
+  @Int64()
+  external int sleeps;
+  @Int64()
+  external int sessionAttachments;
 }
 
 typedef MapTextureEventCallback = Void Function(
@@ -763,6 +767,35 @@ external int mapTextureThermalState();
 @Native<Int64 Function()>(symbol: 'map_texture_memory_footprint')
 external int mapTextureMemoryFootprint();
 
+@Native<Pointer<Utf8> Function()>(
+  symbol: 'map_texture_background_census_breakdown_for_testing',
+)
+external Pointer<Utf8> mapTextureBackgroundCensusBreakdownForTesting();
+
+@Native<Void Function(Int32)>(symbol: 'map_texture_hide_for_testing')
+external void mapTextureHideForTesting(int how);
+
+@Native<Int32 Function(Pointer<Int64>, Pointer<Int64>)>(
+  symbol: 'map_texture_memory_census_for_testing',
+)
+external int mapTextureMemoryCensusForTesting(
+  Pointer<Int64> outShared,
+  Pointer<Int64> outPrivate,
+);
+
+@Native<Void Function(Int64)>(
+  symbol: 'map_texture_background_census_for_testing',
+)
+external void mapTextureBackgroundCensusForTesting(int delayMs);
+
+@Native<Int32 Function(Pointer<Int64>, Pointer<Int64>)>(
+  symbol: 'map_texture_background_census_result_for_testing',
+)
+external int mapTextureBackgroundCensusResultForTesting(
+  Pointer<Int64> outShared,
+  Pointer<Int64> outPrivate,
+);
+
 @Native<Int32 Function(Pointer<Int64>)>(
   symbol: 'map_texture_released_buffers_alive_for_testing',
 )
@@ -786,8 +819,9 @@ external int mapTextureReleasedBuffersForTesting(int reset);
 @Native<Void Function(Int32)>(symbol: 'map_texture_set_paused_for_testing')
 external void mapTextureSetPausedForTesting(int paused);
 
+@Native<Void Function(Int32)>(symbol: 'map_texture_set_asleep_for_testing')
+external void mapTextureSetAsleepForTesting(int asleep);
+
 @Native<Void Function()>(symbol: 'map_texture_reduce_memory_use_for_testing')
 external void mapTextureReduceMemoryUseForTesting();
 
-@Native<Void Function(Int32)>(symbol: 'map_texture_trim_surfaces_for_testing')
-external void mapTextureTrimSurfacesForTesting(int restore);

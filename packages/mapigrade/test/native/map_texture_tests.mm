@@ -197,6 +197,17 @@ class FakeSurfaceTarget : public SurfaceRenderTarget {
     ++unregister_calls;
   }
 
+  // As the Android target does: the window goes at a sleep, and comes back
+  // through a target task at a wake.
+  void WillSleep() override {
+    ++will_sleep;
+    can_present = false;
+  }
+  void WillWake() override;
+
+  std::atomic<int> will_sleep{0};
+  std::atomic<int> will_wake{0};
+
   // Set when the last target released its surfaces and unregistered; read
   // after dispose has destroyed the target.
   static inline std::atomic<bool> surfaces_released{false};
@@ -302,8 +313,15 @@ class FakeBufferTarget : public BufferRenderTarget {
   }
   void FrameAvailable() override {}
   void ReleaseBuffersLocked() override {
+    ++buffer_releases;
     for (auto& texture : current_) texture = nil;
   }
+  void WillSleep() override { ++will_sleep; }
+  void WillWake() override { ++will_wake; }
+
+  std::atomic<int> buffer_releases{0};
+  std::atomic<int> will_sleep{0};
+  std::atomic<int> will_wake{0};
 
   std::mutex mutex;
   // The slots the test has chosen and not seen freed.
@@ -536,6 +554,15 @@ std::atomic<int64_t> fake_now{0};
 std::atomic<bool> fake_clock{false};
 int64_t FakeNow() { return fake_now.load(); }
 
+void FakeSurfaceTarget::WillWake() {
+  ++will_wake;
+  auto owner = last_owner.lock();
+  if (!owner) return;
+  owner->RunTargetTask(
+      [this](mln_render_session, const TargetSize&) { can_present = true; },
+      /*wait=*/false);
+}
+
 void FakeSurfaceTarget::WillRender(uint64_t frame_id) {
   {
     std::lock_guard lock(mutex);
@@ -627,15 +654,18 @@ void NoRenderWithoutSurface() {
   map_texture_resize(handle, 100, 100, 2.0);
   Sleep(300);
   CHECK(Stats(handle).rendered_frames == 0);
-  // The surface returns through a target task, which renders the pending
-  // frame.
+  // Without a surface the map attaches no session (design D291 of the
+  // sleep-maps-when-hidden change).
+  CHECK(Stats(handle).session_attachments == 0);
+  // The surface returns through a target task, after which the map attaches
+  // a session and renders the pending frame.
   auto owner = last_owner.lock();
   FakeSurfaceTarget* target = last_target;
   std::thread::id task_thread;
   owner->RunTargetTask(
       [&](mln_render_session session, const TargetSize& size) {
         task_thread = std::this_thread::get_id();
-        CHECK(session != MLN_HANDLE_NULL);
+        CHECK(session == MLN_HANDLE_NULL);
         CHECK(size.physical_width == 200);
         target->can_present = true;
       },
@@ -3491,6 +3521,255 @@ void StyleLoadDiscardsLayerProperty() {
 }
 
 
+// Sleep and wake (design D289 to D294 of the sleep-maps-when-hidden change).
+
+// Wakes every map at the end of a test, also when it stops early.
+struct WakeAtEnd {
+  ~WakeAtEnd() { map_texture_set_asleep_for_testing(0); }
+};
+
+int CountOfType(int32_t type) {
+  return static_cast<int>(EventsOfType(type).size());
+}
+
+void BufferMapSleepReleasesSessionAndBuffers() {
+  WakeAtEnd wake_at_end;
+  int64_t handle = CreateBufferMap();
+  FakeBufferTarget* target = last_buffer_target;
+  map_texture_resize(handle, 100, 100, 2.0);
+  CHECK(ReadySettled(1));
+  CHECK(Stats(handle).session_attachments == 1);
+
+  map_texture_set_asleep_for_testing(1);
+  CHECK(target->will_sleep.load() == 1);
+  CHECK(WaitFor([handle] { return Stats(handle).sleeps == 1; }));
+  CHECK(target->buffer_releases.load() == 1);
+  int64_t rendered = Stats(handle).rendered_frames;
+  size_t ready = ReadyEvents().size();
+  // Commands while asleep are accepted and render nothing; a second sleep
+  // does nothing.
+  map_texture_set_camera(handle, 10, 20, 5, 0, 2);
+  map_texture_resize(handle, 120, 100, 2.0);
+  map_texture_set_asleep_for_testing(1);
+  Sleep(300);
+  CHECK(Stats(handle).rendered_frames == rendered);
+  CHECK(ReadyEvents().size() == ready);
+  CHECK(target->will_sleep.load() == 1);
+
+  map_texture_set_asleep_for_testing(0);
+  CHECK(target->will_wake.load() == 1);
+  CHECK(WaitFor([] {
+    auto frames = ReadyEvents();
+    return !frames.empty() && frames.back().zoom == 5 &&
+           frames.back().physical_width == 240;
+  }));
+  auto stats = Stats(handle);
+  CHECK(stats.session_attachments == 2);
+  CHECK(stats.sleeps == 1);
+  CHECK(RenderErrors().empty());
+  map_texture_dispose(handle);
+}
+
+void SurfaceMapSleepsAndWakesWithItsWindow() {
+  WakeAtEnd wake_at_end;
+  int64_t handle = CreateMap();
+  FakeSurfaceTarget* target = last_target;
+  SurfaceDart dart(handle);
+  map_texture_resize(handle, 100, 100, 2.0);
+  REQUIRE(Settled(handle, 1));
+
+  map_texture_set_asleep_for_testing(1);
+  CHECK(WaitFor([handle] { return Stats(handle).sleeps == 1; }));
+  int64_t rendered = Stats(handle).rendered_frames;
+  map_texture_set_camera(handle, 0, 0, 6, 0, 2);
+  Sleep(300);
+  CHECK(Stats(handle).rendered_frames == rendered);
+  CHECK(!target->can_present.load());
+
+  map_texture_set_asleep_for_testing(0);
+  CHECK(WaitFor([] {
+    auto frames = FrameEvents();
+    return !frames.empty() && frames.back().zoom == 6;
+  }));
+  CHECK(Stats(handle).session_attachments == 2);
+  CHECK(RenderErrors().empty());
+  map_texture_dispose(handle);
+}
+
+void SleepThenImmediateWakeEndsAttached() {
+  WakeAtEnd wake_at_end;
+  int64_t handle = CreateBufferMap();
+  map_texture_resize(handle, 100, 100, 2.0);
+  CHECK(ReadySettled(1));
+  map_texture_set_asleep_for_testing(1);
+  map_texture_set_asleep_for_testing(0);
+  map_texture_set_camera(handle, 0, 0, 7, 0, 2);
+  CHECK(WaitFor([] {
+    auto frames = ReadyEvents();
+    return !frames.empty() && frames.back().zoom == 7;
+  }));
+  auto stats = Stats(handle);
+  CHECK(stats.sleeps == 1);
+  CHECK(stats.session_attachments == 2);
+  map_texture_dispose(handle);
+}
+
+void FeatureStateAndQueriesSurviveSleep() {
+  WakeAtEnd wake_at_end;
+  int64_t handle = CreateLineMap();
+  SurfaceDart dart(handle);
+  CHECK(WaitForStyleLoaded());
+  REQUIRE(Settled(handle, 1));
+  map_texture_set_feature_state(handle, kLineSource, nullptr, "1",
+                                R"({"selected":true})");
+  CHECK(HasState(Query(handle, QuerySquare(2)), R"({"selected":true})"));
+  int style_loads = CountOfType(MAP_TEXTURE_EVENT_STYLE_LOADED);
+
+  map_texture_set_asleep_for_testing(1);
+  // A query while asleep waits for a frame of the session after the wake.
+  int64_t id = ++next_request_id;
+  CHECK(map_texture_query_rendered_features(handle, id, QuerySquare(2).data(),
+                                            nullptr, 0, nullptr) ==
+        MAP_TEXTURE_OK);
+  Sleep(300);
+  for (const Event& event : EventsOfType(MAP_TEXTURE_EVENT_QUERY_RESULT)) {
+    CHECK(event.request_id != id);
+  }
+  map_texture_set_asleep_for_testing(0);
+  // The first frame of the new session may not draw the line yet: the session
+  // builds its tiles again.
+  CHECK(WaitForQueryResult(id).status == 0);
+  REQUIRE(Settled(handle, 1));
+  CHECK(HasState(Query(handle, QuerySquare(2)), R"({"selected":true})"));
+  CHECK(CountOfType(MAP_TEXTURE_EVENT_STYLE_LOADED) == style_loads);
+  CHECK(RenderErrors().empty());
+  map_texture_dispose(handle);
+}
+
+void OverlaysSurviveSleep() {
+  WakeAtEnd wake_at_end;
+  int64_t handle = CreateOverlayMap();
+  SurfaceDart dart(handle);
+  SetOverlaySource(handle, 1, LineGeoJson(1));
+  SetOverlayLayers(handle, 1, LineLayersJson(1, 1));
+  const std::vector<std::string> with_overlay = {
+      "background", "water", "road", "mapigrade-overlay-1-0", "road_label",
+      "poi"};
+  CHECK(WaitForLayers(with_overlay));
+  REQUIRE(Settled(handle, 1));
+  int style_loads = CountOfType(MAP_TEXTURE_EVENT_STYLE_LOADED);
+
+  map_texture_set_asleep_for_testing(1);
+  CHECK(WaitFor([handle] { return Stats(handle).sleeps == 1; }));
+  map_texture_set_asleep_for_testing(0);
+  REQUIRE(Settled(handle, 1));
+  CHECK(LayerIds() == with_overlay);
+  Event hit = Query(handle, QuerySquare(2));
+  CHECK(hit.message.find(R"("source":"mapigrade-overlay-1-source-0")") !=
+        std::string::npos);
+  CHECK(CountOfType(MAP_TEXTURE_EVENT_STYLE_LOADED) == style_loads);
+  CHECK(RenderErrors().empty());
+  map_texture_dispose(handle);
+}
+
+void MapCreatedAsleepAttachesAtWake() {
+  WakeAtEnd wake_at_end;
+  map_texture_set_asleep_for_testing(1);
+  int64_t handle = CreateBufferMap();
+  map_texture_resize(handle, 100, 100, 2.0);
+  CHECK(WaitForStyleLoaded());
+  Sleep(300);
+  auto stats = Stats(handle);
+  CHECK(stats.session_attachments == 0);
+  CHECK(stats.rendered_frames == 0);
+  map_texture_set_asleep_for_testing(0);
+  CHECK(WaitFor([] { return !ReadyEvents().empty(); }));
+  CHECK(Stats(handle).session_attachments == 1);
+  map_texture_dispose(handle);
+}
+
+void EngineSleepLeavesOtherEngineRendering() {
+  WakeAtEnd wake_at_end;
+  use_buffer_target = true;
+  int64_t first = CreateMapWithRules({}, {}, nullptr, kEngine);
+  // CreateMapWithRules finishes the releases and clears the events, so the
+  // second map is created before either loads a style.
+  char* message = nullptr;
+  int64_t second = map_texture_create(kOtherEngine, 2.0, 1, OnEvent, nullptr,
+                                      nullptr, 0, nullptr, nullptr, &message);
+  map_texture_string_free(message);
+  use_buffer_target = false;
+  REQUIRE(first > 0 && second > 0);
+  for (int64_t handle : {first, second}) {
+    map_texture_load_style_json(handle, NextStyle().c_str());
+    map_texture_resize(handle, 100, 100, 2.0);
+  }
+  CHECK(WaitFor([&] {
+    return Stats(first).rendered_frames >= 1 &&
+           Stats(second).rendered_frames >= 1;
+  }));
+
+  map_texture::SetEngineAsleep(kEngine, true);
+  CHECK(WaitFor([first] { return Stats(first).sleeps == 1; }));
+  // A buffer map renders the next frame after Dart has chosen the latest.
+  SelectNewest(second);
+  int64_t first_rendered = Stats(first).rendered_frames;
+  int64_t second_rendered = Stats(second).rendered_frames;
+  for (int64_t handle : {first, second}) {
+    map_texture_set_camera(handle, 0, 0, 4, 0, 2);
+  }
+  CHECK(WaitFor([&] {
+    return Stats(second).rendered_frames > second_rendered;
+  }));
+  CHECK(Stats(second).sleeps == 0);
+  CHECK(Stats(first).rendered_frames == first_rendered);
+  map_texture::SetEngineAsleep(kEngine, false);
+  CHECK(WaitFor([&] {
+    return Stats(first).rendered_frames > first_rendered;
+  }));
+  map_texture_dispose(first);
+  map_texture_dispose(second);
+}
+
+void MemoryWarningWhileAsleepReleasesNothing() {
+  WakeAtEnd wake_at_end;
+  int64_t handle = CreateBufferMap();
+  map_texture_resize(handle, 100, 100, 2.0);
+  CHECK(ReadySettled(1));
+  map_texture_set_asleep_for_testing(1);
+  map_texture_reduce_memory_use_for_testing();
+  Sleep(300);
+  CHECK(Stats(handle).memory_reductions == 0);
+  map_texture_set_asleep_for_testing(0);
+  map_texture_set_camera(handle, 0, 0, 3, 0, 2);
+  CHECK(WaitFor([] {
+    auto frames = ReadyEvents();
+    return !frames.empty() && frames.back().zoom == 3;
+  }));
+  CHECK(RenderErrors().empty());
+  map_texture_dispose(handle);
+}
+
+void DisposeWhileAsleep() {
+  WakeAtEnd wake_at_end;
+  int64_t handle = CreateBufferMap();
+  map_texture_resize(handle, 100, 100, 2.0);
+  CHECK(ReadySettled(1));
+  map_texture_set_asleep_for_testing(1);
+  map_texture_set_camera(handle, 0, 0, 3, 0, 2);
+  map_texture_dispose(handle);
+  size_t count = 0;
+  {
+    std::lock_guard lock(events_mutex);
+    count = events.size();
+  }
+  FinishReleases();
+  map_texture_set_asleep_for_testing(0);
+  Sleep(200);
+  std::lock_guard lock(events_mutex);
+  CHECK(events.size() == count);
+}
+
 int main(int argc, char** argv) {
   struct Test {
     const char* name;
@@ -3515,6 +3794,19 @@ int main(int argc, char** argv) {
       {"SurfaceResetSlotsReleasesImages", SurfaceResetSlotsReleasesImages},
       {"IdleMapRendersNothing", IdleMapRendersNothing},
       {"NoRenderWhilePaused", NoRenderWhilePaused},
+      {"BufferMapSleepReleasesSessionAndBuffers",
+       BufferMapSleepReleasesSessionAndBuffers},
+      {"SurfaceMapSleepsAndWakesWithItsWindow",
+       SurfaceMapSleepsAndWakesWithItsWindow},
+      {"SleepThenImmediateWakeEndsAttached", SleepThenImmediateWakeEndsAttached},
+      {"FeatureStateAndQueriesSurviveSleep", FeatureStateAndQueriesSurviveSleep},
+      {"OverlaysSurviveSleep", OverlaysSurviveSleep},
+      {"MapCreatedAsleepAttachesAtWake", MapCreatedAsleepAttachesAtWake},
+      {"EngineSleepLeavesOtherEngineRendering",
+       EngineSleepLeavesOtherEngineRendering},
+      {"MemoryWarningWhileAsleepReleasesNothing",
+       MemoryWarningWhileAsleepReleasesNothing},
+      {"DisposeWhileAsleep", DisposeWhileAsleep},
       {"FrameReportsLatestCameraSequenceNumber",
        FrameReportsLatestCameraSequenceNumber},
       {"LastRenderedViewIsNewestFrame", LastRenderedViewIsNewestFrame},

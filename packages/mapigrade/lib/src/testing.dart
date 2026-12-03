@@ -26,14 +26,20 @@ export 'texture/map_texture_view.dart' show MapTextureView;
 export 'texture/native_library.dart' show nativeLibraryAvailableOverride;
 export 'texture/test_hooks.dart'
     show
+        armBackgroundCensusForTesting,
+        backgroundCensusBreakdownForTesting,
+        backgroundCensusForTesting,
+        HideForTesting,
+        hideForTesting,
+        memoryCensusForTesting,
         memoryFootprintForTesting,
         processThreadCount,
         processThreadNamesForTesting,
         reduceMemoryUseForTesting,
         releasedBuffersForTesting,
         resetReleasedBuffersForTesting,
+        setAsleepForTesting,
         setRenderAheadForTesting,
         setRenderingPausedForTesting,
         thermalStateForTesting,
-        trimSurfacesForTesting,
         waitForReleasesForTesting;

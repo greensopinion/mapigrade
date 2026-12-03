@@ -618,6 +618,23 @@ void MapTexture::SetPaused(bool paused) {
   if (!paused) Signal();
 }
 
+void MapTexture::SetAsleep(bool asleep) {
+  std::lock_guard lock(sleep_mutex_);
+  if (asleep == sleep_requested_ || disposed_.load()) return;
+  sleep_requested_ = asleep;
+  if (asleep) {
+    gate_.SetAsleep(true);
+    commands_.Push(Command::Sleep());
+    Signal();
+    target_->WillSleep();
+  } else {
+    target_->WillWake();
+    commands_.Push(Command::Wake());
+    gate_.SetAsleep(false);
+    Signal();
+  }
+}
+
 void MapTexture::RunTargetTask(TargetTask task, bool wait) {
   auto done = wait ? std::make_shared<TaskDone>() : nullptr;
   // The command runs the task on the map thread. If the map thread stops
@@ -916,6 +933,7 @@ bool MapTexture::RunOnce() {
   bool stop = false;
   ApplyCommands(&stop);
   if (stop) return true;
+  if (attach_pending_) EnsureSession();
   SyncOverlays();
   ApplyCamera();
   WaitForCamera();
@@ -1483,8 +1501,18 @@ void MapTexture::ApplyCommands(bool* stop) {
         ApplyStyleCommand(command);
         break;
       case Command::Kind::kTargetTask:
+        command.task();
+        // The task may have given a surface target its window.
+        attach_pending_ = true;
+        break;
       case Command::Kind::kRestProbe:
         command.task();
+        break;
+      case Command::Kind::kSleep:
+        ApplySleep();
+        break;
+      case Command::Kind::kWake:
+        ApplyWake();
         break;
       case Command::Kind::kDispose:
         *stop = true;
@@ -2069,6 +2097,12 @@ void MapTexture::ApplyResize(const Viewport& viewport) {
   TargetSize size;
   if (!SizeForViewport(viewport, &size)) return;
   viewport_ = viewport;
+  // A sleeping map has no buffers or session; the wake prepares them at the
+  // latest size.
+  if (asleep_) {
+    size_ = size;
+    return;
+  }
   if (session_ != MLN_HANDLE_NULL &&
       size.physical_width == size_.physical_width &&
       size.physical_height == size_.physical_height &&
@@ -2094,16 +2128,18 @@ void MapTexture::ApplyResize(const Viewport& viewport) {
       buffers_.ResetLocked();
     });
     notify_after_resize_at_ns_ = NowNs() + kResizeSettledNs;
+    buffers_ready_ = true;
     // The armed demand's slot belongs to the replaced set.
     if (demand_outstanding_) demand_stale_ = true;
   }
   size_ = size;
 
   mln_diagnostic diagnostic = NewDiagnostic();
-  if (size_.extent.scale_factor != map_scale_factor_) {
+  if (session_ == MLN_HANDLE_NULL) {
+    attach_pending_ = true;
+    EnsureSession();
+  } else if (size_.extent.scale_factor != map_scale_factor_) {
     ReattachAtNewScale();
-  } else if (session_ == MLN_HANDLE_NULL) {
-    AttachSession();
   } else {
     // The previous textures are released already, so the replacement must
     // run before the session renders again.
@@ -2165,8 +2201,72 @@ bool MapTexture::AttachSession() {
   if (attached->status != MLN_STATUS_OK) {
     Emit(MAP_TEXTURE_EVENT_RENDER_ERROR,
          ("attach failed: " + attached->diagnostic).c_str());
+    return false;
   }
-  return attached->status == MLN_STATUS_OK;
+  std::lock_guard lock(stats_mutex_);
+  ++stats_.session_attachments;
+  return true;
+}
+
+void MapTexture::EnsureSession() {
+  if (session_ != MLN_HANDLE_NULL || asleep_ || size_.physical_width == 0) {
+    attach_pending_ = false;
+    return;
+  }
+  // A target task that gives the surface its window sets attach_pending_
+  // again.
+  if (auto* surface = target_->AsSurfaceTarget();
+      surface != nullptr && !surface->CanPresent()) {
+    return;
+  }
+  attach_pending_ = false;
+  if (auto* buffer_target = target_->AsBufferTarget();
+      buffer_target != nullptr && !buffers_ready_) {
+    if (!buffer_target->PrepareBuffers(size_)) {
+      Emit(MAP_TEXTURE_EVENT_RENDER_ERROR, "failed to allocate texture buffers");
+      return;
+    }
+    buffers_.WithLock([buffer_target, this](int) {
+      buffer_target->SwapBuffersLocked(-1);
+      buffers_.ResetLocked();
+    });
+    buffers_ready_ = true;
+  }
+  if (size_.extent.scale_factor != map_scale_factor_) {
+    ReattachAtNewScale();
+  } else {
+    AttachSession();
+  }
+}
+
+// The session's GPU memory and the display buffers are released; the map
+// keeps its style, sources, overlays, feature state and camera (design D289).
+void MapTexture::ApplySleep() {
+  if (asleep_) return;
+  asleep_ = true;
+  attach_pending_ = false;
+  queries_wait_for_frame_ = true;
+  DetachSession();
+  if (auto* buffer_target = target_->AsBufferTarget()) {
+    buffers_.WithLock([buffer_target, this](int) {
+      buffer_target->ReleaseBuffersLocked();
+      buffers_.ResetLocked();
+    });
+    buffers_ready_ = false;
+  } else {
+    buffers_.WithLock([this](int) { buffers_.ResetLocked(); });
+  }
+  notify_after_resize_at_ns_ = 0;
+  waiting_for_buffer_.store(false);
+  std::lock_guard lock(stats_mutex_);
+  ++stats_.sleeps;
+}
+
+void MapTexture::ApplyWake() {
+  if (!asleep_) return;
+  asleep_ = false;
+  attach_pending_ = true;
+  EnsureSession();
 }
 
 // A session that lost its target fails, and stays failed after a target
@@ -2203,7 +2303,8 @@ void MapTexture::ReattachAtNewScale() {
     }
   }
   map_scale_factor_ = size_.extent.scale_factor;
-  AttachSession();
+  attach_pending_ = true;
+  EnsureSession();
 }
 
 void MapTexture::ApplyCamera() {
@@ -2643,8 +2744,9 @@ void MapTexture::RunQueries() {
     std::lock_guard lock(queries_mutex_);
     if (queries_.empty()) return;
     // While paused, queries wait like renders, because a service call may
-    // render.
+    // render. After a sleep they wait for a frame of the new session.
     if (session_ != MLN_HANDLE_NULL && gate_.paused()) return;
+    if (queries_wait_for_frame_) return;
     // The frame that includes the feature state comes after the commands'
     // repaint. A command queued after this pass took the queue is applied in
     // a later pass.
@@ -2779,6 +2881,7 @@ void MapTexture::HandleFrameResult(const mln_render_frame_result& result,
                                    int64_t service_start, int64_t service_ns) {
   if (result.disposition == MLN_RENDER_RESULT_RENDERED) {
     ++rendered_results_;
+    queries_wait_for_frame_ = false;
     rendered_update_generation_ = result.map_update_generation;
     const mln_map_view& view = result.view;
     std::lock_guard lock(rendered_view_mutex_);

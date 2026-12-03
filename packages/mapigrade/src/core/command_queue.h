@@ -161,6 +161,10 @@ struct Command {
     // For tests: records a rest probe, which the map thread answers at the
     // end of the loop iteration (MapTexture::AtRestForTesting).
     kRestProbe,
+    // The map sleeps or wakes (design D289 of the sleep-maps-when-hidden
+    // change).
+    kSleep,
+    kWake,
     kDispose,
   };
 
@@ -237,6 +241,8 @@ struct Command {
   static Command RestProbe(std::function<void()> record) {
     return {Kind::kRestProbe, {}, {}, std::move(record), {}, {}};
   }
+  static Command Sleep() { return {Kind::kSleep, {}, {}, {}, {}, {}}; }
+  static Command Wake() { return {Kind::kWake, {}, {}, {}, {}, {}}; }
   static Command Dispose() { return {Kind::kDispose, {}, {}, {}, {}, {}}; }
 };
 

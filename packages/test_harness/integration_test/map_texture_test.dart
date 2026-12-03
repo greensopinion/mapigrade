@@ -6,6 +6,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_mapigrade/flutter_mapigrade.dart' show MapigradeLayer;
@@ -697,60 +698,246 @@ void main() {
     expect(errors, isEmpty);
   });
 
-  // The plugin releases the image reader when the activity stops and creates
-  // one when the activity starts (design D137). The test hook makes it do both
-  // while the activity runs.
-  testWidgets('surface removal and restore keep the map and its style', (
-    tester,
-  ) async {
-    if (!Platform.isAndroid) {
-      markTestSkipped('the plugin releases surfaces only on Android');
-      return;
+  // Spec map-texture, "Maps sleep while the application is hidden". The test
+  // hook puts the maps to sleep and wakes them as the platform does when the
+  // application is hidden and shown.
+  group('sleep', () {
+    tearDown(() => setAsleepForTesting(false));
+
+    Future<MapTextureController> showLoadedMap(WidgetTester tester) async {
+      final controller = await showMap(tester);
+      final idle = waitFor<MapIdle>(controller.events, (_) => true);
+      controller.loadStyleUrl(demoStyleUrl);
+      await idle;
+      return controller;
     }
-    final controller = await showMap(tester);
-    final idle = waitFor<MapIdle>(controller.events, (_) => true);
-    controller.loadStyleUrl(demoStyleUrl);
-    await idle;
-    final events = <MapEvent>[];
-    final sub = controller.events.listen(events.add);
 
-    final chosen = controller.selectedFrame;
-    trimSurfacesForTesting(restore: false);
-    final removed = controller.stats();
-    // The release frees the slots, so no frame can be chosen, and the frame
-    // chosen before stays the selected frame.
-    expect(chosen, isNotNull);
-    expect(controller.selectNewest(), isNull);
-    expect(controller.selectedFrame, same(chosen));
-    // Camera changes while the surface is removed render nothing.
-    const camera = MapCamera(latitude: 20, longitude: 30, zoom: 4);
-    controller.setCamera(camera);
-    await Future<void>.delayed(const Duration(milliseconds: 500));
-    final whileRemoved = controller.stats();
-
-    final frame = waitFor<FrameCamera>(
+    Future<FrameCamera> displayedWith(
+      MapTextureController controller,
+      MapCamera camera,
+    ) => waitFor<FrameCamera>(
       controller.frames,
       (f) =>
           near(f.camera.latitude, camera.latitude) &&
           near(f.camera.longitude, camera.longitude) &&
           near(f.camera.zoom, camera.zoom),
     );
-    trimSurfacesForTesting(restore: true);
-    await frame;
-    await Future<void>.delayed(const Duration(milliseconds: 200));
-    await sub.cancel();
-    debugPrint(
-      'surface removed: rendered ${removed.renderedFrames} -> '
-      '${whileRemoved.renderedFrames}; events after removal $events',
-    );
 
-    expect(whileRemoved.renderedFrames, removed.renderedFrames);
-    expect(events.whereType<RenderError>(), isEmpty);
-    expect(
-      events.whereType<StyleLoaded>(),
-      isEmpty,
-      reason: 'the style must not load again',
-    );
+    testWidgets('no rendering while asleep; the wake shows the latest '
+        'camera', (tester) async {
+      final controller = await showLoadedMap(tester);
+      final events = <MapEvent>[];
+      final sub = controller.events.listen(events.add);
+
+      final before = controller.stats();
+      setAsleepForTesting(true);
+      final asleep = controller.stats();
+      final stopwatch = Stopwatch()..start();
+      var i = 0;
+      while (stopwatch.elapsed < const Duration(seconds: 2)) {
+        controller.setCamera(
+          MapCamera(latitude: 0, longitude: -20 + i * 0.05, zoom: 3),
+        );
+        i++;
+        await Future<void>.delayed(const Duration(milliseconds: 8));
+      }
+      const last = MapCamera(latitude: 10, longitude: 20, zoom: 4);
+      controller.setCamera(last);
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      final whileAsleep = controller.stats();
+
+      final frame = displayedWith(controller, last);
+      setAsleepForTesting(false);
+      await frame;
+      await sub.cancel();
+      final woken = controller.stats();
+      debugPrint('asleep: sent $i cameras; $woken');
+
+      expect(whileAsleep.renderedFrames, asleep.renderedFrames);
+      expect(whileAsleep.sleeps, before.sleeps + 1);
+      expect(woken.sessionAttachments, asleep.sessionAttachments + 1);
+      expect(events.whereType<RenderError>(), isEmpty);
+      expect(
+        events.whereType<StyleLoaded>(),
+        isEmpty,
+        reason: 'the style must not load again',
+      );
+    });
+
+    for (final how in [
+      HideForTesting.minimizeWindows,
+      HideForTesting.hideApplication,
+    ]) {
+      testWidgets('macOS: ${how.name} puts the maps to sleep until restored', (
+        tester,
+      ) async {
+        if (!Platform.isMacOS) {
+          markTestSkipped('only macOS observes windows and app hiding');
+          return;
+        }
+        addTearDown(() => hideForTesting(HideForTesting.none));
+        final controller = await showLoadedMap(tester);
+        final before = controller.stats();
+        hideForTesting(how);
+        final deadline = DateTime.now().add(const Duration(seconds: 5));
+        while (controller.stats().sleeps == before.sleeps) {
+          if (DateTime.now().isAfter(deadline)) fail('the map did not sleep');
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+        }
+        final asleep = controller.stats();
+        const camera = MapCamera(latitude: 15, longitude: -40, zoom: 3);
+        controller.setCamera(camera);
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+        expect(controller.stats().renderedFrames, asleep.renderedFrames);
+
+        final frame = displayedWith(controller, camera);
+        hideForTesting(HideForTesting.none);
+        await frame;
+        expect(
+          controller.stats().sessionAttachments,
+          asleep.sessionAttachments + 1,
+        );
+      });
+    }
+
+    // Design D292: on iOS, 2 s after the sleep, the map flushes Flutter's
+    // texture cache. On macOS nothing flushes it, so the test only reports.
+    testWidgets('on iOS no display buffer is alive 3 s after a sleep', (tester) async {
+      if (skipOnAndroid('the plugin owns no display buffers on Android')) {
+        return;
+      }
+      final controller = await showLoadedMap(tester);
+      await tester.pump();
+      resetReleasedBuffersForTesting();
+      setAsleepForTesting(true);
+      await Future<void>.delayed(const Duration(seconds: 3));
+      final r = releasedBuffersForTesting();
+      debugPrint('sleep released ${r.released} buffers, ${r.alive} alive');
+      expect(r.released, greaterThanOrEqualTo(controller.textureIds.length));
+      if (Platform.isIOS) expect(r.alive, 0);
+    });
+
+    // On iOS a registration gets a new id; macOS derives the id from the
+    // texture object, which the map registers again.
+    testWidgets('the displayed frame after a wake comes from the textures '
+        'registered at the wake', (tester) async {
+      final controller = await showLoadedMap(tester);
+      final before = List.of(controller.textureIds);
+      setAsleepForTesting(true);
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      const camera = MapCamera(latitude: -10, longitude: 30, zoom: 3);
+      controller.setCamera(camera);
+      final frame = displayedWith(controller, camera);
+      setAsleepForTesting(false);
+      final after = List.of(controller.textureIds);
+      await frame;
+      expect(after, hasLength(before.length));
+      if (Platform.isIOS) {
+        expect(after.toSet().intersection(before.toSet()), isEmpty);
+      }
+    });
+
+    testWidgets('a map created while asleep renders after the wake', (
+      tester,
+    ) async {
+      setAsleepForTesting(true);
+      final controller = await showMap(tester);
+      final loaded = waitFor<StyleLoaded>(controller.events, (_) => true);
+      controller.loadStyleJson(colorStyle('#3366cc'));
+      await loaded;
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      expect(controller.stats().renderedFrames, 0);
+      expect(controller.stats().sessionAttachments, 0);
+
+      final frame = waitFor<FrameCamera>(controller.frames, (_) => true);
+      setAsleepForTesting(false);
+      await frame;
+    });
+
+    testWidgets('dispose while asleep', (tester) async {
+      final controller = await showLoadedMap(tester);
+      controllers.remove(controller);
+      final events = <Object>[];
+      final sub = controller.events.listen(events.add);
+      final frames = controller.frames.listen(events.add);
+
+      setAsleepForTesting(true);
+      controller.setCamera(const MapCamera(latitude: 0, longitude: 5, zoom: 2));
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      await tester.pumpWidget(const SizedBox());
+      controller.dispose();
+      events.clear();
+      setAsleepForTesting(false);
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      await sub.cancel();
+      await frames.cancel();
+      expect(controller.isDisposed, isTrue);
+      expect(events, isEmpty);
+    });
+
+    testWidgets('a memory warning while asleep releases nothing, and the map '
+        'renders after the wake', (tester) async {
+      final controller = await showLoadedMap(tester);
+      final errors = <RenderError>[];
+      final sub = controller.events
+          .where((e) => e is RenderError)
+          .cast<RenderError>()
+          .listen(errors.add);
+
+      setAsleepForTesting(true);
+      final asleep = controller.stats();
+      reduceMemoryUseForTesting();
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      const camera = MapCamera(latitude: -20, longitude: 50, zoom: 3);
+      final frame = displayedWith(controller, camera);
+      setAsleepForTesting(false);
+      controller.setCamera(camera);
+      await frame;
+      await sub.cancel();
+      expect(controller.stats().memoryReductions, asleep.memoryReductions);
+      expect(errors, isEmpty);
+    });
+
+    // Design D296: the time from the wake until the first frame displayed
+    // after it, with the demo style's tiles in the cache.
+    testWidgets('time from a wake to the first displayed frame', (
+      tester,
+    ) async {
+      final controller = await showLoadedMap(tester);
+      final toFrame = <int>[];
+      final toIdle = <int>[];
+      for (var run = 0; run < 5; run++) {
+        setAsleepForTesting(true);
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+        final frame = waitFor<FrameCamera>(controller.frames, (_) => true);
+        final idle = waitFor<MapIdle>(
+          controller.events,
+          (_) => true,
+          timeout: const Duration(seconds: 5),
+        ).then((_) => true, onError: (Object _) => false);
+        final stopwatch = Stopwatch()..start();
+        setAsleepForTesting(false);
+        await frame;
+        toFrame.add(stopwatch.elapsedMilliseconds);
+        toIdle.add(await idle ? stopwatch.elapsedMilliseconds : -1);
+      }
+      debugPrint('WAKE_TO_FIRST_FRAME_MS $toFrame WAKE_TO_IDLE_MS $toIdle');
+    });
+  });
+
+  testWidgets('memory census counts dirty private memory', (tester) async {
+    if (skipOnAndroid('the census reads the VM regions of macOS and iOS')) {
+      return;
+    }
+    const size = 64 * 1024 * 1024;
+    final before = memoryCensusForTesting()!;
+    final touched = Uint8List(size)..fillRange(0, size, 1);
+    final after = memoryCensusForTesting()!;
+    debugPrint('census before $before, after touching 64 MiB $after');
+    expect(before.shared, greaterThan(0));
+    expect(before.private, greaterThan(0));
+    expect(after.private - before.private, greaterThanOrEqualTo(60 << 20));
+    expect(touched.last, 1);
   });
 
   // The maximum cache size is process-wide, so these tests set the default
@@ -794,12 +981,12 @@ void main() {
         child: Row(
           children: [
             SizedBox(
-              width: 200,
+              width: 180,
               height: 300,
               child: MapTextureView(controller: first),
             ),
             SizedBox(
-              width: 200,
+              width: 180,
               height: 300,
               child: MapTextureView(controller: second),
             ),

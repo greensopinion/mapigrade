@@ -145,8 +145,17 @@ class MapTexture : public std::enable_shared_from_this<MapTexture> {
   // renders a pending frame with the latest camera.
   void SetPaused(bool paused);
 
+  // The platform thread. Puts the map to sleep or wakes it (design D289 of
+  // the sleep-maps-when-hidden change). Going to sleep returns after a render
+  // in progress has ended, so no GPU work is submitted afterwards; the map
+  // thread then releases the render session and the display buffers, and
+  // the target releases what the platform holds. Waking restores them, and
+  // the map thread attaches a new session and renders the latest camera.
+  // Repeated calls with the same value do nothing.
+  void SetAsleep(bool asleep);
+
   // Work of a surface target on the map thread: `session` is the render
-  // session (MLN_HANDLE_NULL before the first resize) and `size` the size the
+  // session (MLN_HANDLE_NULL while the map has none) and `size` the size the
   // map renders at.
   using TargetTask =
       std::function<void(mln_render_session session, const TargetSize& size)>;
@@ -318,6 +327,13 @@ class MapTexture : public std::enable_shared_from_this<MapTexture> {
   // Map thread: attaches a render session to the map at size_; returns
   // whether the attachment completed.
   bool AttachSession();
+  // Map thread, when attach_pending_: attaches a session if the map is
+  // awake, has a size and the target can present, after preparing a buffer
+  // target's buffers if it has none (design D291).
+  void EnsureSession();
+  // Map thread: the kSleep and kWake commands (design D289).
+  void ApplySleep();
+  void ApplyWake();
   // Map thread: detaches the session without releasing the target's buffers
   // or surfaces, so that a new session can be attached.
   void DetachSession();
@@ -476,6 +492,10 @@ class MapTexture : public std::enable_shared_from_this<MapTexture> {
   std::mutex callback_mutex_;
   map_texture_event_callback callback_;
 
+  // The last value of SetAsleep(), platform thread.
+  std::mutex sleep_mutex_;
+  bool sleep_requested_ = false;
+
   std::atomic<bool> disposed_{false};
   std::mutex unregister_mutex_;
   bool unregistered_ = false;
@@ -485,6 +505,16 @@ class MapTexture : public std::enable_shared_from_this<MapTexture> {
   mln_map map_ = MLN_HANDLE_NULL;
   FrameGround ground_;
   mln_render_session session_ = MLN_HANDLE_NULL;
+  // Whether the map sleeps, as of the last kSleep or kWake command.
+  bool asleep_ = false;
+  // Whether a buffer target has a current buffer set; a sleep releases it.
+  bool buffers_ready_ = false;
+  // Whether the map thread attaches a session once it can: set by a resize,
+  // a wake and a target task, and cleared by an attempt to attach.
+  bool attach_pending_ = false;
+  // Whether queries wait for the first frame after a wake, because the last
+  // rendered view belongs to the released session.
+  bool queries_wait_for_frame_ = false;
   TargetSize size_{};
   // The map's scale factor, at which its sessions render.
   double map_scale_factor_ = 1;
@@ -674,11 +704,17 @@ class MapTexture : public std::enable_shared_from_this<MapTexture> {
 // the camera source and the map update generation of `info` to `out`.
 void FillFrameView(const FrameInfo& info, map_texture_frame_view* out);
 
-// Pauses or resumes every live map, and maps created while paused start
-// paused. The platform calls this when the application can't use the GPU, for
-// example while an iOS app is in the background. Defined in
-// map_texture_api.cpp.
+// For tests: pauses or resumes every live map, and maps created while paused
+// start paused. Defined in map_texture_api.cpp.
 void SetAllPaused(bool paused);
+
+// The platform thread: puts to sleep or wakes every live map (SetAllAsleep),
+// or the maps of the engine with the token `engine` (SetEngineAsleep). A map
+// sleeps while all maps or its engine's maps sleep, and maps created then
+// start asleep (design D290 of the sleep-maps-when-hidden change). Defined in
+// map_texture_api.cpp.
+void SetAllAsleep(bool asleep);
+void SetEngineAsleep(int64_t engine, bool asleep);
 
 // Queues ReduceMemoryUse() for every live map, for example after an iOS
 // memory warning. Defined in map_texture_api.cpp.
