@@ -101,7 +101,7 @@ The script writes the lock from the release's `SHA256SUMS` (and, for a hosted bu
 Publish from a branch `release/<version>` made from the commit with the hosted pin:
 
 1. Run `scripts/set_version.sh <version>`. For a prerelease, whose suffix must end with a number, it sets `flutter_mapigrade`'s constraint on `mapigrade` to the range up to the next prerelease, such as `'>=0.2.0-beta.2 <0.2.0-beta.3'`.
-2. Under "Supported platforms" in both READMEs, and at the top of both CHANGELOG entries, state that the prerelease uses a build of the FFI that MapLibre didn't publish, and name its commits.
+2. Under "Supported platforms" in both READMEs, state that the prerelease uses a build of the FFI that MapLibre didn't publish. When the hosted build differs from the previous release's, also state it at the top of both CHANGELOG entries, and name its commits.
 3. Check that `ffi_pins_test.dart` and `version_test.dart` pass, commit, and push the branch.
 
 Check and publish the packages as above, from a clean clone of the branch (`git clone --branch release/<version> …`), and tag the published commit `v<version>`. A hosted build has Android archives, so the prerelease declares Android; `0.2.0-beta.1`, whose hosted build had only the xcframework, didn't. After publishing, fast-forward the branch that the release branch was made from to it, so that its CHANGELOGs match pub.dev's; the release branch changes only the version, the CHANGELOGs and the READMEs. Add later changes to each CHANGELOG under a new `## Unreleased` heading. When an FFI release contains the pinned commit, pin it with `scripts/pin_ffi.sh release` and release from `main` as above.
