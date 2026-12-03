@@ -824,4 +824,3 @@ external void mapTextureSetAsleepForTesting(int asleep);
 
 @Native<Void Function()>(symbol: 'map_texture_reduce_memory_use_for_testing')
 external void mapTextureReduceMemoryUseForTesting();
-
