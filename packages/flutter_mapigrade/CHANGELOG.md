@@ -1,7 +1,6 @@
-## Unreleased
+## 0.2.0-beta.6
 
-- Maps release their renderer and display buffers while the app is hidden: on iOS while the app is in the background, on Android while the Flutter activity is stopped, and on macOS while the app is hidden or the window is minimized. On iOS, with one full-screen map, this reduced the app's dirty shared memory in the background from 82 MB to 33 MB. A map keeps its style, camera, overlays and feature state. When the app is shown again, the map loads its tiles again: the map area is empty for a moment, and labels fade in.
-- Known limitation: on macOS, Flutter keeps up to 3 display buffers of a hidden map while it is hidden, and some of them for a short time after it is shown again.
+- Maps release their renderer and display buffers while the app is hidden. On iOS, with one full-screen map, this reduced the app's dirty shared memory in the background from 82 MB to 33 MB. A map keeps its state, but loads its tiles again when the app is shown, so it is empty for a moment.
 
 ## 0.2.0-beta.5
 
