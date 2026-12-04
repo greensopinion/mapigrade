@@ -79,6 +79,12 @@ class FakeMapController implements MapTextureController {
   @override
   void setDisplayRefreshRate(double hz) {}
 
+  /// The values of each setHidden call, in order.
+  final hiddenCalls = <bool>[];
+
+  @override
+  void setHidden(bool hidden) => hiddenCalls.add(hidden);
+
   @override
   void setOverlayLayers(
     int overlayId, {

@@ -151,6 +151,51 @@ void main() {
     expect(pixel(mapSize.width / 2, mapSize.height / 2), [0, 0, 255]);
   });
 
+  // Spec map-layer, "Map hidden in the application" (design D300 of the
+  // light-sleep-when-covered change).
+  testWidgets('an opaque page sleeps the layer\'s map, and after the pop the '
+      'kept frame and the children are displayed', (tester) async {
+    final boundaryKey = GlobalKey();
+    MapTextureController? controller;
+    await tester.pumpWidget(
+      mapApp(boundaryKey, withLayer: true, onController: (c) => controller = c),
+    );
+    await firstFrame(tester, () => controller);
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    await tester.pump();
+    final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+    unawaited(
+      navigator.push(
+        MaterialPageRoute<void>(
+          builder: (_) => const ColoredBox(color: Colors.black),
+        ),
+      ),
+    );
+    final deadline = DateTime.now().add(const Duration(seconds: 10));
+    while (controller!.stats().sleeps == 0) {
+      if (DateTime.now().isAfter(deadline)) fail('the map did not sleep');
+      await tester.pump(const Duration(milliseconds: 20));
+    }
+
+    navigator.pop();
+    await tester.pump();
+    // The route transition repaints the boundary, which can't be captured
+    // until it is painted.
+    List<int> Function(double, double)? pixel;
+    for (var i = 0; pixel == null; i++) {
+      try {
+        pixel = await capture(boundaryKey);
+      } on AssertionError {
+        if (i == 5) rethrow;
+        await tester.pump();
+      }
+    }
+    expect(pixel(2, 2), [255, 0, 0], reason: 'the kept frame');
+    expect(pixel(mapSize.width / 2, mapSize.height / 2), [0, 0, 255]);
+    await controller!.frames.first.timeout(const Duration(seconds: 20));
+    expect(controller!.stats().sessionAttachments, 2);
+  });
+
   testWidgets('a camera jump larger than the viewport shows the new camera', (
     tester,
   ) async {

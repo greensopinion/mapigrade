@@ -149,10 +149,14 @@ class MapTexture : public std::enable_shared_from_this<MapTexture> {
   // the sleep-maps-when-hidden change). Going to sleep returns after a render
   // in progress has ended, so no GPU work is submitted afterwards; the map
   // thread then releases the render session and the display buffers, and
-  // the target releases what the platform holds. Waking restores them, and
-  // the map thread attaches a new session and renders the latest camera.
-  // Repeated calls with the same value do nothing.
-  void SetAsleep(bool asleep);
+  // the target releases what the platform holds. With kKeepDisplayed, the
+  // map keeps the frame Dart displays, so that Flutter displays it until Dart
+  // chooses a frame rendered after the wake (design D297 of the
+  // light-sleep-when-covered change). A map that keeps nothing stays so when
+  // asked to keep its displayed frame, because it has none. Waking restores
+  // what the sleep released, and the map thread attaches a new session and
+  // renders the latest camera. Repeated calls with the same value do nothing.
+  void SetSleep(SleepKind kind);
 
   // Work of a surface target on the map thread: `session` is the render
   // session (MLN_HANDLE_NULL while the map has none) and `size` the size the
@@ -332,7 +336,7 @@ class MapTexture : public std::enable_shared_from_this<MapTexture> {
   // target's buffers if it has none (design D291).
   void EnsureSession();
   // Map thread: the kSleep and kWake commands (design D289).
-  void ApplySleep();
+  void ApplySleep(bool keep_displayed);
   void ApplyWake();
   // Map thread: detaches the session without releasing the target's buffers
   // or surfaces, so that a new session can be attached.
@@ -492,9 +496,14 @@ class MapTexture : public std::enable_shared_from_this<MapTexture> {
   std::mutex callback_mutex_;
   map_texture_event_callback callback_;
 
-  // The last value of SetAsleep(), platform thread.
+  // The last value of SetSleep(), platform thread.
   std::mutex sleep_mutex_;
-  bool sleep_requested_ = false;
+  SleepKind sleep_requested_ = SleepKind::kAwake;
+  // Set while a sleep is requested: Dart's choices are refused, so that the
+  // frame the sleep keeps stays the one Dart displays.
+  std::atomic<bool> selection_blocked_{false};
+  // The slot Dart chose last, or -1; set on the platform thread.
+  std::atomic<int> displayed_slot_{-1};
 
   std::atomic<bool> disposed_{false};
   std::mutex unregister_mutex_;
@@ -505,8 +514,10 @@ class MapTexture : public std::enable_shared_from_this<MapTexture> {
   mln_map map_ = MLN_HANDLE_NULL;
   FrameGround ground_;
   mln_render_session session_ = MLN_HANDLE_NULL;
-  // Whether the map sleeps, as of the last kSleep or kWake command.
+  // Whether the map sleeps, as of the last kSleep or kWake command, and
+  // whether it keeps the frame Dart displays.
   bool asleep_ = false;
+  bool keeps_displayed_ = false;
   // Whether a buffer target has a current buffer set; a sleep releases it.
   bool buffers_ready_ = false;
   // Whether the map thread attaches a session once it can: set by a resize,

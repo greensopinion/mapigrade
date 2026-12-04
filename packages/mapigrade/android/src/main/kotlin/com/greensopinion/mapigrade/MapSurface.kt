@@ -85,11 +85,13 @@ internal class MapSurface(registry: TextureRegistry, private val target: Long) {
 
     /**
      * Closes the readers once their images are closed, so that the map doesn't render until
-     * [resize] creates a reader again.
+     * [resize] creates a reader again. The reader of [keep], an image that Flutter keeps
+     * displaying, stays open until [keep] is closed, and frees its other buffers now.
      */
-    fun releaseReaders() {
+    fun releaseReaders(keep: Image?) {
         synchronized(lock) {
             current = null
+            keep?.let { readerOf[it] }?.discardFreeBuffers()
             for (reader in openImages.keys.toList()) closeReaderIfUnusedLocked(reader)
         }
     }

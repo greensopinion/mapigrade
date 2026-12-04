@@ -16,8 +16,10 @@
 // Threads: MapSurface is created, resized and released on Android's main
 // thread, which is also Dart's UI thread. The reader's Surface goes to the map
 // thread as an ANativeWindow in a target task, and the map thread creates the
-// EGL objects. While the map sleeps, it has no session, no window surface and
-// no reader. The map thread never calls into Java.
+// EGL objects. While the map sleeps, it has no session and no window surface,
+// and no reader, except the reader of the image it keeps for Flutter to
+// display while it is hidden in its shown application. The map thread never
+// calls into Java.
 #include <EGL/egl.h>
 #include <android/log.h>
 #include <android/looper.h>
@@ -38,6 +40,7 @@
 #include <string>
 #include <thread>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "map_texture.h"
@@ -168,9 +171,18 @@ class AndroidSurfaceTarget : public SurfaceRenderTarget {
 
   // Main thread. The sleep, queued before this target task, has detached the
   // session. Returns when the map thread has destroyed the window surface, and
-  // the slots' images and the readers are closed.
-  void WillSleep() override {
-    if (released_) return;
+  // the slots' images and the readers are closed. A sleep that keeps the
+  // displayed frame keeps the image Flutter displays, which the map thread
+  // took out of its slot, and its reader, whose free buffers it discards
+  // (design D299 of the light-sleep-when-covered change).
+  void WillSleep(SleepKind kind, int) override {
+    JNIEnv* env = Env();
+    if (released_) {
+      if (kind == SleepKind::kKeepNothing && env != nullptr) {
+        CloseKeptImage(env);
+      }
+      return;
+    }
     released_ = true;
     auto owner = owner_.lock();
     if (!owner) return;
@@ -180,10 +192,15 @@ class AndroidSurfaceTarget : public SurfaceRenderTarget {
         },
         /*wait=*/true);
     owner->ResetSlots();
-    JNIEnv* env = Env();
     if (env == nullptr || map_surface_ == nullptr) return;
     CloseDeferredImages(env);
-    env->CallVoidMethod(map_surface_, map_surface_release_readers);
+    if (kind == SleepKind::kKeepNothing) CloseKeptImage(env);
+    jobject kept;
+    {
+      std::lock_guard lock(deferred_mutex_);
+      kept = kept_image_;
+    }
+    env->CallVoidMethod(map_surface_, map_surface_release_readers, kept);
     CheckException(env, "MapSurface.releaseReaders");
   }
 
@@ -206,7 +223,8 @@ class AndroidSurfaceTarget : public SurfaceRenderTarget {
     });
   }
 
-  // Main thread, under the BufferState lock.
+  // Main thread, under the BufferState lock. The first frame after a wake
+  // replaces the image kept during the sleep.
   void FrameAvailable(int slot) override {
     JNIEnv* env = Env();
     if (env == nullptr || map_surface_ == nullptr) return;
@@ -214,6 +232,15 @@ class AndroidSurfaceTarget : public SurfaceRenderTarget {
     if (images_[slot] == nullptr) return;
     env->CallVoidMethod(map_surface_, map_surface_push, images_[slot]);
     CheckException(env, "MapSurface.push");
+    CloseKeptImage(env);
+  }
+
+  // Map thread, under the BufferState lock.
+  void KeepImageLocked(int slot) override {
+    std::lock_guard lock(deferred_mutex_);
+    if (kept_image_ != nullptr) deferred_images_.push_back(kept_image_);
+    kept_image_ = images_[slot];
+    images_[slot] = nullptr;
   }
 
   // Under the BufferState lock, on the main thread, the listener thread or the
@@ -313,6 +340,8 @@ class AndroidSurfaceTarget : public SurfaceRenderTarget {
       std::lock_guard lock(deferred_mutex_);
       for (jobject image : deferred_images_) env->DeleteGlobalRef(image);
       deferred_images_.clear();
+      if (kept_image_ != nullptr) env->DeleteGlobalRef(kept_image_);
+      kept_image_ = nullptr;
     }
     env->DeleteGlobalRef(map_surface_);
     map_surface_ = nullptr;
@@ -432,6 +461,20 @@ class AndroidSurfaceTarget : public SurfaceRenderTarget {
     deferred_images_.clear();
   }
 
+  // Closes the image kept during a sleep, and with it its reader, once that is
+  // no longer current.
+  void CloseKeptImage(JNIEnv* env) {
+    jobject image;
+    {
+      std::lock_guard lock(deferred_mutex_);
+      image = std::exchange(kept_image_, nullptr);
+    }
+    if (image == nullptr || map_surface_ == nullptr) return;
+    env->CallVoidMethod(map_surface_, map_surface_close_image, image);
+    CheckException(env, "MapSurface.closeImage");
+    env->DeleteGlobalRef(image);
+  }
+
   void CloseImage(JNIEnv* env, int slot) {
     if (images_[slot] == nullptr) return;
     env->CallVoidMethod(map_surface_, map_surface_close_image, images_[slot]);
@@ -528,9 +571,11 @@ class AndroidSurfaceTarget : public SurfaceRenderTarget {
   // The image of each slot, guarded by the BufferState lock (and used on the
   // main thread after the map thread has stopped).
   jobject images_[kMaxBufferCount] = {};
-  // Images of slots that the map thread freed, to close on another thread.
+  // Images of slots that the map thread freed, to close on another thread,
+  // and the image a sleep keeps for Flutter to display.
   std::mutex deferred_mutex_;
   std::vector<jobject> deferred_images_;
+  jobject kept_image_ = nullptr;
   int64_t texture_id_ = 0;
   uint32_t requested_width_ = 0;
   uint32_t requested_height_ = 0;
@@ -690,7 +735,8 @@ Java_com_greensopinion_mapigrade_MapigradePlugin_nativeInit(
     map_surface_close_image = env->GetMethodID(
         map_surface_class, "closeImage", "(Landroid/media/Image;)V");
     map_surface_release_readers =
-        env->GetMethodID(map_surface_class, "releaseReaders", "()V");
+        env->GetMethodID(map_surface_class, "releaseReaders",
+                         "(Landroid/media/Image;)V");
   }
   {
     const char* path = env->GetStringUTFChars(cache_dir, nullptr);

@@ -37,6 +37,11 @@ namespace map_texture {
 
 class MapTexture;
 class BufferRenderTarget;
+
+// How a map sleeps (design D297 of the light-sleep-when-covered change). A map
+// that is hidden in its shown application keeps the frame that Dart displays;
+// a map whose application is hidden keeps nothing.
+enum class SleepKind { kAwake, kKeepDisplayed, kKeepNothing };
 class SurfaceRenderTarget;
 
 // The physical and logical size of a render target.
@@ -93,13 +98,17 @@ class RenderTarget {
   // Flutter textures.
   virtual void Unregister() = 0;
 
-  // The platform thread, from MapTexture::SetAsleep(true), after the sleep is
-  // queued for the map thread: releases what the platform holds for the map
-  // (design D291 of the sleep-maps-when-hidden change).
-  virtual void WillSleep() {}
+  // The platform thread, from MapTexture::SetSleep() with `kind` kKeepNothing
+  // or kKeepDisplayed, after the sleep is queued for the map thread: releases
+  // what the platform holds for the map (design D291 of the
+  // sleep-maps-when-hidden change). With kKeepDisplayed, keeps what Flutter
+  // needs to display the frame of `displayed_slot`, the slot Dart chose last
+  // (-1 if none). Called again with kKeepNothing when a map that keeps its
+  // displayed frame stops keeping it.
+  virtual void WillSleep(SleepKind kind, int displayed_slot) {}
 
-  // The platform thread, from MapTexture::SetAsleep(false), before the wake is
-  // queued for the map thread: restores what WillSleep() released.
+  // The platform thread, from MapTexture::SetSleep(kAwake), before the wake
+  // is queued for the map thread: restores what WillSleep() released.
   virtual void WillWake() {}
 };
 
@@ -175,9 +184,11 @@ class BufferRenderTarget : public RenderTarget {
   // after a resize (see MapTexture::MaybeNotifyAfterResize).
   virtual void FrameAvailable() = 0;
 
-  // Map thread, after the session is destroyed. Releases all buffers and the
-  // GPU device.
-  virtual void ReleaseBuffersLocked() = 0;
+  // Map thread, under the BufferState lock, after the session is destroyed.
+  // Releases all buffers and the GPU device. With `keep_displayed`, the buffer
+  // of slot `chosen` of the current set, or the fallback if `chosen` is -1,
+  // stays displayable as the fallback until ReleaseFallbackLocked().
+  virtual void ReleaseBuffersLocked(bool keep_displayed, int chosen) = 0;
 };
 
 // A target that presents through a surface whose buffers the plugin receives
@@ -214,6 +225,12 @@ class SurfaceRenderTarget : public RenderTarget {
   // Map thread, after the session is destroyed. Releases the surfaces, the
   // EGL context and the GPU device.
   virtual void ReleaseSurfaces() = 0;
+
+  // Map thread, under the BufferState lock, before a sleep that keeps the
+  // displayed frame frees the slots: takes the image of `slot` out of the
+  // slot, so that freeing the slot doesn't close it and Flutter can keep
+  // displaying it.
+  virtual void KeepImageLocked(int slot) {}
 };
 
 // The error of a map creation with the token of an engine that has detached

@@ -472,6 +472,12 @@ MAP_TEXTURE_EXPORT int32_t map_texture_resize(int64_t handle,
                                               double logical_width,
                                               double logical_height,
                                               double pixel_ratio);
+// The platform thread. Sets whether the map is hidden in its application, for
+// example under an opaque route. While it is hidden and its application is
+// shown, the map sleeps and keeps the frame Dart displays; when it is shown
+// again, it wakes.
+MAP_TEXTURE_EXPORT int32_t map_texture_set_hidden(int64_t handle,
+                                                  int32_t hidden);
 // Sets the refresh rate in Hz of the display that shows the map.
 MAP_TEXTURE_EXPORT int32_t map_texture_set_display_refresh_rate(int64_t handle,
                                                                 double hz);

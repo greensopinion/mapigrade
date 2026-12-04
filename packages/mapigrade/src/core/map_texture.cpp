@@ -618,21 +618,30 @@ void MapTexture::SetPaused(bool paused) {
   if (!paused) Signal();
 }
 
-void MapTexture::SetAsleep(bool asleep) {
+void MapTexture::SetSleep(SleepKind kind) {
   std::lock_guard lock(sleep_mutex_);
-  if (asleep == sleep_requested_ || disposed_.load()) return;
-  sleep_requested_ = asleep;
-  if (asleep) {
-    gate_.SetAsleep(true);
-    commands_.Push(Command::Sleep());
-    Signal();
-    target_->WillSleep();
-  } else {
+  if (kind == sleep_requested_ || disposed_.load()) return;
+  SleepKind previous = sleep_requested_;
+  if (kind == SleepKind::kKeepDisplayed &&
+      previous == SleepKind::kKeepNothing) {
+    return;
+  }
+  sleep_requested_ = kind;
+  if (kind == SleepKind::kAwake) {
     target_->WillWake();
     commands_.Push(Command::Wake());
     gate_.SetAsleep(false);
+    selection_blocked_.store(false);
     Signal();
+    return;
   }
+  if (previous == SleepKind::kAwake) {
+    selection_blocked_.store(true);
+    gate_.SetAsleep(true);
+  }
+  commands_.Push(Command::Sleep(kind == SleepKind::kKeepDisplayed));
+  Signal();
+  target_->WillSleep(kind, displayed_slot_.load());
 }
 
 void MapTexture::RunTargetTask(TargetTask task, bool wait) {
@@ -732,6 +741,7 @@ void MapTexture::WaitForWake(int64_t timeout_ms) {
 }
 
 bool MapTexture::SelectNewest(int* out_slot, FrameInfo* out_info) {
+  if (selection_blocked_.load()) return false;
   if (auto* surface = target_->AsSurfaceTarget()) {
     int slot = buffers_.SelectNewest([&](int index, const FrameInfo& info) {
       *out_info = info;
@@ -739,6 +749,7 @@ bool MapTexture::SelectNewest(int* out_slot, FrameInfo* out_info) {
     });
     if (slot < 0) return false;
     *out_slot = slot;
+    displayed_slot_ = slot;
     int64_t now = NowNs();
     selected_at_ns_.store(now);
     int64_t published = published_at_ns_.load();
@@ -763,6 +774,7 @@ bool MapTexture::SelectNewest(int* out_slot, FrameInfo* out_info) {
   });
   if (slot < 0) return false;
   *out_slot = slot;
+  displayed_slot_ = slot;
   selected_at_ns_.store(NowNs());
   target->FrameAvailable(slot);
   if (waiting_for_buffer_.exchange(false)) Signal();
@@ -1410,7 +1422,7 @@ void MapTexture::DestroySession() {
     return;
   }
   buffers_.WithLock([this](int) {
-    target_->AsBufferTarget()->ReleaseBuffersLocked();
+    target_->AsBufferTarget()->ReleaseBuffersLocked(false, -1);
     buffers_.ResetLocked();
   });
 }
@@ -1509,7 +1521,7 @@ void MapTexture::ApplyCommands(bool* stop) {
         command.task();
         break;
       case Command::Kind::kSleep:
-        ApplySleep();
+        ApplySleep(command.keep_displayed);
         break;
       case Command::Kind::kWake:
         ApplyWake();
@@ -2241,20 +2253,37 @@ void MapTexture::EnsureSession() {
 
 // The session's GPU memory and the display buffers are released; the map
 // keeps its style, sources, overlays, feature state and camera (design D289).
-void MapTexture::ApplySleep() {
-  if (asleep_) return;
+// With `keep_displayed`, the frame Dart displays stays displayable (design
+// D297 of the light-sleep-when-covered change). A sleep that keeps nothing
+// after one that kept the displayed frame releases that frame.
+void MapTexture::ApplySleep(bool keep_displayed) {
+  if (asleep_) {
+    if (keeps_displayed_ && !keep_displayed) {
+      keeps_displayed_ = false;
+      if (auto* buffer_target = target_->AsBufferTarget()) {
+        buffers_.WithLock(
+            [buffer_target](int) { buffer_target->ReleaseFallbackLocked(); });
+      }
+    }
+    return;
+  }
   asleep_ = true;
+  keeps_displayed_ = keep_displayed;
   attach_pending_ = false;
   queries_wait_for_frame_ = true;
   DetachSession();
   if (auto* buffer_target = target_->AsBufferTarget()) {
-    buffers_.WithLock([buffer_target, this](int) {
-      buffer_target->ReleaseBuffersLocked();
+    buffers_.WithLock([buffer_target, keep_displayed, this](int chosen) {
+      buffer_target->ReleaseBuffersLocked(keep_displayed, chosen);
       buffers_.ResetLocked();
     });
     buffers_ready_ = false;
   } else {
-    buffers_.WithLock([this](int) { buffers_.ResetLocked(); });
+    auto* surface = target_->AsSurfaceTarget();
+    buffers_.WithLock([surface, keep_displayed, this](int chosen) {
+      if (keep_displayed && chosen >= 0) surface->KeepImageLocked(chosen);
+      buffers_.ResetLocked();
+    });
   }
   notify_after_resize_at_ns_ = 0;
   waiting_for_buffer_.store(false);
@@ -2265,6 +2294,7 @@ void MapTexture::ApplySleep() {
 void MapTexture::ApplyWake() {
   if (!asleep_) return;
   asleep_ = false;
+  keeps_displayed_ = false;
   attach_pending_ = true;
   EnsureSession();
 }

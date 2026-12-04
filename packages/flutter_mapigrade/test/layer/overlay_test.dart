@@ -65,6 +65,12 @@ class _FakeController implements MapTextureController {
   void resize(Size logicalSize, double pixelRatio) {}
   @override
   void setDisplayRefreshRate(double hz) {}
+
+  /// The values of each setHidden call, in order.
+  final hiddenCalls = <bool>[];
+
+  @override
+  void setHidden(bool hidden) => hiddenCalls.add(hidden);
   @override
   void dispose() => isDisposed = true;
 

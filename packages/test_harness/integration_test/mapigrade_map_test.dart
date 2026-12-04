@@ -134,6 +134,74 @@ Future<T> _await<T>(WidgetTester tester, Future<T> future, String what) async {
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
+  // Spec map-widget, "Map hidden in the application" (design D300 of the
+  // light-sleep-when-covered change).
+  group('hidden in the application', () {
+    testWidgets('an opaque page sleeps the map, and the pop displays the '
+        'kept frame, then the latest camera', (tester) async {
+      final map = _Map();
+      await _show(tester, map, _app(map));
+      final texture = map.texture(tester);
+      final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+      unawaited(
+        navigator.push(
+          MaterialPageRoute<void>(
+            builder: (_) => const ColoredBox(color: Colors.black),
+          ),
+        ),
+      );
+      await _until(tester, () => texture.stats().sleeps == 1, 'the sleep');
+      unawaited(
+        map.camera.jumpTo(
+          const MapigradeCamera(center: LatLng(0.01, 0.01), zoom: 14),
+        ),
+      );
+
+      navigator.pop();
+      await tester.pump();
+      // The route transition repaints the boundary, which can't be captured
+      // until it is painted.
+      List<int>? pixel;
+      for (var i = 0; pixel == null; i++) {
+        try {
+          pixel = await map.pixelAt(Offset(_size.width / 2, _size.height / 2));
+        } on AssertionError {
+          if (i == 5) rethrow;
+          await tester.pump();
+        }
+      }
+      expect(
+        pixel,
+        [255, 255, 255],
+        reason: 'the kept frame is displayed while the map wakes',
+      );
+      await _until(
+        tester,
+        () => (map.frame(tester).camera.center!.latitude - 0.01).abs() < 1e-6,
+        'the latest camera',
+      );
+      expect(map.stylesLoaded, 1);
+      expect(map.errors, isEmpty);
+    });
+
+    testWidgets('a dialog does not sleep the map', (tester) async {
+      final map = _Map();
+      await _show(tester, map, _app(map));
+      final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+      unawaited(
+        showDialog<void>(
+          context: navigator.context,
+          builder: (_) => const AlertDialog(content: Text('dialog')),
+        ),
+      );
+      await _settle(tester);
+      await _settle(tester);
+      expect(map.texture(tester).stats().sleeps, 0);
+      navigator.pop();
+      await _settle(tester);
+    });
+  });
+
   group('camera', () {
     testWidgets('the first frame has the initial camera', (tester) async {
       final map = _Map();
