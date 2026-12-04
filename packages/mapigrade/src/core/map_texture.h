@@ -16,7 +16,6 @@
 #include <vector>
 
 #include <map>
-#include <set>
 
 #include "abi_conversion.h"
 #include "buffer_state.h"
@@ -27,6 +26,7 @@
 #include "map_texture_api.h"
 #include "mln.h"
 #include "overlay.h"
+#include "overlay_state.h"
 #include "projection.h"
 #include "render_gate.h"
 #include "render_target.h"
@@ -281,8 +281,6 @@ class MapTexture : public std::enable_shared_from_this<MapTexture> {
   void RestoreFeatureStates();
   // Map thread: submits the FFI call of a kStyleSet or kStyleGet command.
   void ApplyStyleCommand(const Command& command);
-  // Map thread: updates the overlay state from a kOverlay* command.
-  void ApplyOverlayCommand(Command& command);
   // Map thread: notes a style load, reconciles the overlays with a layer list
   // that has arrived, and queries the list when the overlays changed
   // (designs D199 and D201).
@@ -291,6 +289,7 @@ class MapTexture : public std::enable_shared_from_this<MapTexture> {
   // Map thread: submits the commands that install the overlays in the style,
   // whose layers are `layers`.
   void ReconcileOverlays(const std::vector<StyleLayer>& layers);
+  void PerformOverlayOp(const OverlayOp& op);
   // A completion for an overlay command on `target` (a source or layer ID)
   // that reports a failure as a render error naming `what` (design D203).
   // With `ignore_not_found`, MLN_STATUS_NOT_FOUND isn't reported: removing
@@ -309,19 +308,6 @@ class MapTexture : public std::enable_shared_from_this<MapTexture> {
   void RejectOverlayLayers(const RejectedLayers& rejected);
   void RemoveOverlayLayer(const std::string& id);
   void RemoveOverlaySource(const std::string& id);
-  struct Overlay;
-  struct OverlaySource;
-  // Map thread: adds the source `index` of the overlay `id` with its options
-  // and sends its GeoJSON text, after removing it when it is submitted.
-  void AddOverlaySource(int64_t id, int32_t index, OverlaySource& source);
-  // Map thread: sends the source's GeoJSON text to its source in the style.
-  void SendOverlaySourceData(const std::string& source_id,
-                             OverlaySource& source);
-  // Map thread: adds every source of the overlay that isn't submitted, and
-  // with `readd_changed_options`, which needs the overlay's layers removed
-  // from the style, every source whose options changed since it was submitted.
-  void AddOverlaySources(int64_t id, Overlay& overlay,
-                         bool readd_changed_options);
   void DestroySession();
   // Map thread: attaches a render session to the map at size_; returns
   // whether the attachment completed.
@@ -581,44 +567,8 @@ class MapTexture : public std::enable_shared_from_this<MapTexture> {
   // The net feature state of the commands that the FFI accepted, map thread.
   FeatureStateStore feature_states_;
 
-  // The overlays (design D198), map thread. Each is what Dart asked for, and
-  // what the map thread last submitted for it: the versions count the
-  // changes, and a version equal to its submitted value is installed, or
-  // being installed. `submitted` is cleared by a style load, which removes
-  // every runtime source.
-  struct OverlaySource {
-    GeoJsonText data;
-    int32_t options = 0;
-    uint64_t data_version = 0;
-    uint64_t data_submitted = 0;
-    bool submitted = false;
-    int32_t submitted_options = 0;
-  };
-  struct Overlay {
-    std::map<int32_t, OverlaySource> sources;
-    // IDs of sources removed from `sources` that may still be in the style.
-    std::vector<std::string> sources_to_remove;
-    std::vector<std::string> layers;
-    std::vector<int32_t> layer_sources;
-    uint64_t layers_version = 0;
-    uint64_t layers_submitted = 0;
-    // The layers version that MapLibre rejected a layer of since the last
-    // style load, or 0. The overlay isn't installed again until its layers
-    // change or a style loads, so the rejection is reported once.
-    uint64_t layers_rejected = 0;
-    Placement placement;
-    OrderKey order;
-  };
-  std::map<int64_t, Overlay> overlays_;
-  // Sources of removed overlays that may still be in the style.
-  std::vector<std::string> overlay_sources_to_remove_;
-  // Whether the overlays changed since the layer list was last queried.
-  bool overlays_dirty_ = false;
-  // Whether a style has loaded; before that, there is nothing to place the
-  // overlays in.
-  bool style_loaded_ = false;
-  // The kBelowLayer IDs reported missing since the last style load.
-  std::set<std::string> missing_anchors_reported_;
+  // Map thread.
+  OverlayState overlay_state_;
   // Style loads the runtime reported (OnEvents) and the map thread has seen.
   std::atomic<uint64_t> style_loads_{0};
   uint64_t style_loads_seen_ = 0;

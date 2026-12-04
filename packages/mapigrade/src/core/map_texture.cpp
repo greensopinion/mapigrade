@@ -1066,20 +1066,16 @@ void MapTexture::AnswerRestProbes() {
 }
 
 bool MapTexture::AtRest() {
-  // overlays_dirty_ stays set while there are no overlays to install.
-  bool overlay_work = !overlays_.empty() || !overlay_sources_to_remove_.empty();
   bool queued = commands_.HasWork() ||
                 cameras_completed_.load() < cameras_submitted_ ||
                 !feature_state_fence_.Settled() ||
-                (overlays_dirty_ && style_loaded_ && overlay_work) ||
+                overlay_state_.NeedsLayerList() ||
                 layer_list_pending_ || style_loads_.load() != style_loads_seen_;
   {
     std::lock_guard lock(layer_list_mutex_);
     if (layer_list_) queued = true;
   }
-  for (const auto& [id, overlay] : overlays_) {
-    if (overlay.layers_submitted != overlay.layers_version) queued = true;
-  }
+  if (!overlay_state_.LayersSubmitted()) queued = true;
   {
     std::lock_guard lock(queries_mutex_);
     if (!queries_.empty()) queued = true;
@@ -1495,7 +1491,7 @@ void MapTexture::ApplyCommands(bool* stop) {
       case Command::Kind::kOverlayRemoveSource:
       case Command::Kind::kOverlaySetLayers:
       case Command::Kind::kOverlayRemove:
-        ApplyOverlayCommand(command);
+        overlay_state_.Apply(command.kind, command.overlay);
         break;
       case Command::Kind::kCamera:
         ApplyCameraCommand(command.camera);
@@ -1678,54 +1674,6 @@ void MapTexture::ApplyStyleCommand(const Command& command) {
   }
 }
 
-void MapTexture::ApplyOverlayCommand(Command& command) {
-  OverlayCommand& update = command.overlay;
-  overlays_dirty_ = true;
-  if (command.kind == Command::Kind::kOverlayRemove) {
-    auto it = overlays_.find(update.id);
-    if (it == overlays_.end()) return;
-    Overlay& overlay = it->second;
-    for (auto& [index, source] : overlay.sources) {
-      if (source.submitted) {
-        overlay_sources_to_remove_.push_back(OverlaySourceId(update.id, index));
-      }
-    }
-    overlay_sources_to_remove_.insert(overlay_sources_to_remove_.end(),
-                                      overlay.sources_to_remove.begin(),
-                                      overlay.sources_to_remove.end());
-    overlays_.erase(it);
-    return;
-  }
-  if (command.kind == Command::Kind::kOverlayRemoveSource) {
-    auto it = overlays_.find(update.id);
-    if (it == overlays_.end()) return;
-    auto source = it->second.sources.find(update.source_index);
-    if (source == it->second.sources.end()) return;
-    if (source->second.submitted) {
-      it->second.sources_to_remove.push_back(
-          OverlaySourceId(update.id, update.source_index));
-    }
-    it->second.sources.erase(source);
-    return;
-  }
-  Overlay& overlay = overlays_[update.id];
-  if (command.kind == Command::Kind::kOverlaySetSource) {
-    OverlaySource& source = overlay.sources[update.source_index];
-    source.data = std::move(update.data);
-    source.options = update.source_options;
-    ++source.data_version;
-    return;
-  }
-  // Unchanged layers with a new placement or order are moved, not added again.
-  if (overlay.layers != update.layers) {
-    overlay.layers = std::move(update.layers);
-    overlay.layer_sources = std::move(update.layer_sources);
-    ++overlay.layers_version;
-  }
-  overlay.placement = std::move(update.placement);
-  overlay.order = update.order;
-}
-
 namespace {
 
 // The layers of a completed mln_map_list_style_layers(), each made from its
@@ -1754,15 +1702,7 @@ void MapTexture::SyncOverlays() {
   uint64_t loads = style_loads_.load();
   if (loads != style_loads_seen_) {
     style_loads_seen_ = loads;
-    style_loaded_ = true;
-    missing_anchors_reported_.clear();
-    for (auto& [id, overlay] : overlays_) {
-      for (auto& [index, source] : overlay.sources) source.submitted = false;
-      overlay.sources_to_remove.clear();
-      overlay.layers_rejected = 0;
-    }
-    overlay_sources_to_remove_.clear();
-    overlays_dirty_ = true;
+    overlay_state_.StyleLoaded();
     // The style load removed every feature's state (design D249).
     RestoreFeatureStates();
   }
@@ -1773,13 +1713,8 @@ void MapTexture::SyncOverlays() {
     rejected.swap(rejected_layers_);
   }
   for (const RejectedLayers& layers : rejected) {
-    auto it = overlays_.find(layers.id);
-    if (it == overlays_.end() || it->second.layers_version != layers.version ||
-        layers.style_loads != style_loads_seen_) {
-      continue;
-    }
-    it->second.layers_rejected = layers.version;
-    overlays_dirty_ = true;
+    if (layers.style_loads != style_loads_seen_) continue;
+    overlay_state_.LayersRejected(layers.id, layers.version);
   }
   std::optional<LayerList> list;
   {
@@ -1790,7 +1725,7 @@ void MapTexture::SyncOverlays() {
     layer_list_pending_ = false;
     if (layer_list_style_commands_ != style_commands_ ||
         layer_list_style_loads_ != style_loads_seen_) {
-      overlays_dirty_ = true;
+      overlay_state_.MarkDirty();
     } else if (list->status != MLN_STATUS_OK) {
       Emit(MAP_TEXTURE_EVENT_RENDER_ERROR,
            StatusMessage("mln_map_list_style_layers",
@@ -1801,9 +1736,8 @@ void MapTexture::SyncOverlays() {
       ReconcileOverlays(list->layers);
     }
   }
-  bool work = !overlays_.empty() || !overlay_sources_to_remove_.empty();
-  if (overlays_dirty_ && !layer_list_pending_ && style_loaded_ && work) {
-    overlays_dirty_ = false;
+  if (!layer_list_pending_ && overlay_state_.NeedsLayerList()) {
+    overlay_state_.LayerListRequested();
     RequestLayerList();
   }
 }
@@ -1835,154 +1769,78 @@ void MapTexture::RequestLayerList() {
 }
 
 void MapTexture::ReconcileOverlays(const std::vector<StyleLayer>& layers) {
-  std::vector<OverlayLayout> layouts;
-  for (auto& [id, overlay] : overlays_) {
-    // Its layers in the style are removed as stale.
-    if (overlay.layers_rejected != 0 &&
-        overlay.layers_rejected == overlay.layers_version) {
-      continue;
-    }
-    bool shown = !overlay.layers.empty();
-    for (int32_t index : overlay.layer_sources) {
-      shown = shown && overlay.sources.count(index) > 0;
-    }
-    if (shown) {
-      // Layers are added again when they changed, and when a submitted
-      // source needs adding again, which needs the layers that name it
-      // removed.
-      bool readd = overlay.layers_version != overlay.layers_submitted;
-      for (auto& [index, source] : overlay.sources) {
-        readd = readd || (source.submitted &&
-                          source.submitted_options != source.options);
-      }
-      OverlayLayout layout{id, overlay.order, overlay.placement, {}, readd};
-      for (size_t i = 0; i < overlay.layers.size(); ++i) {
-        layout.layer_ids.push_back(OverlayLayerId(id, i));
-      }
-      layouts.push_back(std::move(layout));
-    } else {
-      for (auto& [index, source] : overlay.sources) {
-        if (!source.submitted) continue;
-        overlay_sources_to_remove_.push_back(OverlaySourceId(id, index));
-        source.submitted = false;
-      }
-      overlay_sources_to_remove_.insert(overlay_sources_to_remove_.end(),
-                                        overlay.sources_to_remove.begin(),
-                                        overlay.sources_to_remove.end());
-      overlay.sources_to_remove.clear();
-    }
+  for (const OverlayOp& op : overlay_state_.Plan(layers).ops) {
+    PerformOverlayOp(op);
   }
-  LayerPlan plan = PlanLayers(layers, layouts);
+}
 
-  // Layers first: a source with a layer can't be removed.
-  for (const std::string& id : plan.remove_stale) RemoveOverlayLayer(id);
-  for (const std::string& id : overlay_sources_to_remove_) RemoveOverlaySource(id);
-  overlay_sources_to_remove_.clear();
-
-  for (const std::string& id : plan.missing_layer_ids) {
-    if (missing_anchors_reported_.insert(id).second) {
+void MapTexture::PerformOverlayOp(const OverlayOp& op) {
+  switch (op.kind) {
+    case OverlayOp::Kind::kRemoveLayer:
+      RemoveOverlayLayer(op.id);
+      return;
+    case OverlayOp::Kind::kRemoveSource:
+      RemoveOverlaySource(op.id);
+      return;
+    case OverlayOp::Kind::kReportMissingAnchor:
       Emit(MAP_TEXTURE_EVENT_LOADING_FAILED,
-           ("the style has no layer \"" + id + "\" to place an overlay below")
+           ("the style has no layer \"" + op.id + "\" to place an overlay below")
                .c_str());
-    }
-  }
-
-  // New sources before the layers that name them.
-  for (const OverlayLayout& layout : layouts) {
-    AddOverlaySources(layout.id, overlays_.at(layout.id), false);
-  }
-
-  for (const OverlayStep& step : plan.steps) {
-    Overlay& overlay = overlays_.at(step.id);
-    for (const std::string& id : step.remove_first) RemoveOverlayLayer(id);
-    // The overlay's layers aren't in the style after an install or a
-    // replacement, so a source whose options changed can be added again.
-    if (step.action != OverlayAction::kMove) {
-      AddOverlaySources(step.id, overlay, true);
-    }
-    for (size_t i = 0; i < overlay.layers.size(); ++i) {
-      std::string layer_id = OverlayLayerId(step.id, i);
-      bool move = step.action == OverlayAction::kMove;
-      const char* what =
-          move ? "mln_map_move_style_layer" : "mln_map_add_style_layer_json";
-      std::function<void()> on_failure;
-      if (!move) {
-        on_failure = [this, rejected = RejectedLayers{step.id,
-                                                      overlay.layers_version,
-                                                      style_loads_seen_}] {
-          RejectOverlayLayers(rejected);
-        };
-      }
-      mln_status status = SubmitOrReport(
-          what, OverlayCompletion(what, layer_id, false, on_failure),
+      return;
+    case OverlayOp::Kind::kAddSource: {
+      mln_geo_json_source_options options{};
+      options.size = sizeof(options);
+      options.fields |= MLN_GEO_JSON_SOURCE_OPTION_LINE_METRICS;
+      options.line_metrics = (op.source_options & kSourceOptionLineMetrics) != 0;
+      SubmitOrReport(
+          "mln_map_add_geo_json_source",
+          OverlayCompletion("mln_map_add_geo_json_source", op.id, false),
           [&](AsyncCall call) {
-            return move ? mln_map_move_style_layer(map_, View(layer_id),
-                                                   View(step.before),
-                                                   call.completion, call.diagnostic)
-                        : mln_map_add_style_layer_json(
-                              map_, View(overlay.layers[i]), View(step.before),
-                              call.completion, call.diagnostic);
+            return mln_map_add_geo_json_source(map_, View(op.id), &options, {},
+                                               call.completion, call.diagnostic);
           });
-      if (status != MLN_STATUS_OK && on_failure) on_failure();
+      return;
     }
-    overlay.layers_submitted = overlay.layers_version;
-  }
-
-  // Sources that no layer names any more, after the layers that named them
-  // were removed above, and data of the sources that stay.
-  for (const OverlayLayout& layout : layouts) {
-    Overlay& overlay = overlays_.at(layout.id);
-    for (const std::string& id : overlay.sources_to_remove) RemoveOverlaySource(id);
-    overlay.sources_to_remove.clear();
-    for (auto& [index, source] : overlay.sources) {
-      if (source.data_version == source.data_submitted) continue;
-      SendOverlaySourceData(OverlaySourceId(layout.id, index), source);
+    // The FFI prepares the data in the background, after the commands that
+    // follow (design D224).
+    case OverlayOp::Kind::kSetSourceData:
+      SubmitOrReport(
+          "mln_map_set_geo_json_source_data",
+          OverlayCompletion("mln_map_set_geo_json_source_data", op.id, true),
+          [&](AsyncCall call) {
+            return mln_map_set_geo_json_source_data(map_, View(op.id),
+                                                    View(*op.data),
+                                                    call.completion, call.diagnostic);
+          });
+      return;
+    case OverlayOp::Kind::kAddLayer: {
+      const char* what = "mln_map_add_style_layer_json";
+      std::function<void()> on_failure =
+          [this, rejected = RejectedLayers{op.overlay_id, op.layers_version,
+                                           style_loads_seen_}] {
+            RejectOverlayLayers(rejected);
+          };
+      mln_status status = SubmitOrReport(
+          what, OverlayCompletion(what, op.id, false, on_failure),
+          [&](AsyncCall call) {
+            return mln_map_add_style_layer_json(map_, View(op.layer_json),
+                                                View(op.before), call.completion,
+                                                call.diagnostic);
+          });
+      if (status != MLN_STATUS_OK) on_failure();
+      return;
+    }
+    case OverlayOp::Kind::kMoveLayer: {
+      const char* what = "mln_map_move_style_layer";
+      SubmitOrReport(what, OverlayCompletion(what, op.id, false),
+                     [&](AsyncCall call) {
+                       return mln_map_move_style_layer(
+                           map_, View(op.id), View(op.before), call.completion,
+                           call.diagnostic);
+                     });
+      return;
     }
   }
-}
-
-void MapTexture::AddOverlaySources(int64_t id, Overlay& overlay,
-                                   bool readd_changed_options) {
-  for (auto& [index, source] : overlay.sources) {
-    bool again =
-        readd_changed_options && source.submitted_options != source.options;
-    if (!source.submitted || again) AddOverlaySource(id, index, source);
-  }
-}
-
-void MapTexture::AddOverlaySource(int64_t id, int32_t index,
-                                  OverlaySource& source) {
-  std::string source_id = OverlaySourceId(id, index);
-  if (source.submitted) RemoveOverlaySource(source_id);
-  mln_geo_json_source_options options{};
-  options.size = sizeof(options);
-  options.fields |= MLN_GEO_JSON_SOURCE_OPTION_LINE_METRICS;
-  options.line_metrics = (source.options & kSourceOptionLineMetrics) != 0;
-  SubmitOrReport(
-      "mln_map_add_geo_json_source",
-      OverlayCompletion("mln_map_add_geo_json_source", source_id, false),
-      [&](AsyncCall call) {
-        return mln_map_add_geo_json_source(map_, View(source_id), &options, {},
-                                           call.completion, call.diagnostic);
-      });
-  source.submitted = true;
-  source.submitted_options = source.options;
-  SendOverlaySourceData(source_id, source);
-}
-
-// The FFI prepares the data in the background, after the commands that follow
-// (design D224).
-void MapTexture::SendOverlaySourceData(const std::string& source_id,
-                                       OverlaySource& source) {
-  SubmitOrReport(
-      "mln_map_set_geo_json_source_data",
-      OverlayCompletion("mln_map_set_geo_json_source_data", source_id, true),
-      [&](AsyncCall call) {
-        return mln_map_set_geo_json_source_data(map_, View(source_id),
-                                                View(*source.data),
-                                                call.completion, call.diagnostic);
-      });
-  source.data_submitted = source.data_version;
 }
 
 mln_completion MapTexture::OverlayCompletion(const char* what,
