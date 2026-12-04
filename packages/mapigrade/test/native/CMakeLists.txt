@@ -64,6 +64,7 @@ add_executable(core_tests
   core/render_gate_test.cpp
   core/projection_test.cpp
   core/overlay_test.cpp
+  core/overlay_state_test.cpp
   core/feature_state_test.cpp
   core/feature_state_fence_test.cpp
   core/frame_ground_test.cpp
