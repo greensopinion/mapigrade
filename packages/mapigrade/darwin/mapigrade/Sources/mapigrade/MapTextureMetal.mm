@@ -20,22 +20,19 @@
 #endif
 #import <Metal/Metal.h>
 #include <mach/mach.h>
-#include <pthread.h>
 
 #import <IOSurface/IOSurfaceRef.h>
 
 #include <array>
-#include <algorithm>
 #include <functional>
-#include <map>
 #include <atomic>
 #include <memory>
 #include <mutex>
-#include <set>
 #include <string>
 #include <vector>
 
 #include "MapTextureRegistry.h"
+#include "MapTextureTesting.h"
 #include "core/map_texture.h"
 #include "core/render_target.h"
 
@@ -83,19 +80,6 @@ using map_texture::TargetSize;
 }
 @end
 #endif
-
-// For tests: the IOSurfaces of released pixel buffers, to check that they are
-// freed (map_texture_released_buffers_alive_for_testing).
-static std::mutex gReleasedMutex;
-static std::vector<std::pair<IOSurfaceID, size_t>> gReleased;
-
-static void RecordReleased(CVPixelBufferRef buffer) {
-  IOSurfaceRef surface = CVPixelBufferGetIOSurface(buffer);
-  if (surface == nullptr) return;
-  std::lock_guard lock(gReleasedMutex);
-  gReleased.emplace_back(IOSurfaceGetID(surface),
-                         IOSurfaceGetAllocSize(surface));
-}
 
 namespace map_texture {
 namespace {
@@ -592,26 +576,6 @@ extern "C" int32_t map_texture_process_thread_count(void) {
   return static_cast<int32_t>(count);
 }
 
-extern "C" char* map_texture_process_thread_names_for_testing(void) {
-  thread_act_array_t threads = nullptr;
-  mach_msg_type_number_t count = 0;
-  if (task_threads(mach_task_self(), &threads, &count) != KERN_SUCCESS) {
-    return nullptr;
-  }
-  std::string names;
-  for (mach_msg_type_number_t i = 0; i < count; ++i) {
-    char name[64] = {};
-    pthread_t thread = pthread_from_mach_thread_np(threads[i]);
-    if (thread != nullptr) pthread_getname_np(thread, name, sizeof(name));
-    names += name;
-    if (i + 1 < count) names += '\n';
-    mach_port_deallocate(mach_task_self(), threads[i]);
-  }
-  vm_deallocate(mach_task_self(), reinterpret_cast<vm_address_t>(threads),
-                count * sizeof(thread_act_t));
-  return strdup(names.c_str());
-}
-
 extern "C" int32_t map_texture_thermal_state(void) {
   return static_cast<int32_t>([NSProcessInfo processInfo].thermalState);
 }
@@ -625,117 +589,3 @@ extern "C" int64_t map_texture_memory_footprint(void) {
   }
   return static_cast<int64_t>(info.phys_footprint);
 }
-
-namespace {
-
-struct CensusPages {
-  int64_t shared = 0;
-  int64_t private_pages = 0;
-};
-
-// Counts as vm_map_freeze does (design D295 of the sleep-maps-when-hidden
-// change): each VM object once, its dirty pages as the pages dirtied plus the
-// compressed ones, shared when the object has more than one reference or is
-// mapped shared, and without purgeable volatile or empty objects. Adds the
-// pages of each region to the entry of its tag in `by_tag`.
-CensusPages TakeCensus(std::map<uint32_t, CensusPages>* by_tag) {
-  task_t task = mach_task_self();
-  std::set<uint32_t> seen;
-  CensusPages total;
-  vm_address_t address = 0;
-  natural_t depth = 0;
-  while (true) {
-    vm_size_t size = 0;
-    vm_region_submap_info_data_64_t info{};
-    mach_msg_type_number_t count = VM_REGION_SUBMAP_INFO_COUNT_64;
-    if (vm_region_recurse_64(task, &address, &size, &depth,
-                             reinterpret_cast<vm_region_recurse_info_t>(&info),
-                             &count) != KERN_SUCCESS) {
-      break;
-    }
-    if (info.is_submap) {
-      ++depth;
-      continue;
-    }
-    int64_t dirty = static_cast<int64_t>(info.pages_dirtied) +
-                    static_cast<int64_t>(info.pages_swapped_out);
-    bool counted = dirty > 0 && info.share_mode != SM_EMPTY &&
-                   info.object_id != 0 && seen.insert(info.object_id).second;
-    if (counted) {
-      // Fails for an object that isn't purgeable.
-      int state = 0;
-      if (vm_purgable_control(task, address, VM_PURGABLE_GET_STATE, &state) ==
-              KERN_SUCCESS &&
-          (state & VM_PURGABLE_STATE_MASK) != VM_PURGABLE_NONVOLATILE) {
-        counted = false;
-      }
-    }
-    if (counted) {
-      bool shared = info.ref_count > 1 || info.share_mode == SM_SHARED ||
-                    info.share_mode == SM_TRUESHARED ||
-                    info.share_mode == SM_SHARED_ALIASED;
-      (shared ? total.shared : total.private_pages) += dirty;
-      CensusPages& tag = (*by_tag)[info.user_tag];
-      (shared ? tag.shared : tag.private_pages) += dirty;
-    }
-    address += size;
-  }
-  return total;
-}
-
-}  // namespace
-
-extern "C" int32_t map_texture_memory_census_for_testing(int64_t* out_shared,
-                                                         int64_t* out_private) {
-  if (out_shared == nullptr || out_private == nullptr) {
-    return MAP_TEXTURE_ERROR_INVALID_ARGUMENT;
-  }
-  std::map<uint32_t, CensusPages> by_tag;
-  CensusPages total = TakeCensus(&by_tag);
-  *out_shared = total.shared * static_cast<int64_t>(vm_kernel_page_size);
-  *out_private = total.private_pages * static_cast<int64_t>(vm_kernel_page_size);
-  return MAP_TEXTURE_OK;
-}
-
-extern "C" char* map_texture_memory_census_breakdown_for_testing(void) {
-  std::map<uint32_t, CensusPages> by_tag;
-  TakeCensus(&by_tag);
-  std::vector<std::pair<uint32_t, CensusPages>> tags(by_tag.begin(),
-                                                     by_tag.end());
-  std::sort(tags.begin(), tags.end(), [](const auto& a, const auto& b) {
-    return a.second.shared > b.second.shared;
-  });
-  auto page = static_cast<int64_t>(vm_kernel_page_size);
-  std::string lines;
-  for (const auto& [tag, pages] : tags) {
-    lines += std::to_string(tag) + " " + std::to_string(pages.shared * page) +
-             " " + std::to_string(pages.private_pages * page) + "\n";
-  }
-  return strdup(lines.c_str());
-}
-
-extern "C" int32_t map_texture_released_buffers_alive_for_testing(
-    int64_t* out_bytes) {
-  std::lock_guard lock(gReleasedMutex);
-  int32_t alive = 0;
-  int64_t bytes = 0;
-  for (auto [id, size] : gReleased) {
-    // A lookup by id finds the surface only while something keeps it alive.
-    // The ids of freed surfaces can be reused, so tests reset the list first.
-    IOSurfaceRef surface = IOSurfaceLookup(id);
-    if (surface == nullptr) continue;
-    CFRelease(surface);
-    ++alive;
-    bytes += static_cast<int64_t>(size);
-  }
-  if (out_bytes != nullptr) *out_bytes = bytes;
-  return alive;
-}
-
-extern "C" int32_t map_texture_released_buffers_for_testing(int32_t reset) {
-  std::lock_guard lock(gReleasedMutex);
-  auto count = static_cast<int32_t>(gReleased.size());
-  if (reset != 0) gReleased.clear();
-  return count;
-}
-
