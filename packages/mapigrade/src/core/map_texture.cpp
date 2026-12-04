@@ -605,13 +605,13 @@ void MapTexture::ReduceMemoryUse() {
 void MapTexture::SetFeatureState(FeatureStateTarget feature,
                                  std::string state) {
   commands_.Push(Command::SetFeatureState(std::move(feature), std::move(state)));
-  feature_state_queued_.fetch_add(1);
+  feature_state_fence_.Queued();
   Signal();
 }
 
 void MapTexture::RemoveFeatureState(FeatureStateTarget feature) {
   commands_.Push(Command::RemoveFeatureState(std::move(feature)));
-  feature_state_queued_.fetch_add(1);
+  feature_state_fence_.Queued();
   Signal();
 }
 
@@ -653,7 +653,7 @@ void MapTexture::QueryRenderedFeatures(RenderedQuery query) {
   {
     std::lock_guard lock(queries_mutex_);
     queries_.push_back(std::move(query));
-    feature_state_queued_before_queries_ = feature_state_queued_.load();
+    feature_state_fence_.QueriesQueued();
   }
   Signal();
 }
@@ -1070,8 +1070,7 @@ bool MapTexture::AtRest() {
   bool overlay_work = !overlays_.empty() || !overlay_sources_to_remove_.empty();
   bool queued = commands_.HasWork() ||
                 cameras_completed_.load() < cameras_submitted_ ||
-                feature_state_applied_ < feature_state_queued_.load() ||
-                feature_state_completed_.load() < feature_state_submitted_ ||
+                !feature_state_fence_.Settled() ||
                 (overlays_dirty_ && style_loaded_ && overlay_work) ||
                 layer_list_pending_ || style_loads_.load() != style_loads_seen_;
   {
@@ -1527,7 +1526,7 @@ void MapTexture::ApplyCommands(bool* stop) {
 }
 
 void MapTexture::ApplyFeatureState(const Command& command) {
-  ++feature_state_applied_;
+  feature_state_fence_.Applied();
   const FeatureStateTarget& feature = command.feature;
   bool set = command.kind == Command::Kind::kSetFeatureState;
   if (!SubmitFeatureState(feature, set ? &command.text : nullptr, false)) {
@@ -1575,20 +1574,15 @@ bool MapTexture::SubmitFeatureState(const FeatureStateTarget& feature,
                                       : "mln_map_remove_feature_state";
   mln_completion done = FunctionCompletion(
       [this, what, restore](const mln_completion_result& result) {
-        if (result.status == MLN_STATUS_OK) {
-          uint64_t generation = result.render_update_generation;
-          uint64_t newest = feature_state_generation_.load();
-          while (generation > newest &&
-                 !feature_state_generation_.compare_exchange_weak(
-                     newest, generation)) {
-          }
-        } else if (!restore || result.status != MLN_STATUS_NOT_FOUND) {
+        bool ok = result.status == MLN_STATUS_OK;
+        if (!ok && (!restore || result.status != MLN_STATUS_NOT_FOUND)) {
           Emit(MAP_TEXTURE_EVENT_RENDER_ERROR,
                StatusMessage(what, static_cast<mln_status>(result.status),
                              std::string(ViewOf(result.diagnostic)).c_str())
                    .c_str());
         }
-        feature_state_completed_.fetch_add(1);
+        feature_state_fence_.Completed(ok ? result.render_update_generation
+                                          : 0);
         Signal();
       });
   mln_diagnostic diagnostic = NewDiagnostic();
@@ -1604,7 +1598,7 @@ bool MapTexture::SubmitFeatureState(const FeatureStateTarget& feature,
     }
     return false;
   }
-  ++feature_state_submitted_;
+  feature_state_fence_.Submitted();
   return true;
 }
 
@@ -2764,9 +2758,7 @@ void MapTexture::RunQueries() {
     // repaint. A command queued after this pass took the queue is applied in
     // a later pass.
     if (session_ != MLN_HANDLE_NULL &&
-        (feature_state_applied_ < feature_state_queued_before_queries_ ||
-         feature_state_completed_.load() < feature_state_submitted_ ||
-         rendered_update_generation_ < feature_state_generation_.load())) {
+        !feature_state_fence_.QueriesMayRun(rendered_update_generation_)) {
       return;
     }
     queries.swap(queries_);
