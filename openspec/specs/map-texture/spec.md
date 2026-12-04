@@ -165,7 +165,7 @@ The system SHALL support macOS 14.3 or later on arm64, iOS 15.0 or later on arm6
 - **THEN** the app starts, Dart resolves every native function of the plugin, and the map appears with a style and tiles loaded over HTTPS
 
 ### Requirement: Maps sleep while the application is hidden
-A map SHALL sleep while its application is hidden: on iOS while the application is in the background, on Android while the Flutter activity of the engine that created the map is stopped, and on macOS while the application is hidden or the window of the engine that created the map is minimized. While a map sleeps, the system SHALL NOT submit GPU work for it, and SHALL release its render session, its display buffers and, on macOS and iOS, its Flutter texture registrations. On iOS, the system SHALL also make Flutter release the display buffers that Flutter's texture cache keeps for the map; on macOS, Flutter's texture cache MAY keep them. A map created while it would sleep SHALL sleep from its creation. Dart commands sent while a map sleeps SHALL be accepted, and SHALL take effect when the map wakes. The map's style, sources, overlays, feature state and camera SHALL be kept while it sleeps, and the style SHALL NOT be loaded again when it wakes. When the application is shown again, the map SHALL wake: the system SHALL attach a new render session, render a frame with the most recent camera, and display it. Until the first frame after the wake is displayed, the widget MAY show no map frame.
+A map SHALL sleep while its application is hidden: on iOS while the application is in the background, on Android while the Flutter activity of the engine that created the map is stopped, and on macOS while the application is hidden or the window of the engine that created the map is minimized. While a map sleeps, the system SHALL NOT submit GPU work for it, and SHALL release its render session, its display buffers and, on macOS and iOS, its Flutter texture registrations. On iOS, the system SHALL also make Flutter release the display buffers that Flutter's texture cache keeps for the map; on macOS, Flutter's texture cache MAY keep them. A map created while it would sleep SHALL sleep from its creation. Dart commands sent while a map sleeps SHALL be accepted, and SHALL take effect when the map wakes. The map's style, sources, overlays, feature state and camera SHALL be kept while it sleeps, and the style SHALL NOT be loaded again when it wakes. When the application is shown again, the map SHALL wake, unless it is hidden in the application (requirement "Maps hidden in a shown application sleep"): the system SHALL attach a new render session, render a frame with the most recent camera, and display it. Until the first frame after the wake is displayed, the widget MAY show no map frame.
 
 #### Scenario: Background during continuous camera changes
 - **WHEN** the application is hidden while Dart changes the camera on every Flutter frame, and is shown again after 10 seconds
@@ -194,6 +194,10 @@ A map SHALL sleep while its application is hidden: on iOS while the application 
 #### Scenario: Map memory released on the reference iPhone
 - **WHEN** on the reference iPhone the test harness shows one full-screen map with a loaded style, and the application has been in the background for 12 seconds
 - **THEN** the application's dirty shared memory, counted as `vm_map_freeze` counts it, is under 76 MB, and none of the map's display buffers is alive
+
+#### Scenario: Application shown while the map is hidden in it
+- **WHEN** the application is hidden while a page covers the map, and is shown again while the page still covers the map
+- **THEN** the map stays asleep and keeps none of its display buffers, and when the page is removed the map wakes and displays a frame with the most recent camera
 
 ### Requirement: Memory warnings release cached renderer resources
 When the operating system reports memory pressure (a memory warning on iOS; on Android, a trim memory level of `TRIM_MEMORY_BACKGROUND` or higher, or low memory), the system SHALL ask the renderer of each map that does not sleep to release cached resources that it can rebuild. A map that sleeps has no renderer, and the system SHALL release nothing for it. The map SHALL continue to render and display frames afterwards.
@@ -268,7 +272,7 @@ On Android, when the application's Flutter activity stops, the system SHALL stop
 - **THEN** the map renders into a surface of the new physical size, and frames after the resize fill the widget without stretching
 
 ### Requirement: Display slots
-Each map SHALL have display slots: four on macOS and iOS, each with its own Flutter texture, and six on Android, which share one Flutter texture. In each Flutter frame that Dart builds, Dart SHALL ask the system to choose the newest finished frame that Dart hasn't chosen, and the system SHALL choose the frame that is finished at the time of the request. The system SHALL return the chosen frame's slot, identifier, camera, viewport size and camera sequence number, and Dart SHALL display the texture of that slot in the same Flutter frame. When no finished frame exists that Dart hasn't chosen, the system SHALL record nothing and SHALL tell Dart, and Dart SHALL keep displaying the frame it chose before. On macOS and iOS, the system SHALL NOT render into a slot from the time Dart chooses it until a Flutter frame that displays a later chosen slot has been rasterized. On Android, where Flutter doesn't report when it has finished with a frame, the system SHALL NOT render into a slot from the time Dart chooses it until Dart has chosen three later frames. A finished frame that Dart hasn't chosen MAY be replaced by a newer frame. While Dart displays a slot, the contents that Flutter displays for its texture SHALL be the frame that the system returned for the slot, including during a resize, until Dart chooses another frame, except that a map that sleeps (requirement "Maps sleep while the application is hidden") releases the frame of the slot that Dart displays, and Flutter MAY display no map frame from the wake until Dart chooses a frame rendered after the wake. The system SHALL meet the requirements "Rendering on demand", "No CPU readback on the frame path" and "Frame rate" with the slots.
+Each map SHALL have display slots: four on macOS and iOS, each with its own Flutter texture, and six on Android, which share one Flutter texture. In each Flutter frame that Dart builds, Dart SHALL ask the system to choose the newest finished frame that Dart hasn't chosen, and the system SHALL choose the frame that is finished at the time of the request. The system SHALL return the chosen frame's slot, identifier, camera, viewport size and camera sequence number, and Dart SHALL display the texture of that slot in the same Flutter frame. When no finished frame exists that Dart hasn't chosen, the system SHALL record nothing and SHALL tell Dart, and Dart SHALL keep displaying the frame it chose before. On macOS and iOS, the system SHALL NOT render into a slot from the time Dart chooses it until a Flutter frame that displays a later chosen slot has been rasterized. On Android, where Flutter doesn't report when it has finished with a frame, the system SHALL NOT render into a slot from the time Dart chooses it until Dart has chosen three later frames. A finished frame that Dart hasn't chosen MAY be replaced by a newer frame. While Dart displays a slot, the contents that Flutter displays for its texture SHALL be the frame that the system returned for the slot, including during a resize, until Dart chooses another frame, except that a map that sleeps while its application is hidden (requirement "Maps sleep while the application is hidden") releases the frame of the slot that Dart displays, and Flutter MAY display no map frame from the wake until Dart chooses a frame rendered after the wake. A map that sleeps while it is hidden in a shown application (requirement "Maps hidden in a shown application sleep") SHALL keep the frame of the slot that Dart displays, and Flutter SHALL display that frame from the wake until Dart chooses a frame rendered after the wake. The system SHALL meet the requirements "Rendering on demand", "No CPU readback on the frame path" and "Frame rate" with the slots.
 
 #### Scenario: Displayed frame matches the chosen frame
 - **WHEN** Dart asks the system to choose a frame, and displays the texture of the returned slot
@@ -310,6 +314,10 @@ Each map SHALL have display slots: four on macOS and iOS, each with its own Flut
 - **WHEN** a map sleeps while Dart displays a slot, and then wakes
 - **THEN** Dart displays the frames chosen after the wake with the map's current texture registrations, and no frame shows a buffer that was released while the map slept
 
+#### Scenario: Displayed slot kept while hidden in the application
+- **WHEN** a page covers the map while Dart displays a slot, the map sleeps, and the page is removed
+- **THEN** Flutter displays the frame of that slot until Dart chooses a frame rendered after the wake, and every Flutter frame in between displays a map frame
+
 ### Requirement: Multiple Flutter engines
 The system SHALL support more than one Flutter engine in a process. Each map SHALL register its Flutter textures with the engine whose Dart code created the map, so that the map displays in that engine. A map SHALL keep working when another engine registers the plugin, and when another engine detaches the plugin or is destroyed. Maps that an engine creates after another engine has registered the plugin SHALL display in the engine that created them. The system SHALL use only public Flutter API to identify the engine.
 
@@ -334,3 +342,34 @@ On Android and iOS, when an engine detaches the plugin, the system SHALL release
 #### Scenario: Map created in each of two engines
 - **WHEN** two engines each create a map
 - **THEN** each map registers its textures with the engine that created it, and each engine receives the frames and events of only its own map
+
+### Requirement: Maps hidden in a shown application sleep
+Dart SHALL be able to tell the system that a map is hidden in its application, and that it is shown again. While a map is hidden in its application and the application is shown, the map SHALL sleep: the system SHALL NOT submit GPU work for it, and SHALL release its render session and its display buffers, except the display buffer of the slot that Dart displays, whose frame and Flutter texture registration the system SHALL keep. On iOS, the system SHALL also make Flutter release the display buffers that Flutter's texture cache keeps for the released slots; on macOS, Flutter's texture cache MAY keep them. A map that Dart creates as hidden, or that Dart hides before it has displayed a frame, SHALL sleep with no display buffer. Dart commands sent while the map sleeps SHALL be accepted, and SHALL take effect when the map wakes. The map's style, sources, overlays, feature state and camera SHALL be kept while it sleeps, and the style SHALL NOT be loaded again when it wakes. When Dart tells the system that the map is shown and its application is shown, the map SHALL wake: the system SHALL attach a new render session, render a frame with the most recent camera, and display it. The kept frame MAY show a camera that Dart replaced while the map slept. When the application is hidden while the map sleeps, the system SHALL also release the kept display buffer and its texture registration, as the requirement "Maps sleep while the application is hidden" describes.
+
+#### Scenario: Map covered by a page
+- **WHEN** a page covers the map, and Dart tells the system that the map is hidden
+- **THEN** no map frames are rendered while the page covers the map, and the map's render session and display buffers are released, except the buffer of the slot that Dart displays
+
+#### Scenario: Page removed
+- **WHEN** the page that covers a sleeping map is removed, and Dart tells the system that the map is shown
+- **THEN** Flutter displays the kept frame, then a frame with the most recent camera, and the style is not loaded again
+
+#### Scenario: Camera set while hidden in the application
+- **WHEN** Dart sets the camera while the map is hidden in its application, and then shows the map
+- **THEN** after the wake a frame reports that camera
+
+#### Scenario: Application hidden while the map is hidden in it
+- **WHEN** the application is hidden while the map sleeps because it is hidden in the application
+- **THEN** the system releases the kept display buffer and its texture registration
+
+#### Scenario: Dispose while hidden in the application
+- **WHEN** Dart disposes the map while it is hidden in its application
+- **THEN** the system releases the map's resources without deadlock, and no events follow the dispose
+
+#### Scenario: One display buffer kept on the reference iPhone
+- **WHEN** on the reference iPhone a map that has displayed a frame is hidden in its shown application, and 3 seconds pass
+- **THEN** exactly one of the map's display buffers is alive
+
+#### Scenario: Other maps keep rendering
+- **WHEN** two maps are displayed and Dart hides one of them in the application
+- **THEN** only the hidden map sleeps, and the other map keeps rendering
