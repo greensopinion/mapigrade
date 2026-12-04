@@ -21,7 +21,9 @@ class ExampleApp extends StatelessWidget {
           // The base layer: first among the children. Its own children are
           // drawn above the map and stay on it while the camera moves.
           MapigradeLayer(
-            styleUrl: 'https://tiles.openfreemap.org/styles/liberty',
+            style: StyleSource.url(
+              'https://tiles.openfreemap.org/styles/liberty',
+            ),
             onError: _showError,
             children: const [
               MarkerLayer(

@@ -50,7 +50,7 @@ class _PolylineScreenState extends State<PolylineScreen> {
             ),
             children: [
               MapigradeLayer(
-                styleUrl: _style.url,
+                style: StyleSource.url(_style.url),
                 onError: _showError,
                 children: [
                   MapigradePolylineLayer(

@@ -48,14 +48,15 @@ final class MapigradeController {
   ///
   /// Completes with the features, those of the topmost style layer first, or
   /// with a [MapigradeQueryException] when MapLibre rejects the query. Queries
-  /// complete in the order they were called. A negative [radius] throws an
+  /// complete in the order they were called. With a negative [radius], or a
+  /// [filter] that isn't a JSON value, the `Future` completes with an
   /// [ArgumentError].
   Future<List<QueriedFeature>> queryRenderedFeatures(
     Offset point, {
     double radius = 8,
     List<String>? layerIds,
     Object? filter,
-  }) {
+  }) async {
     if (!(radius >= 0) || !radius.isFinite) {
       throw ArgumentError.value(radius, 'radius', 'must be finite and >= 0');
     }
@@ -69,13 +70,13 @@ final class MapigradeController {
   /// The features that the displayed map frame draws in [rect], given in the
   /// coordinates of [queryRenderedFeatures]. A rectangle that extends past
   /// the viewport is clipped to it; one entirely outside it returns no
-  /// features. See [queryRenderedFeatures] for [layerIds], [filter] and the
-  /// result.
+  /// features. See [queryRenderedFeatures] for [layerIds], [filter], the
+  /// result and the errors.
   Future<List<QueriedFeature>> queryRenderedFeaturesInRect(
     Rect rect, {
     List<String>? layerIds,
     Object? filter,
-  }) => _query(rect, layerIds, _encodeFilter(filter));
+  }) async => _query(rect, layerIds, _encodeFilter(filter));
 
   /// Sets the keys of [state] in the feature state of one feature, merging
   /// them with the keys it has. Style expressions that read
@@ -240,7 +241,7 @@ final class MapigradeController {
 /// ```dart
 /// MapigradeMap(
 ///   controller: controller,
-///   style: styleUrl,
+///   style: StyleSource.url(styleUrl),
 ///   onStyleLoaded: () => controller.style
 ///       .setLayerProperty('hillshade', 'visibility',
 ///           showHillshade ? 'visible' : 'none')
@@ -272,8 +273,9 @@ final class MapigradeController {
 /// map is disposed before the result arrives, the `Future` completes with a
 /// [StateError].
 ///
-/// An empty name or layer ID, or a value that isn't a JSON value, throws an
-/// [ArgumentError] from the call, without a call to the map.
+/// With an empty name or layer ID, or a value that isn't a JSON value, the
+/// call's `Future` completes with an [ArgumentError], and the map isn't
+/// called.
 final class MapigradeStyle {
   MapigradeStyle._(this._controller);
 
@@ -292,10 +294,10 @@ final class MapigradeStyle {
   /// `metadata`, and with [MapigradeStyleFailure.invalidValue] for `sources`,
   /// `layers`, a name that isn't a root property, or a value that MapLibre
   /// rejects.
-  Future<void> setRootProperty(String name, Object? value) {
+  Future<void> setRootProperty(String name, Object? value) async {
     _checkName(name, 'name');
     final valueJson = _encodeValue(value);
-    return _controller._styleCall(
+    await _controller._styleCall(
       (map) => map.setStyleProperty(
         StyleTarget.root,
         name: name,
@@ -307,7 +309,7 @@ final class MapigradeStyle {
   /// The value of the root property [name], or null when neither the style
   /// nor MapLibre sets it. MapLibre gives some properties a value of its own,
   /// such as a default `transition`.
-  Future<Object?> rootProperty(String name) {
+  Future<Object?> rootProperty(String name) async {
     _checkName(name, 'name');
     return _controller._styleCall(
       (map) => map.styleProperty(StyleTarget.root, name: name),
@@ -326,13 +328,17 @@ final class MapigradeStyle {
   /// layer [layerId], and with [MapigradeStyleFailure.invalidValue] for a
   /// name that isn't a property of the layer or a value that MapLibre
   /// rejects. The layers that mapigrade adds for its overlays, whose IDs
-  /// start with `mapigrade-overlay-`, can't be changed: such a [layerId]
-  /// throws an [ArgumentError].
-  Future<void> setLayerProperty(String layerId, String name, Object? value) {
+  /// start with `mapigrade-overlay-`, can't be changed: with such a
+  /// [layerId], the `Future` completes with an [ArgumentError].
+  Future<void> setLayerProperty(
+    String layerId,
+    String name,
+    Object? value,
+  ) async {
     _checkLayerId(layerId);
     _checkName(name, 'name');
     final valueJson = _encodeValue(value);
-    return _controller._styleCall(
+    await _controller._styleCall(
       (map) => map.setStyleProperty(
         StyleTarget.layer,
         layerId: layerId,
@@ -344,7 +350,7 @@ final class MapigradeStyle {
 
   /// The value of the property [name] of the style layer [layerId], or null
   /// when the layer doesn't set it. Fails as [setLayerProperty] does.
-  Future<Object?> layerProperty(String layerId, String name) {
+  Future<Object?> layerProperty(String layerId, String name) async {
     _checkLayerId(layerId);
     _checkName(name, 'name');
     return _controller._styleCall(
@@ -358,10 +364,10 @@ final class MapigradeStyle {
   /// sets the property to null; it doesn't restore the default that the
   /// style's root `state` gives it. To restore every default, set the root
   /// property `state` with [setRootProperty].
-  Future<void> setGlobalStateProperty(String name, Object? value) {
+  Future<void> setGlobalStateProperty(String name, Object? value) async {
     _checkName(name, 'name');
     final valueJson = _encodeValue(value);
-    return _controller._styleCall(
+    await _controller._styleCall(
       (map) => map.setStyleProperty(
         StyleTarget.globalState,
         name: name,

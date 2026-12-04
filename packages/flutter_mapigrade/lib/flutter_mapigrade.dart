@@ -19,7 +19,8 @@ export 'package:mapigrade/mapigrade.dart'
         MapigradeStyleException,
         MapigradeStyleFailure,
         OverlayPlacement,
-        QueriedFeature;
+        QueriedFeature,
+        StyleSource;
 
 export 'src/layer/layer_alignment.dart' show LayerAlignment;
 export 'src/layer/mapigrade_layer.dart' show MapigradeLayer;

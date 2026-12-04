@@ -66,6 +66,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter_map/flutter_map.dart' hide MapCamera;
 import 'package:flutter_map/flutter_map.dart' as fm show MapCamera;
 import 'package:flutter_mapigrade/src/testing.dart';
+import 'package:mapigrade/mapigrade.dart' show StyleSource;
 import 'package:mapigrade/src/testing.dart';
 import 'package:latlong2/latlong.dart';
 
@@ -312,7 +313,7 @@ class _AlignmentBenchmarkPageState extends State<AlignmentBenchmarkPage> {
       if (alignmentVideo)
         ..._layers(
           (children) => MapTextureLayer(
-            styleJson: videoStyle(),
+            style: StyleSource.json(videoStyle()),
             copyFree: copyFree,
             alignment: _mode.alignment,
             onController: _onController,
@@ -333,7 +334,7 @@ class _AlignmentBenchmarkPageState extends State<AlignmentBenchmarkPage> {
       else
         ..._layers(
           (children) => MapTextureLayer(
-            styleUrl: libertyStyleUrl,
+            style: StyleSource.url(libertyStyleUrl),
             copyFree: copyFree,
             alignment: _mode.alignment,
             onController: _onController,

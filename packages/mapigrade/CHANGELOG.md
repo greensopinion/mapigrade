@@ -5,6 +5,8 @@
 - iOS and macOS apps no longer need `STRIP_STYLE = non-global`.
 - **BREAKING**: macOS release builds fail if the app sets `ARCHS = arm64`. Remove it from `macos/Runner/Configs/AppInfo.xcconfig`.
 - **BREAKING**: `flutter build ios --simulator` fails. Use `flutter run` or `flutter test` on a simulator instead. You can remove `EXCLUDED_ARCHS[sdk=iphonesimulator*] = x86_64`.
+- **BREAKING**: `MapigradeMap` takes its style as `style`, a `StyleSource`, instead of `styleUrl` or `styleJson`. Replace `styleUrl: url` with `style: StyleSource.url(url)`, and `styleJson: json` with `style: StyleSource.json(json)`.
+- **BREAKING**: `MapigradeController.queryRenderedFeatures`, `MapigradeController.queryRenderedFeaturesInRect` and the methods of `MapigradeController.style` complete their `Future` with an `ArgumentError` for an invalid argument, such as a negative radius, instead of throwing it. If you catch the `ArgumentError` with `try`/`catch` around a call that you don't `await`, `await` the call or handle the error on its `Future`.
 
 ## 0.2.0-beta.6
 

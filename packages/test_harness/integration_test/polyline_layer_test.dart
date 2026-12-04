@@ -189,8 +189,7 @@ Future<_Shot> _read(ui.Image image, double ratio) async {
 
 Widget _app(
   _Map map, {
-  String? styleJson,
-  String? styleUrl,
+  required StyleSource style,
   List<Widget> children = const [],
   List<Widget> flutterMapChildren = const [],
 }) => MaterialApp(
@@ -208,8 +207,7 @@ Widget _app(
           ),
           children: [
             MapTextureLayer(
-              styleJson: styleJson,
-              styleUrl: styleUrl,
+              style: style,
               onController: (texture) {
                 map.texture = texture;
                 texture.events.listen((e) {
@@ -245,22 +243,18 @@ Future<void> _until(
   }
 }
 
-/// Shows the style [styleJson] or [styleUrl] with [children] and waits until
-/// the map is idle and displayed.
+/// Shows [style] with [children] and waits until the map is idle and
+/// displayed.
 Future<_Map> _show(
   WidgetTester tester, {
-  String? styleJson,
-  String? styleUrl,
+  required StyleSource style,
   List<Widget> children = const [],
   LatLng center = const LatLng(0, 0),
   double zoom = _zoom,
 }) async {
-  assert((styleJson == null) != (styleUrl == null));
   await tester.pumpWidget(const SizedBox.shrink());
   final map = _Map(center: center, zoom: zoom);
-  await tester.pumpWidget(
-    _app(map, styleJson: styleJson, styleUrl: styleUrl, children: children),
-  );
+  await tester.pumpWidget(_app(map, style: style, children: children));
   await _until(tester, () => map.texture != null, 'the map');
   await _until(tester, () => map.stylesLoaded > 0, 'the style to load');
   await _until(
@@ -276,15 +270,13 @@ Future<_Map> _show(
 Future<void> _rebuild(
   WidgetTester tester,
   _Map map, {
-  String? styleJson,
-  String? styleUrl,
+  required StyleSource style,
   List<Widget> children = const [],
   List<Widget> flutterMapChildren = const [],
 }) => tester.pumpWidget(
   _app(
     map,
-    styleJson: styleJson,
-    styleUrl: styleUrl,
+    style: style,
     children: children,
     flutterMapChildren: flutterMapChildren,
   ),
@@ -395,7 +387,7 @@ Future<(_Map, _Labels)> _showWithLabels(
   String styleJson,
   List<Widget> children,
 ) async {
-  final map = await _show(tester, styleJson: styleJson);
+  final map = await _show(tester, style: StyleSource.json(styleJson));
   final shot = await _eventually(
     tester,
     map,
@@ -412,7 +404,12 @@ Future<(_Map, _Labels)> _showWithLabels(
     _blockPixel(shot, const Offset(180, 140)),
     _blockPixel(shot, const Offset(240, 215)),
   );
-  await _rebuild(tester, map, styleJson: styleJson, children: children);
+  await _rebuild(
+    tester,
+    map,
+    style: StyleSource.json(styleJson),
+    children: children,
+  );
   return (map, labels);
 }
 
@@ -539,7 +536,7 @@ void main() {
 
   group('the test style', () {
     testWidgets('renders its layers and labels', (tester) async {
-      final map = await _show(tester, styleJson: _lightStyle);
+      final map = await _show(tester, style: StyleSource.json(_lightStyle));
       await _eventually(
         tester,
         map,
@@ -586,7 +583,7 @@ void main() {
       ];
       final map = await _show(
         tester,
-        styleJson: _lightStyle,
+        style: StyleSource.json(_lightStyle),
         children: [
           _polylines([_route(points, width: 6, join: StrokeJoin.miter)]),
         ],
@@ -626,7 +623,7 @@ void main() {
       addTearDown(() => setWakeFullFrameTimeoutForTesting(null));
       final map = await _show(
         tester,
-        styleJson: _lightStyle,
+        style: StyleSource.json(_lightStyle),
         children: [
           _polylines([
             _route(const [Offset(40, 60), Offset(320, 60)], width: 6),
@@ -663,7 +660,7 @@ void main() {
       addTearDown(() => setWakeFullFrameTimeoutForTesting(null));
       final map = await _show(
         tester,
-        styleJson: _lightStyle,
+        style: StyleSource.json(_lightStyle),
         children: [
           _polylines([
             _route(const [Offset(40, 60), Offset(320, 60)], width: 6),
@@ -687,7 +684,7 @@ void main() {
       addTearDown(notifier.dispose);
       final map = await _show(
         tester,
-        styleJson: _lightStyle,
+        style: StyleSource.json(_lightStyle),
         children: [
           ValueListenableBuilder<int>(
             valueListenable: notifier,
@@ -710,7 +707,7 @@ void main() {
       await tester.pumpWidget(
         _app(
           map,
-          styleJson: _lightStyle,
+          style: StyleSource.json(_lightStyle),
           flutterMapChildren: [
             _polylines([_horizontal(190)]),
           ],
@@ -726,7 +723,7 @@ void main() {
       await tester.pumpWidget(
         _app(
           map,
-          styleJson: _lightStyle,
+          style: StyleSource.json(_lightStyle),
           children: [
             _polylines([_horizontal(190)]),
           ],
@@ -748,7 +745,7 @@ void main() {
       const color = Color(0x800000FF);
       final map = await _show(
         tester,
-        styleJson: _lightStyle,
+        style: StyleSource.json(_lightStyle),
         children: [
           _polylines([
             _route(
@@ -808,7 +805,7 @@ void main() {
         for (final zoom in [16.0, 18.0]) {
           final map = await _show(
             tester,
-            styleJson: _lightStyle,
+            style: StyleSource.json(_lightStyle),
             center: const LatLng(latitude, 0),
             zoom: zoom,
             children: [
@@ -860,7 +857,7 @@ void main() {
       const x0 = 120.0, x1 = 356.0, tileBoundary = 180.0;
       final map = await _show(
         tester,
-        styleJson: _lightStyle,
+        style: StyleSource.json(_lightStyle),
         children: [
           _polylines([
             _route(
@@ -912,7 +909,7 @@ void main() {
     testWidgets('Gradient along a curved line', (tester) async {
       final map = await _show(
         tester,
-        styleJson: _lightStyle,
+        style: StyleSource.json(_lightStyle),
         children: [
           _polylines([
             _route(
@@ -972,7 +969,7 @@ void main() {
     testWidgets('Line across the antimeridian', (tester) async {
       final map = await _show(
         tester,
-        styleJson: _lightStyle,
+        style: StyleSource.json(_lightStyle),
         center: const LatLng(0, 180),
         zoom: 7,
         children: [
@@ -1023,7 +1020,7 @@ void main() {
     testWidgets('Later polyline above', (tester) async {
       final map = await _show(
         tester,
-        styleJson: _lightStyle,
+        style: StyleSource.json(_lightStyle),
         children: [_polylines(_crossing(150, 200, _red, _blue))],
       );
       await _eventually(
@@ -1040,7 +1037,7 @@ void main() {
     testWidgets('Borders in a run', (tester) async {
       final map = await _show(
         tester,
-        styleJson: _lightStyle,
+        style: StyleSource.json(_lightStyle),
         children: [
           _polylines([
             _route(
@@ -1118,7 +1115,7 @@ void main() {
       ];
       final map = await _show(
         tester,
-        styleJson: _lightStyle,
+        style: StyleSource.json(_lightStyle),
         children: [_polylines(blueOver)],
       );
       _Problem around(bool Function(_Rgb) test, String color) => _pixels(
@@ -1140,7 +1137,7 @@ void main() {
       await _rebuild(
         tester,
         map,
-        styleJson: _lightStyle,
+        style: StyleSource.json(_lightStyle),
         children: [_polylines(redOver)],
       );
       await _eventually(tester, map, around(_isRed, 'red'));
@@ -1151,7 +1148,7 @@ void main() {
     ) async {
       final map = await _show(
         tester,
-        styleJson: _lightStyle,
+        style: StyleSource.json(_lightStyle),
         children: [
           _polylines(
             _crossing(180, 140, _red, _blue),
@@ -1225,7 +1222,7 @@ void main() {
       final lines = [_horizontal(119, width: 12), _horizontal(275, width: 12)];
       final map = await _show(
         tester,
-        styleJson: _lightStyle,
+        style: StyleSource.json(_lightStyle),
         children: [_polylines(lines)],
       );
       await _eventually(
@@ -1241,7 +1238,7 @@ void main() {
       await _rebuild(
         tester,
         map,
-        styleJson: _lightStyle,
+        style: StyleSource.json(_lightStyle),
         children: [_polylines(lines, placement: const OverlayPlacement.top())],
       );
       await _eventually(
@@ -1258,7 +1255,7 @@ void main() {
     testWidgets('Below a named layer', (tester) async {
       final map = await _show(
         tester,
-        styleJson: _lightStyle,
+        style: StyleSource.json(_lightStyle),
         children: [
           _polylines([
             _vertical(300),
@@ -1281,7 +1278,7 @@ void main() {
       final line = [_vertical(300)];
       final map = await _show(
         tester,
-        styleJson: _lightStyle,
+        style: StyleSource.json(_lightStyle),
         children: [_polylines(line)],
       );
       await _eventually(
@@ -1295,7 +1292,7 @@ void main() {
       await _rebuild(
         tester,
         map,
-        styleJson: _lightStyle,
+        style: StyleSource.json(_lightStyle),
         children: [
           _polylines(
             line,
@@ -1315,7 +1312,7 @@ void main() {
       await _rebuild(
         tester,
         map,
-        styleJson: _lightStyle,
+        style: StyleSource.json(_lightStyle),
         children: [_polylines(line, placement: const OverlayPlacement.top())],
       );
       await _eventually(
@@ -1386,7 +1383,7 @@ void main() {
     testWidgets('Two polyline layers', (tester) async {
       final map = await _show(
         tester,
-        styleJson: _lightStyle,
+        style: StyleSource.json(_lightStyle),
         children: [
           _polylines(_crossing(150, 200, _red, _red).take(1).toList()),
           _polylines(_crossing(150, 200, _blue, _blue).skip(1).toList()),
@@ -1409,7 +1406,7 @@ void main() {
       final blue = _crossing(150, 200, _blue, _blue).skip(1).toList();
       final map = await _show(
         tester,
-        styleJson: _lightStyle,
+        style: StyleSource.json(_lightStyle),
         children: [_polylines(blue, key: blueKey)],
       );
       await _eventually(
@@ -1420,7 +1417,7 @@ void main() {
       await _rebuild(
         tester,
         map,
-        styleJson: _lightStyle,
+        style: StyleSource.json(_lightStyle),
         children: [
           _polylines(
             _crossing(150, 200, _red, _red).take(1).toList(),
@@ -1448,7 +1445,7 @@ void main() {
       final blue = _crossing(150, 200, _blue, _blue).skip(1).toList();
       final map = await _show(
         tester,
-        styleJson: _lightStyle,
+        style: StyleSource.json(_lightStyle),
         children: [
           _polylines(red, key: redKey),
           _polylines(blue, key: blueKey),
@@ -1458,7 +1455,7 @@ void main() {
       await _rebuild(
         tester,
         map,
-        styleJson: _lightStyle,
+        style: StyleSource.json(_lightStyle),
         children: [
           _polylines(blue, key: blueKey),
           _polylines(red, key: redKey),
@@ -1479,7 +1476,7 @@ void main() {
         Widget stack(List<Widget> layers) => Stack(children: layers);
         final map = await _show(
           tester,
-          styleJson: _lightStyle,
+          style: StyleSource.json(_lightStyle),
           children: [
             stack([_polylines(red, key: const ValueKey('red'))]),
           ],
@@ -1488,7 +1485,7 @@ void main() {
         await _rebuild(
           tester,
           map,
-          styleJson: _lightStyle,
+          style: StyleSource.json(_lightStyle),
           children: [
             stack([
               _polylines(blue, key: const ValueKey('blue')),
@@ -1513,7 +1510,7 @@ void main() {
       final points = [const Offset(40, 190), const Offset(200, 190)];
       final map = await _show(
         tester,
-        styleJson: _lightStyle,
+        style: StyleSource.json(_lightStyle),
         children: [
           _polylines([_route(points)]),
         ],
@@ -1529,7 +1526,7 @@ void main() {
       await _rebuild(
         tester,
         map,
-        styleJson: _lightStyle,
+        style: StyleSource.json(_lightStyle),
         children: [
           _polylines([
             _route([...points, const Offset(320, 190)]),
@@ -1548,7 +1545,7 @@ void main() {
     ) async {
       final map = await _show(
         tester,
-        styleJson: _lightStyle,
+        style: StyleSource.json(_lightStyle),
         children: [
           _polylines([_horizontal(190), _horizontal(240, color: _blue)]),
         ],
@@ -1564,7 +1561,7 @@ void main() {
       await _rebuild(
         tester,
         map,
-        styleJson: _lightStyle,
+        style: StyleSource.json(_lightStyle),
         children: [
           _polylines([_horizontal(190)]),
         ],
@@ -1582,7 +1579,7 @@ void main() {
     testWidgets('Rebuild with an equal list', (tester) async {
       final map = await _show(
         tester,
-        styleJson: _lightStyle,
+        style: StyleSource.json(_lightStyle),
         children: [
           _polylines([_horizontal(190)]),
         ],
@@ -1591,7 +1588,7 @@ void main() {
       await _rebuild(
         tester,
         map,
-        styleJson: _lightStyle,
+        style: StyleSource.json(_lightStyle),
         children: [
           _polylines([_horizontal(190)]),
         ],
@@ -1604,7 +1601,7 @@ void main() {
     testWidgets('Polyline layer removed', (tester) async {
       final map = await _show(
         tester,
-        styleJson: _lightStyle,
+        style: StyleSource.json(_lightStyle),
         children: [
           _polylines([_horizontal(190)]),
           _polylines([_horizontal(240, color: _blue)]),
@@ -1618,7 +1615,12 @@ void main() {
           _pixel(30, 240, _isBlue, 'the second polyline layer'),
         ]),
       );
-      await _rebuild(tester, map, styleJson: _lightStyle, children: const []);
+      await _rebuild(
+        tester,
+        map,
+        style: StyleSource.json(_lightStyle),
+        children: const [],
+      );
       await _eventually(
         tester,
         map,
@@ -1636,7 +1638,7 @@ void main() {
       const markerColor = Color(0xFF008000);
       final map = await _show(
         tester,
-        styleJson: _lightStyle,
+        style: StyleSource.json(_lightStyle),
         children: [
           fm.MarkerLayer(
             markers: [
@@ -1675,7 +1677,7 @@ void main() {
       final emulator = await _isAndroidEmulator();
       final map = await _show(
         tester,
-        styleJson: _lightStyle,
+        style: StyleSource.json(_lightStyle),
         children: [
           _polylines([
             MapigradePolyline(
@@ -1750,15 +1752,12 @@ void main() {
       testWidgets('Light and dark style${byUrl ? ' by URL' : ' by JSON'}', (
         tester,
       ) async {
-        String? json(String style) => byUrl ? null : style;
-        String? url(String style) => byUrl
-            ? (style == _lightStyle ? _lightStyleUrl : _darkStyleUrl)
-            : null;
-        final map = await _show(
-          tester,
-          styleJson: json(_lightStyle),
-          styleUrl: url(_lightStyle),
-        );
+        StyleSource source(String style) => byUrl
+            ? StyleSource.url(
+                style == _lightStyle ? _lightStyleUrl : _darkStyleUrl,
+              )
+            : StyleSource.json(style);
+        final map = await _show(tester, style: source(_lightStyle));
         final baseline = await _eventually(
           tester,
           map,
@@ -1770,8 +1769,7 @@ void main() {
         Future<void> pumpStyle(String style) => _rebuild(
           tester,
           map,
-          styleJson: json(style),
-          styleUrl: url(style),
+          style: source(style),
           children: [
             _polylines([_horizontal(140, width: 12)]),
           ],

@@ -8,6 +8,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart' hide MapCamera;
 import 'package:flutter_mapigrade/src/testing.dart';
+import 'package:mapigrade/mapigrade.dart' show StyleSource;
 import 'package:mapigrade/src/testing.dart';
 import 'package:latlong2/latlong.dart';
 
@@ -110,7 +111,7 @@ class _FlutterMapPageState extends State<FlutterMapPage> {
             ),
             children: [
               MapTextureLayer(
-                styleUrl: widget.styleUrl,
+                style: StyleSource.url(widget.styleUrl),
                 copyFree: copyFree,
                 alignment: _mode.alignment,
                 onController: _onController,

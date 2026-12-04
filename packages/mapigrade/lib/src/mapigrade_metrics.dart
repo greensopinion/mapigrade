@@ -1,5 +1,5 @@
-/// [bindMetrics] and [releaseMetrics] are for the layer; the main library
-/// doesn't export them.
+/// [bindMetrics] and [releaseMetrics] are for the map widgets; the main
+/// library doesn't export them.
 library;
 
 import 'texture/map_texture_controller.dart';
@@ -26,17 +26,19 @@ final _clock = Stopwatch()..start();
 /// of the widget that was given it last. Call [snapshot] to read the values, for example
 /// once per second, and compute rates from two snapshots.
 ///
-/// The values are those of one map, from the map's creation. Before the layer
-/// has a map, and when its map can't be created, every count is 0. A style
-/// change keeps the map and its counts. When the layer is removed from the
-/// tree, the object keeps the values it read just before the layer disposed
-/// its map; they can lack a frame that the map rendered after that read.
+/// The values are those of one map, from the map's creation. Before the map
+/// widget has a map, and when its map can't be created, every count is 0. A
+/// style change keeps the map and its counts. When the map widget is removed
+/// from the tree, the object keeps the values it read just before the map
+/// widget disposed its map; they can lack a frame that the map rendered after
+/// that read.
 ///
-/// A new `key` gives the layer a new map. Create a new [MapigradeMetrics] with the
-/// new key: an object given to the new layer reports the new map, starting
-/// from 0, even when it is the object of the previous layer.
+/// A new `key` gives the map widget a new map. Create a new
+/// [MapigradeMetrics] with the new key: an object given to the new map widget
+/// reports the new map, starting from 0, even when it is the object of the
+/// previous map widget.
 final class MapigradeMetrics {
-  /// An object that no layer has been given yet; its snapshots report 0.
+  /// An object that no map widget has been given yet; its snapshots report 0.
   MapigradeMetrics();
 
   MapTextureController? _controller;
@@ -72,7 +74,7 @@ final class MapigradeMetrics {
 }
 
 /// The values of a [MapigradeMetrics] at one time. The counts and [renderTime]
-/// are cumulative from the creation of the layer's map.
+/// are cumulative from the creation of the map widget's map.
 final class MapigradeMetricsSnapshot {
   const MapigradeMetricsSnapshot._({
     required this.time,

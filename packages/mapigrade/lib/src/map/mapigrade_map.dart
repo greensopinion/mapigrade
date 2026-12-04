@@ -9,6 +9,7 @@ import '../mapigrade_controller.dart';
 import '../mapigrade_exception.dart';
 import '../mapigrade_metrics.dart';
 import '../overlay_host.dart';
+import '../style_source.dart';
 import '../texture/map_texture_controller.dart';
 import '../texture/map_texture_view.dart';
 import 'camera.dart';
@@ -66,11 +67,10 @@ NativeLimits nativeLimits(CameraLimits limits) => NativeLimits(
 /// places widgets at coordinates. A `MapigradePolylineLayer` among them gives
 /// the map polylines to draw.
 final class MapigradeMap extends StatefulWidget {
-  /// A map that displays the style at [styleUrl] or the style [styleJson].
+  /// A map that displays [style].
   const MapigradeMap({
     super.key,
-    this.styleUrl,
-    this.styleJson,
+    required this.style,
     required this.initialCamera,
     this.limits,
     this.gestures = const MapigradeGestures(),
@@ -85,18 +85,11 @@ final class MapigradeMap extends StatefulWidget {
     this.onSecondaryTap,
     this.hapticFeedback = true,
     this.children = const [],
-  }) : assert(
-         (styleUrl == null) != (styleJson == null),
-         'give exactly one of styleUrl and styleJson',
-       );
+  });
 
-  /// The URL of the style. In this URL and in every URL in the style,
-  /// `asset://<asset key>` refers to the Flutter asset with that key.
-  /// Rebuilding the map with another style keeps the camera.
-  final String? styleUrl;
-
-  /// The style as JSON.
-  final String? styleJson;
+  /// Rebuilding the widget with a different style loads that style into the
+  /// same map and keeps the camera.
+  final StyleSource style;
 
   /// The camera that the map starts at. Fields that it leaves null get
   /// MapLibre's defaults. Read when the map is created.
@@ -289,11 +282,7 @@ class MapigradeMapState extends State<MapigradeMap> {
   void didUpdateWidget(MapigradeMap oldWidget) {
     super.didUpdateWidget(oldWidget);
     final map = _map;
-    if (map != null &&
-        (widget.styleUrl != oldWidget.styleUrl ||
-            widget.styleJson != oldWidget.styleJson)) {
-      _loadStyle();
-    }
+    if (map != null && widget.style != oldWidget.style) _loadStyle();
     if (_sink != null && widget.gestures != oldWidget.gestures) {
       map!.setGestureOptions(
         nativeGestureOptions(widget.gestures, defaultTargetPlatform),
@@ -325,13 +314,8 @@ class MapigradeMapState extends State<MapigradeMap> {
   }
 
   void _loadStyle() {
-    final map = _map!;
     _loadFailures.clear();
-    if (widget.styleUrl case final url?) {
-      map.loadStyleUrl(url);
-    } else {
-      map.loadStyleJson(widget.styleJson!);
-    }
+    loadStyleSource(_map!, widget.style);
   }
 
   void _onEvent(MapEvent event) {

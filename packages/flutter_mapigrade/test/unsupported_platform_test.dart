@@ -37,7 +37,7 @@ void main() {
             ),
             children: [
               MapigradeLayer(
-                styleUrl: 'https://example.com/style.json',
+                style: StyleSource.url('https://example.com/style.json'),
                 onError: failures.add,
               ),
               const MarkerLayer(

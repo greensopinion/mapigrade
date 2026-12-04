@@ -30,7 +30,7 @@ Lets an application find the features that the map renders at a screen position 
 - **THEN** the query completes with the features of that map
 
 ### Requirement: Query at a point
-The controller SHALL provide a query at a point that returns the features that the displayed map frame draws within a radius of the point. The point SHALL be a logical position relative to the top-left corner of the widget that displays the map: for `MapigradeLayer` the `flutter_map` map widget, the coordinate space of `flutter_map`'s `TapPosition.relative`, and for `MapigradeMap` the `MapigradeMap` widget, the coordinate space of `MapigradeTap.position`. The radius SHALL be in logical pixels, SHALL default to 8, and SHALL NOT be negative; a negative radius SHALL throw an `ArgumentError`. A feature SHALL be returned when its rendered shape intersects the square of side twice the radius, centered on the point and aligned with the screen axes.
+The controller SHALL provide a query at a point that returns the features that the displayed map frame draws within a radius of the point. The point SHALL be a logical position relative to the top-left corner of the widget that displays the map: for `MapigradeLayer` the `flutter_map` map widget, the coordinate space of `flutter_map`'s `TapPosition.relative`, and for `MapigradeMap` the `MapigradeMap` widget, the coordinate space of `MapigradeTap.position`. The radius SHALL be in logical pixels, SHALL default to 8, and SHALL NOT be negative; a negative radius SHALL complete the query's `Future` with an `ArgumentError`, and the call SHALL NOT throw. A feature SHALL be returned when its rendered shape intersects the square of side twice the radius, centered on the point and aligned with the screen axes.
 
 #### Scenario: Tap on a road
 - **WHEN** the camera is at rest and the application queries at the screen position of a road that the map draws, with the default radius
@@ -87,7 +87,7 @@ The system SHALL run each query against the features at the positions where the 
 - **THEN** the result contains the line's feature
 
 ### Requirement: Query options
-Each query SHALL accept an optional list of style layer IDs and an optional filter. With a list, the query SHALL return only features drawn by those style layers; IDs that the style doesn't contain SHALL be ignored. The filter SHALL be a MapLibre style-spec filter expression given as a JSON value (lists, maps, strings, numbers, booleans and null), and the query SHALL return only features that match it. A filter that MapLibre rejects SHALL complete the query with a `MapigradeQueryException` whose message describes the cause.
+Each query SHALL accept an optional list of style layer IDs and an optional filter. With a list, the query SHALL return only features drawn by those style layers; IDs that the style doesn't contain SHALL be ignored. The filter SHALL be a MapLibre style-spec filter expression given as a JSON value (lists, maps, strings, numbers, booleans and null), and the query SHALL return only features that match it. A filter that MapLibre rejects SHALL complete the query with a `MapigradeQueryException` whose message describes the cause. A filter that isn't a JSON value SHALL complete the query's `Future` with an `ArgumentError`, and the call SHALL NOT throw.
 
 #### Scenario: Layer IDs
 - **WHEN** the application queries a rectangle that covers roads and POIs, with the style layer IDs of the POI layers only

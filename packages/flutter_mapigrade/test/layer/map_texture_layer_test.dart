@@ -15,6 +15,7 @@ import 'package:flutter_map/flutter_map.dart' as fm show MapCamera;
 // that builds it directly fails when a flutter_map release changes it.
 import 'package:flutter_map/src/map/inherited_model.dart';
 import 'package:mapigrade/src/camera_projection.dart';
+import 'package:mapigrade/src/style_source.dart';
 import 'package:flutter_mapigrade/src/layer/flutter_map_camera.dart';
 import 'package:flutter_mapigrade/src/layer/layer_alignment.dart';
 import 'package:mapigrade/src/mapigrade_controller.dart';
@@ -219,13 +220,12 @@ void main() {
     final navigator = GlobalKey<NavigatorState>();
     final fake = _FakeController();
     final layer = MapTextureLayer(
-      styleUrl: 'https://example.com/style.json',
-      createController:
-          ({
-            required double pixelRatio,
-            required bool copyFree,
-            required List<HttpHeaderRule> httpHeaders,
-          }) async => fake,
+      style: StyleSource.url('https://example.com/style.json'),
+      createController: ({
+        required double pixelRatio,
+        required bool copyFree,
+        required List<HttpHeaderRule> httpHeaders,
+      }) async => fake,
     );
     await tester.pumpWidget(
       MediaQuery(
@@ -270,7 +270,7 @@ void main() {
   testWidgets('reports a creation failure once to onError', (tester) async {
     final failures = <MapigradeException>[];
     MapTextureLayer layer() => MapTextureLayer(
-      styleUrl: 'https://example.com/style.json',
+      style: StyleSource.url('https://example.com/style.json'),
       createController: _failingCreate,
       onError: failures.add,
     );
@@ -291,7 +291,7 @@ void main() {
     await tester.pumpWidget(
       _map(
         MapTextureLayer(
-          styleUrl: 'https://example.com/style.json',
+          style: StyleSource.url('https://example.com/style.json'),
           createController: _failingCreate,
           onError: (_) {},
         ),
@@ -310,7 +310,7 @@ void main() {
     FlutterError.onError = reports.add;
     try {
       MapTextureLayer layer() => MapTextureLayer(
-        styleUrl: 'https://example.com/style.json',
+        style: StyleSource.url('https://example.com/style.json'),
         createController: _failingCreate,
       );
       await tester.pumpWidget(_map(layer()));
@@ -343,7 +343,7 @@ void main() {
     }
 
     MapTextureLayer layer(String key) => MapTextureLayer(
-      styleUrl: 'https://example.com/style.json',
+      style: StyleSource.url('https://example.com/style.json'),
       createController: create,
       httpHeaders: [
         HttpHeaderRule(
@@ -378,7 +378,7 @@ void main() {
     await tester.pumpWidget(
       _map(
         MapTextureLayer(
-          styleUrl: 'https://example.com/style.json',
+          style: StyleSource.url('https://example.com/style.json'),
           createController: ({
             required double pixelRatio,
             required bool copyFree,
@@ -406,7 +406,7 @@ void main() {
 
     MapTextureLayer layer({void Function(MapigradeException)? onError}) =>
         MapTextureLayer(
-          styleUrl: style,
+          style: StyleSource.url(style),
           createController:
               ({
                 required double pixelRatio,
@@ -497,7 +497,7 @@ void main() {
       String style = 'https://example.com/style.json',
     }) => MapTextureLayer(
       key: key,
-      styleUrl: style,
+      style: StyleSource.url(style),
       createController: create,
       metrics: metrics,
     );
@@ -537,7 +537,7 @@ void main() {
       await tester.pumpWidget(
         _map(
           MapTextureLayer(
-            styleUrl: 'https://example.com/style.json',
+            style: StyleSource.url('https://example.com/style.json'),
             createController: _failingCreate,
             onError: (_) {},
             metrics: metrics,
@@ -646,7 +646,7 @@ void main() {
             options: const MapOptions(initialCenter: center, initialZoom: 10),
             children: [
               MapTextureLayer(
-                styleUrl: 'https://example.com/style.json',
+                style: StyleSource.url('https://example.com/style.json'),
                 alignment: alignment,
                 createController: ({
                   required double pixelRatio,
@@ -947,7 +947,7 @@ void main() {
       Key? key,
     }) => MapTextureLayer(
       key: key,
-      styleUrl: style,
+      style: StyleSource.url(style),
       controller: controller,
       createController: create(fake),
     );
@@ -1069,7 +1069,7 @@ void main() {
       await tester.pumpWidget(
         map([
           MapTextureLayer(
-            styleUrl: style,
+            style: StyleSource.url(style),
             controller: controller,
             createController: ({
               required double pixelRatio,
@@ -1089,7 +1089,7 @@ void main() {
         tester,
         map([
           MapTextureLayer(
-            styleUrl: style,
+            style: StyleSource.url(style),
             controller: failed,
             createController: _failingCreate,
             onError: (_) {},
@@ -1171,8 +1171,19 @@ void main() {
       final fake = _FakeController();
       await show(tester, map([layer(controller, fake)]));
 
-      expect(
-        () => controller.queryRenderedFeatures(Offset.zero, radius: -1),
+      await expectLater(
+        controller.queryRenderedFeatures(Offset.zero, radius: -1),
+        throwsArgumentError,
+      );
+      await expectLater(
+        controller.queryRenderedFeatures(Offset.zero, filter: DateTime(2026)),
+        throwsArgumentError,
+      );
+      await expectLater(
+        controller.queryRenderedFeaturesInRect(
+          Rect.zero,
+          filter: DateTime(2026),
+        ),
         throwsArgumentError,
       );
       expect(

@@ -184,7 +184,7 @@ class _InspectScreenState extends State<InspectScreen> {
               ),
               children: [
                 MapigradeLayer(
-                  styleJson: _styles[shown]!.json,
+                  style: StyleSource.json(_styles[shown]!.json),
                   controller: _layerController,
                   onError: (e) => _showMessage(e.message),
                 ),

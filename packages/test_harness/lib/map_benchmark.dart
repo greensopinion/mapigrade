@@ -140,8 +140,9 @@ class _MapBenchmarkPageState extends State<MapBenchmarkPage> {
       ? const SizedBox()
       : MapigradeMap(
           key: _mapKey,
-          styleUrl: _terrain ? null : _style,
-          styleJson: _styleJson,
+          style: _terrain
+              ? StyleSource.json(_styleJson!)
+              : StyleSource.url(_style),
           initialCamera: MapigradeCamera(
             center: _start,
             zoom: _zoom,

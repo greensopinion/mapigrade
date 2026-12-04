@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:mapigrade/src/camera_projection.dart';
+import 'package:mapigrade/src/style_source.dart';
 import 'package:mapigrade/src/map/camera.dart';
 import 'package:mapigrade/src/map/mapigrade_frame.dart';
 import 'package:mapigrade/src/map/mapigrade_map.dart';
@@ -45,7 +46,7 @@ void main() {
             child: SizedBox.fromSize(
               size: _size,
               child: MapigradeMap(
-                styleJson: '{}',
+                style: StyleSource.json('{}'),
                 initialCamera: const MapigradeCamera(center: _center, zoom: 14),
                 children: [MapigradeMarkers(markers: markers)],
               ),

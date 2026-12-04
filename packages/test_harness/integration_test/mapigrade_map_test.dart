@@ -66,7 +66,7 @@ Widget _app(
       child: SizedBox.fromSize(
         size: _size,
         child: MapigradeMap(
-          styleJson: style,
+          style: StyleSource.json(style),
           initialCamera: initial,
           limits: limits,
           gestures: gestures,
@@ -170,11 +170,11 @@ void main() {
           await tester.pump();
         }
       }
-      expect(
-        pixel,
-        [255, 255, 255],
-        reason: 'the kept frame is displayed while the map wakes',
-      );
+      expect(pixel, [
+        255,
+        255,
+        255,
+      ], reason: 'the kept frame is displayed while the map wakes');
       await _until(
         tester,
         () => (map.frame(tester).camera.center!.latitude - 0.01).abs() < 1e-6,

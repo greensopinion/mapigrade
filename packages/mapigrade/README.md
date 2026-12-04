@@ -29,7 +29,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:mapigrade/mapigrade.dart';
 
 MapigradeMap(
-  styleUrl: 'https://tiles.openfreemap.org/styles/liberty',
+  style: StyleSource.url('https://tiles.openfreemap.org/styles/liberty'),
   initialCamera: const MapigradeCamera(
     center: LatLng(49.2827, -123.1207),
     zoom: 14,

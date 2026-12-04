@@ -39,7 +39,7 @@ void main() {
       Directionality(
         textDirection: TextDirection.ltr,
         child: MapigradeMap(
-          styleUrl: 'https://example.com/style.json',
+          style: StyleSource.url('https://example.com/style.json'),
           initialCamera: const MapigradeCamera(center: LatLng(0, 0), zoom: 1),
           onError: errors.add,
           children: const [Text('child')],

@@ -190,7 +190,7 @@ Widget _app(
       child: SizedBox.fromSize(
         size: _size,
         child: MapigradeMap(
-          styleJson: style,
+          style: StyleSource.json(style),
           initialCamera: initial,
           limits: limits,
           gestures: const MapigradeGestures(
