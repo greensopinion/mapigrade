@@ -30,7 +30,7 @@ jobs:
         run: flutter analyze --fatal-infos
       - name: Run the unit tests
         run: |
-          for package in flutter_mapigrade demo test_harness; do
+          for package in mapigrade flutter_mapigrade demo test_harness; do
             echo "::group::$package"
             args=()
             if [[ $package == flutter_mapigrade ]]; then args+=(--coverage); fi
@@ -54,10 +54,10 @@ jobs:
       - name: Fetch the FFI release
         run: scripts/fetch_ffi_release.sh
       - name: Build the core tests
-        working-directory: packages/flutter_mapigrade
+        working-directory: packages/mapigrade
         run: |
           cmake -S test/native -B build/native-tests
           cmake --build build/native-tests
       - name: Run the core tests
-        working-directory: packages/flutter_mapigrade
+        working-directory: packages/mapigrade
         run: ctest --test-dir build/native-tests --output-on-failure

@@ -18,7 +18,7 @@ CI SHALL run the checks of this capability for every pull request, whichever fil
 - **THEN** CI runs every check of this capability on that commit
 
 ### Requirement: Analyzer and Dart unit tests
-CI SHALL run the Dart analyzer over every package of the pub workspace, and SHALL fail when the analyzer reports an error, a warning or an info. CI SHALL run the Dart unit tests of `flutter_mapigrade`, `demo` and `test_harness`, and SHALL fail when a test fails. A test that skips itself SHALL NOT fail the check.
+CI SHALL run the Dart analyzer over every package of the pub workspace, and SHALL fail when the analyzer reports an error, a warning or an info. CI SHALL run the Dart unit tests of `mapigrade`, `flutter_mapigrade`, `demo` and `test_harness`, and SHALL fail when a test fails. A test that skips itself SHALL NOT fail the check.
 
 #### Scenario: Analyzer finding
 - **WHEN** a pull request adds code that the analyzer reports an info for in any workspace package
