@@ -58,6 +58,7 @@ endif()
 # extract-core-units change).
 add_executable(core_tests
   core/main.cpp
+  core/abi_conversion_test.cpp
   core/command_queue_test.cpp
   core/buffer_state_test.cpp
   core/render_gate_test.cpp

@@ -6,6 +6,7 @@
 # new unit starts at 100 100 95. Never lower a threshold to make a commit pass.
 #
 # file             lines  functions  branches
+abi_conversion.h   100.0      100.0     100.0
 # buffer_state.h: in WithLock, a slot chosen last that isn't held; only
 # ResetLocked frees the newest choice, and it also clears the slot chosen last.
 buffer_state.h     100.0      100.0      99.1
@@ -18,7 +19,6 @@ overlay.h          100.0      100.0      99.5
 projection.h       100.0      100.0     100.0
 render_gate.h      100.0      100.0     100.0
 
-abi_conversion.h   excluded  tested by the next commit
 map_texture.cpp    excluded  links the FFI; map_texture_tests tests it
 map_texture.h      excluded  declares MapTexture, which links the FFI
 map_texture_api.cpp excluded links the FFI; map_texture_tests tests it
