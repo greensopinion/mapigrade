@@ -69,6 +69,7 @@ add_executable(core_tests
   core/feature_state_fence_test.cpp
   core/frame_ground_test.cpp
   core/frame_stats_test.cpp
+  core/map_registry_test.cpp
   core/fake_projection.cpp)
 target_include_directories(core_tests PRIVATE ${CORE_DIR})
 target_compile_options(core_tests PRIVATE -Wall -Wextra -Werror
