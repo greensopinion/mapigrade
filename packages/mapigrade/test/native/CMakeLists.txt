@@ -56,7 +56,14 @@ endif()
 # core_tests compiles with the FFI's headers and doesn't link the FFI; it
 # defines the few FFI functions that its units call (design D311 of the
 # extract-core-units change).
-add_executable(core_tests core_tests.cpp)
+add_executable(core_tests
+  core/main.cpp
+  core/command_queue_test.cpp
+  core/buffer_state_test.cpp
+  core/render_gate_test.cpp
+  core/projection_test.cpp
+  core/overlay_test.cpp
+  core/feature_state_test.cpp)
 target_include_directories(core_tests PRIVATE ${CORE_DIR})
 target_compile_options(core_tests PRIVATE -Wall -Wextra -Werror
                        -F${FFI_FRAMEWORK_DIR})
