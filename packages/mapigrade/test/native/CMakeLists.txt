@@ -67,6 +67,7 @@ add_executable(core_tests
   core/overlay_state_test.cpp
   core/feature_state_test.cpp
   core/feature_state_fence_test.cpp
+  core/frame_demand_test.cpp
   core/frame_ground_test.cpp
   core/frame_stats_test.cpp
   core/map_registry_test.cpp
