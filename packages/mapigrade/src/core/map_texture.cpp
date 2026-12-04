@@ -209,6 +209,43 @@ std::string_view ViewOf(const mln_buffer_view& view) {
   return {static_cast<const char*>(view.data), view.size};
 }
 
+// The FFI's form of header rules: the rules, which point into `headers` and
+// into the strings of the HttpHeaderRules they were made from.
+struct FlatHeaderRules {
+  std::vector<mln_http_header> headers;
+  std::vector<mln_http_header_rule> rules;
+
+  FlatHeaderRules() = default;
+  FlatHeaderRules(FlatHeaderRules&&) = default;
+  FlatHeaderRules(const FlatHeaderRules&) = delete;
+  FlatHeaderRules& operator=(const FlatHeaderRules&) = delete;
+};
+
+// Rules that apply the headers of `rules` to every resource whose URL matches
+// the rule's glob.
+FlatHeaderRules FlattenHeaderRules(const std::vector<HttpHeaderRule>& rules) {
+  FlatHeaderRules flat;
+  for (const auto& rule : rules) {
+    for (const auto& [name, value] : rule.headers) {
+      flat.headers.push_back({View(name), View(value)});
+    }
+  }
+  size_t first_header = 0;
+  for (const auto& rule : rules) {
+    mln_http_header_rule transform_rule{};
+    transform_rule.size = sizeof(transform_rule);
+    transform_rule.kinds = MLN_RESOURCE_KIND_FLAG_ALL;
+    transform_rule.flags = MLN_URL_MATCH_GLOB;
+    transform_rule.url = View(rule.url);
+    transform_rule.headers =
+        rule.headers.empty() ? nullptr : flat.headers.data() + first_header;
+    transform_rule.header_count = rule.headers.size();
+    flat.rules.push_back(transform_rule);
+    first_header += rule.headers.size();
+  }
+  return flat;
+}
+
 std::string StatusMessage(const char* what, mln_status status,
                           const char* detail) {
   std::string message = std::string(what) + " failed with status " +
@@ -1127,30 +1164,11 @@ bool MapTexture::Init() {
   // Before the map, so that style requests carry the headers. The runtime
   // applies the rules in native code; the call copies them.
   if (!header_rules_.empty()) {
-    std::vector<mln_http_header> headers;
-    for (const auto& rule : header_rules_) {
-      for (const auto& [name, value] : rule.headers) {
-        headers.push_back({View(name), View(value)});
-      }
-    }
-    std::vector<mln_http_header_rule> rules;
-    size_t first_header = 0;
-    for (const auto& rule : header_rules_) {
-      mln_http_header_rule transform_rule{};
-      transform_rule.size = sizeof(transform_rule);
-      transform_rule.kinds = MLN_RESOURCE_KIND_FLAG_ALL;
-      transform_rule.flags = MLN_URL_MATCH_GLOB;
-      transform_rule.url = View(rule.url);
-      transform_rule.headers =
-          rule.headers.empty() ? nullptr : headers.data() + first_header;
-      transform_rule.header_count = rule.headers.size();
-      rules.push_back(transform_rule);
-      first_header += rule.headers.size();
-    }
+    FlatHeaderRules flat = FlattenHeaderRules(header_rules_);
     mln_http_header_transform transform{};
     transform.size = sizeof(transform);
-    transform.rules = rules.data();
-    transform.rule_count = rules.size();
+    transform.rules = flat.rules.data();
+    transform.rule_count = flat.rules.size();
     if (SubmitOrReport("mln_runtime_set_http_header_transform",
                        ReportingCompletion("mln_runtime_set_http_header_transform"),
                        [&](AsyncCall call) {
