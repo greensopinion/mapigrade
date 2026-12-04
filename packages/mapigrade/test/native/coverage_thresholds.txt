@@ -1,0 +1,22 @@
+# Minimum coverage of each file in src/core/ by core_tests, which
+# scripts/native_coverage.sh checks (design D310 of the extract-core-units
+# change). Each line is a file and its minimum lines, functions and branches
+# percentages, or a file, `excluded` and the reason. Raise a file's thresholds
+# to the coverage that a test commit reaches, rounded down to one decimal; a
+# new unit starts at 100 100 95. Never lower a threshold to make a commit pass.
+#
+# file             lines  functions  branches
+buffer_state.h      91.0       86.9      85.7
+command_queue.h     38.4       41.6     100.0
+feature_state.h    100.0      100.0      82.5
+overlay.h           99.1      100.0      85.5
+projection.h        52.5       66.6     100.0
+render_gate.h       88.8       66.6      80.0
+
+frame_ground.h     excluded  calls mln_map_projection_* functions, which core_tests doesn't define yet
+map_texture.cpp    excluded  links the FFI; map_texture_tests tests it
+map_texture.h      excluded  declares MapTexture, which links the FFI
+map_texture_api.cpp excluded links the FFI; map_texture_tests tests it
+map_texture_api.h  excluded  declares the C ABI and has no code
+mln.h              excluded  includes the FFI header and has no code
+render_target.h    excluded  declares the render target interfaces and has no code
