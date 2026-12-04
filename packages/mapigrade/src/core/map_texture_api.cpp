@@ -1,10 +1,8 @@
 #include "map_texture_api.h"
 
-#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
-#include <initializer_list>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -13,6 +11,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "abi_conversion.h"
 #include "map_texture.h"
 
 namespace {
@@ -24,6 +23,14 @@ std::optional<std::string> Optional(const char* text) {
 
 using map_texture::MapTexture;
 using map_texture::SleepKind;
+using map_texture::abi::CameraOf;
+using map_texture::abi::GestureInputOf;
+using map_texture::abi::GestureOptionsOf;
+using map_texture::abi::GestureResultOf;
+using map_texture::abi::LimitsOf;
+using map_texture::abi::ReadHeaderRules;
+using map_texture::abi::ValidDuration;
+using map_texture::abi::ValidMode;
 
 // Live maps by handle. A disposed handle is removed, so later calls with it
 // find nothing and return MAP_TEXTURE_ERROR_DISPOSED.
@@ -72,229 +79,6 @@ void ApplySleepStates() {
 // The maximum size in bytes of the tile cache for maps created next, or -1 if
 // Dart hasn't set one; guarded by registry_mutex.
 int64_t maximum_cache_size = -1;
-
-// Copies and validates the rules of map_texture_create(). On failure, `error`
-// names the header without its value.
-bool ReadHeaderRules(const char* const* strings, const int32_t* counts,
-                     int32_t rule_count,
-                     std::vector<map_texture::HttpHeaderRule>* rules,
-                     std::string* error) {
-  if (rule_count < 0) {
-    *error = "rule_count is negative";
-    return false;
-  }
-  if (rule_count > 0 && (strings == nullptr || counts == nullptr)) {
-    *error = "header rules are null";
-    return false;
-  }
-  size_t next = 0;
-  for (int32_t i = 0; i < rule_count; ++i) {
-    if (counts[i] < 0) {
-      *error = "a header count is negative";
-      return false;
-    }
-    map_texture::HttpHeaderRule rule;
-    const char* url = strings[next++];
-    if (url == nullptr) {
-      *error = "a rule URL is null";
-      return false;
-    }
-    rule.url = url;
-    for (int32_t j = 0; j < counts[i]; ++j) {
-      const char* name = strings[next++];
-      const char* value = strings[next++];
-      if (name == nullptr || value == nullptr) {
-        *error = "a header name or value is null";
-        return false;
-      }
-      // The runtime validates the headers when the map thread registers the
-      // rules, and map creation fails with its diagnostic.
-      rule.headers.push_back({name, value});
-    }
-    rules->push_back(std::move(rule));
-  }
-  return true;
-}
-
-bool Finite(std::initializer_list<double> values) {
-  for (double value : values) {
-    if (!std::isfinite(value)) return false;
-  }
-  return true;
-}
-
-// The camera of `camera`, or nothing for a value that isn't finite or a field
-// that isn't a MAP_TEXTURE_CAMERA_* bit.
-std::optional<map_texture::Camera> CameraOf(const map_texture_camera& camera) {
-  constexpr int32_t kFields =
-      MAP_TEXTURE_CAMERA_CENTER | MAP_TEXTURE_CAMERA_ZOOM |
-      MAP_TEXTURE_CAMERA_BEARING | MAP_TEXTURE_CAMERA_PITCH |
-      MAP_TEXTURE_CAMERA_CENTER_ALTITUDE | MAP_TEXTURE_CAMERA_PADDING |
-      MAP_TEXTURE_CAMERA_ROLL | MAP_TEXTURE_CAMERA_FIELD_OF_VIEW;
-  if ((camera.fields & ~kFields) != 0 ||
-      !Finite({camera.latitude, camera.longitude, camera.center_altitude,
-               camera.padding_top, camera.padding_left, camera.padding_bottom,
-               camera.padding_right, camera.zoom, camera.bearing, camera.pitch,
-               camera.roll, camera.field_of_view})) {
-    return std::nullopt;
-  }
-  return map_texture::Camera{camera.latitude,
-                             camera.longitude,
-                             camera.zoom,
-                             camera.bearing,
-                             camera.pitch,
-                             camera.center_altitude,
-                             {camera.padding_top, camera.padding_left,
-                              camera.padding_bottom, camera.padding_right},
-                             camera.roll,
-                             camera.field_of_view};
-}
-
-// The limits of `limits`, or nothing for values that aren't finite or ranges
-// whose minimum is above their maximum.
-std::optional<map_texture::CameraLimits> LimitsOf(
-    const map_texture_limits& limits) {
-  if (!Finite({limits.min_zoom, limits.max_zoom, limits.min_pitch,
-               limits.max_pitch, limits.south, limits.west, limits.north,
-               limits.east}) ||
-      limits.min_zoom > limits.max_zoom || limits.min_pitch > limits.max_pitch ||
-      (limits.has_bounds != 0 && limits.south > limits.north)) {
-    return std::nullopt;
-  }
-  return map_texture::CameraLimits{limits.min_zoom,  limits.max_zoom,
-                                   limits.min_pitch, limits.max_pitch,
-                                   limits.has_bounds != 0, limits.south,
-                                   limits.west,      limits.north,
-                                   limits.east};
-}
-
-mln_momentum_decay Decay(const map_texture_gesture_options& options) {
-  mln_momentum_decay decay{};
-  decay.fields = MLN_MOMENTUM_DECAY_MODEL;
-  decay.model = static_cast<mln_momentum_decay_model>(options.momentum_model);
-  if (decay.model == MLN_MOMENTUM_DECAY_MODEL_FRICTION) {
-    decay.fields |= MLN_MOMENTUM_DECAY_HALF_LIFE_MS;
-    decay.half_life_ms = options.half_life_ms;
-  }
-  return decay;
-}
-
-mln_gesture_axis_options Axis(bool enabled,
-                              const map_texture_gesture_options& options) {
-  mln_gesture_axis_options axis{};
-  axis.fields = MLN_GESTURE_AXIS_OPTION_ENABLED |
-                MLN_GESTURE_AXIS_OPTION_GLIDES |
-                MLN_GESTURE_AXIS_OPTION_MOMENTUM;
-  axis.enabled = enabled;
-  axis.glides = options.glides != 0;
-  axis.momentum = Decay(options);
-  return axis;
-}
-
-// A zoom of 0 leaves the tap to Dart; the recognizer still reports it.
-mln_gesture_tap_zoom_options TapZoom(double zoom_levels) {
-  mln_gesture_tap_zoom_options tap{};
-  tap.fields =
-      MLN_GESTURE_TAP_ZOOM_OPTION_ENABLED | MLN_GESTURE_TAP_ZOOM_OPTION_ZOOM_LEVELS;
-  tap.enabled = zoom_levels != 0;
-  tap.zoom_levels = zoom_levels;
-  return tap;
-}
-
-// The FFI's options for `options` (designs D240 and D285).
-mln_gesture_options GestureOptionsOf(
-    const map_texture_gesture_options& options) {
-  mln_gesture_options out{};
-  out.size = sizeof(out);
-  mln_gesture_axes& axes = out.axes;
-  axes.pan.fields = MLN_GESTURE_PAN_OPTION_ENABLED |
-                    MLN_GESTURE_PAN_OPTION_GLIDES |
-                    MLN_GESTURE_PAN_OPTION_MOMENTUM;
-  axes.pan.enabled = options.pan != 0;
-  axes.pan.glides = options.glides != 0;
-  axes.pan.momentum = Decay(options);
-  axes.zoom = Axis(options.zoom != 0, options);
-  axes.bearing = Axis(options.rotate != 0, options);
-  axes.bearing.fields |= MLN_GESTURE_AXIS_OPTION_SNAPS;
-  axes.bearing.snaps = options.snap_to_north != 0;
-  axes.pitch = Axis(options.pitch != 0, options);
-  out.gestures.double_tap = TapZoom(options.double_tap_zoom);
-  out.gestures.two_finger_tap = TapZoom(options.two_finger_tap_zoom);
-  return out;
-}
-
-mln_gesture_input GestureInputOf(const map_texture_gesture_input& input) {
-  mln_gesture_input out{};
-  out.size = sizeof(out);
-  out.type = static_cast<mln_gesture_input_type>(input.type);
-  mln_screen_point position{input.x, input.y};
-  uint32_t id = static_cast<uint32_t>(input.pointer_id);
-  switch (out.type) {
-    case MLN_GESTURE_INPUT_POINTER_DOWN:
-      out.data.pointer_down = {
-          id, static_cast<mln_pointer_kind>(input.pointer_kind), position,
-          static_cast<mln_gesture_drag_action>(input.drag_action),
-          static_cast<mln_gesture_pointer_flags>(input.flags)};
-      break;
-    case MLN_GESTURE_INPUT_POINTER_MOVE:
-      out.data.pointer_move = {id, position};
-      break;
-    case MLN_GESTURE_INPUT_POINTER_UP:
-      out.data.pointer_up = {id, position};
-      break;
-    case MLN_GESTURE_INPUT_POINTER_CANCEL:
-      out.data.pointer_cancel = {id, position};
-      break;
-    case MLN_GESTURE_INPUT_MODES:
-      out.data.modes = static_cast<mln_gesture_modes>(input.modes);
-      break;
-    case MLN_GESTURE_INPUT_DELTA:
-      out.data.delta = {input.has_anchor != 0,
-                        position,
-                        input.discrete != 0,
-                        {input.pan_x, input.pan_y},
-                        input.zoom,
-                        input.bearing,
-                        input.pitch};
-      break;
-    case MLN_GESTURE_INPUT_DELTA_END:
-      out.data.delta_end = {};
-      break;
-    case MLN_GESTURE_INPUT_DELTA_CANCEL:
-      break;
-  }
-  return out;
-}
-
-void GestureResultOf(const mln_gesture_result& result,
-                     map_texture_gesture_result* out) {
-  *out = {};
-  out->handled = result.handled ? 1 : 0;
-  out->next_tick = static_cast<int32_t>(result.next_tick);
-  out->next_tick_ms = result.next_tick_ms;
-  out->box_zoom_active = result.box_zoom_active ? 1 : 0;
-  out->box_min_x = result.box_zoom.min.x;
-  out->box_min_y = result.box_zoom.min.y;
-  out->box_max_x = result.box_zoom.max.x;
-  out->box_max_y = result.box_zoom.max.y;
-  size_t count = std::min<size_t>(result.event_count, 4);
-  out->event_count = static_cast<int32_t>(count);
-  for (size_t i = 0; i < count; ++i) {
-    const mln_gesture_event& event = result.events[i];
-    map_texture_gesture_event& flat = out->events[i];
-    flat.type = static_cast<int32_t>(event.type);
-    if (event.type == MLN_GESTURE_EVENT_NOTCH) {
-      flat.axis = static_cast<int32_t>(event.data.notch.axis);
-      flat.kind = static_cast<int32_t>(event.data.notch.kind);
-      flat.value = event.data.notch.value;
-    } else {
-      // Every other event is a tap of some kind.
-      flat.pointer_id = static_cast<int32_t>(event.data.tap.id);
-      flat.x = event.data.tap.position.x;
-      flat.y = event.data.tap.position.y;
-    }
-  }
-}
 
 int32_t StatusCode(mln_status status) {
   if (status == MLN_STATUS_OK) return MAP_TEXTURE_OK;
@@ -507,10 +291,6 @@ int32_t SubmitCameraCommand(int64_t handle,
   return MAP_TEXTURE_OK;
 }
 
-bool ValidMode(int32_t mode) { return mode >= 0 && mode <= 2; }
-
-bool ValidDuration(double duration_ms) { return std::isfinite(duration_ms); }
-
 }  // namespace
 
 int32_t map_texture_camera_command(int64_t handle, int64_t request_id,
@@ -534,38 +314,11 @@ int32_t map_texture_camera_command(int64_t handle, int64_t request_id,
 
 int32_t map_texture_fit_bounds(int64_t handle, int64_t request_id, int32_t mode,
                                const map_texture_fit* fit, double duration_ms) {
-  if (fit == nullptr || !ValidMode(mode) || !ValidDuration(duration_ms) ||
-      (fit->fields & ~(MAP_TEXTURE_FIT_PADDING | MAP_TEXTURE_FIT_BEARING |
-                       MAP_TEXTURE_FIT_PITCH)) != 0 ||
-      !Finite({fit->south, fit->west, fit->north, fit->east, fit->padding_top,
-               fit->padding_left, fit->padding_bottom, fit->padding_right,
-               fit->bearing, fit->pitch}) ||
-      fit->south > fit->north) {
-    return MAP_TEXTURE_ERROR_INVALID_ARGUMENT;
-  }
-  map_texture::CameraCommand command;
-  command.type = map_texture::CameraCommand::Type::kFit;
-  command.request_id = request_id;
-  command.mode = static_cast<uint32_t>(mode);
-  command.fields =
-      ((fit->fields & MAP_TEXTURE_FIT_PADDING) != 0
-           ? MLN_CAMERA_FIT_OPTION_PADDING
-           : 0) |
-      ((fit->fields & MAP_TEXTURE_FIT_BEARING) != 0
-           ? MLN_CAMERA_FIT_OPTION_BEARING
-           : 0) |
-      ((fit->fields & MAP_TEXTURE_FIT_PITCH) != 0 ? MLN_CAMERA_FIT_OPTION_PITCH
-                                                   : 0);
-  command.camera.padding = {fit->padding_top, fit->padding_left,
-                            fit->padding_bottom, fit->padding_right};
-  command.camera.bearing = fit->bearing;
-  command.camera.pitch = fit->pitch;
-  command.duration_ms = duration_ms;
-  command.south = fit->south;
-  command.west = fit->west;
-  command.north = fit->north;
-  command.east = fit->east;
-  return SubmitCameraCommand(handle, command);
+  if (fit == nullptr) return MAP_TEXTURE_ERROR_INVALID_ARGUMENT;
+  auto command =
+      map_texture::abi::FitCommandOf(request_id, mode, *fit, duration_ms);
+  if (!command) return MAP_TEXTURE_ERROR_INVALID_ARGUMENT;
+  return SubmitCameraCommand(handle, *command);
 }
 
 int32_t map_texture_cancel_transitions(int64_t handle) {
@@ -787,38 +540,15 @@ int32_t map_texture_overlay_set_layers(int64_t handle, int64_t overlay_id,
                                        int32_t placement_kind,
                                        const char* below_layer_id,
                                        int64_t order_child, int64_t order_seq) {
-  using map_texture::PlacementKind;
-  if (layers_json == nullptr || placement_kind < 0 || placement_kind > 2) {
-    return MAP_TEXTURE_ERROR_INVALID_ARGUMENT;
-  }
-  map_texture::Placement placement;
-  placement.kind = static_cast<PlacementKind>(placement_kind);
-  if (placement.kind == PlacementKind::kBelowLayer) {
-    if (below_layer_id == nullptr || below_layer_id[0] == '\0') {
-      return MAP_TEXTURE_ERROR_INVALID_ARGUMENT;
-    }
-    placement.below_layer_id = below_layer_id;
-  }
-  auto layers = map_texture::SplitJsonObjectArray(layers_json);
+  auto layers = map_texture::abi::OverlayLayersOf(overlay_id, layers_json,
+                                                  placement_kind, below_layer_id);
   if (!layers) return MAP_TEXTURE_ERROR_INVALID_ARGUMENT;
-  std::vector<int32_t> sources;
-  for (size_t i = 0; i < layers->size(); ++i) {
-    auto id = map_texture::JsonStringMember((*layers)[i], "id");
-    if (!id || *id != map_texture::OverlayLayerId(overlay_id, i)) {
-      return MAP_TEXTURE_ERROR_INVALID_ARGUMENT;
-    }
-    auto source = map_texture::JsonStringMember((*layers)[i], "source");
-    auto index = source ? map_texture::OverlaySourceIndex(overlay_id, *source)
-                        : std::nullopt;
-    if (!index) return MAP_TEXTURE_ERROR_INVALID_ARGUMENT;
-    if (std::find(sources.begin(), sources.end(), *index) == sources.end()) {
-      sources.push_back(*index);
-    }
-  }
   auto texture = Find(handle);
   if (!texture) return MAP_TEXTURE_ERROR_DISPOSED;
-  texture->OverlaySetLayers(overlay_id, std::move(*layers), std::move(sources),
-                            std::move(placement), {order_child, order_seq});
+  texture->OverlaySetLayers(overlay_id, std::move(layers->layers),
+                            std::move(layers->sources),
+                            std::move(layers->placement),
+                            {order_child, order_seq});
   return MAP_TEXTURE_OK;
 }
 
