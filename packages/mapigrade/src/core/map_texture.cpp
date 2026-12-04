@@ -1734,16 +1734,24 @@ void MapTexture::ApplyOverlayCommand(Command& command) {
 
 namespace {
 
-// The layer IDs and types of a completed mln_map_list_style_layers().
-std::vector<StyleLayer> LayersOf(const mln_completion_result& result) {
-  std::vector<StyleLayer> layers;
+// The layers of a completed mln_map_list_style_layers(), each made from its
+// mln_style_layer_info by `make`.
+template <typename Make>
+auto LayersOf(const mln_completion_result& result, Make make) {
+  std::vector<decltype(make(std::declval<const mln_style_layer_info&>()))> layers;
   const auto* base = static_cast<const char*>(result.value);
   for (size_t i = 0; i < result.value_count; ++i) {
-    const auto& info = *reinterpret_cast<const mln_style_layer_info*>(
-        base + i * result.value_size);
-    layers.push_back({std::string(ViewOf(info.id)), std::string(ViewOf(info.type))});
+    layers.push_back(make(*reinterpret_cast<const mln_style_layer_info*>(
+        base + i * result.value_size)));
   }
   return layers;
+}
+
+// The layer IDs and types of a completed mln_map_list_style_layers().
+std::vector<StyleLayer> LayersOf(const mln_completion_result& result) {
+  return LayersOf(result, [](const mln_style_layer_info& info) {
+    return StyleLayer{std::string(ViewOf(info.id)), std::string(ViewOf(info.type))};
+  });
 }
 
 }  // namespace
@@ -2043,15 +2051,11 @@ MapTexture::ListStyleLayersForTesting() {
   auto result = std::make_shared<Result>();
   mln_completion done =
       FunctionCompletion([result](const mln_completion_result& completed) {
-        std::vector<StyleLayerInfo> layers;
-        const auto* base = static_cast<const char*>(completed.value);
-        for (size_t i = 0; i < completed.value_count; ++i) {
-          const auto& info = *reinterpret_cast<const mln_style_layer_info*>(
-              base + i * completed.value_size);
-          layers.push_back({std::string(ViewOf(info.id)),
-                            std::string(ViewOf(info.type)),
-                            std::string(ViewOf(info.source_id))});
-        }
+        auto layers = LayersOf(completed, [](const mln_style_layer_info& info) {
+          return StyleLayerInfo{std::string(ViewOf(info.id)),
+                                std::string(ViewOf(info.type)),
+                                std::string(ViewOf(info.source_id))};
+        });
         {
           std::lock_guard lock(result->mutex);
           if (completed.status == MLN_STATUS_OK) result->layers = std::move(layers);
