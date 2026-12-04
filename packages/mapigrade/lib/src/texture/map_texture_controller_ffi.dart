@@ -302,6 +302,7 @@ class _FfiMapTextureController implements MapTextureController {
   final _readyFrames = StreamController<FrameCamera>.broadcast();
   bool _disposed = false;
   double? _width, _height, _pixelRatio, _refreshRate;
+  bool _hidden = false;
   int _seq = 0;
   final _queries = PendingQueries();
   final _styleCalls = PendingStyleCalls();
@@ -634,6 +635,14 @@ class _FfiMapTextureController implements MapTextureController {
     if (hz == _refreshRate) return;
     _check(mapTextureSetDisplayRefreshRate(_handle, hz));
     _refreshRate = hz;
+  }
+
+  @override
+  void setHidden(bool hidden) {
+    if (_disposed) throw const MapTextureDisposedException();
+    if (hidden == _hidden) return;
+    _check(mapTextureSetHidden(_handle, hidden ? 1 : 0));
+    _hidden = hidden;
   }
 
   @override

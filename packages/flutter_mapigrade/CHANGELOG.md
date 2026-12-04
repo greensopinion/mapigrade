@@ -1,3 +1,7 @@
+## Unreleased
+
+- A map releases its renderer and display buffers while the app is shown but the map isn't, for example under a pushed page or in an `IndexedStack` child that isn't shown. When the map is shown again, it displays its last frame until it renders a new one; labels then fade in. A map under a dialog or another route that isn't opaque keeps rendering.
+
 ## 0.2.0-beta.6
 
 - Maps release their renderer and display buffers while the app is hidden. On iOS, with one full-screen map, this reduced the app's dirty shared memory in the background from 82 MB to 33 MB. A map keeps its state, but loads its tiles again when the app is shown, so it is empty for a moment.

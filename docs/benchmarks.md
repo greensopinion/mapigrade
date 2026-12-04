@@ -346,6 +346,26 @@ cd packages/test_harness
 ../../scripts/android_background_memory.sh <device id> <output prefix>
 ```
 
+## Memory of a map hidden in the application
+
+`packages/test_harness/integration_test/covered_memory_measurement.dart` shows one full-screen map with the OpenFreeMap Liberty style over San Francisco at zoom 14 in a `Navigator`, waits until it is idle, and then pushes an opaque page over it (light-sleep-when-covered change). `scripts/android_covered_memory.sh` runs it in a profile build and saves `dumpsys meminfo` of the app 2 s after the map is idle (shown) and 12 s after the push (covered).
+
+```sh
+cd packages/test_harness
+../../scripts/android_covered_memory.sh <device id> <output prefix>
+```
+
+Measured 2026-12-03 on the Pixel 4a (5G), one run each, before the change at commit `ffab2d7` with the measurement added, and after it:
+
+| `dumpsys meminfo` | Before: shown | Before: covered | After: shown | After: covered |
+| --- | --- | --- | --- | --- |
+| TOTAL PSS | 262.9 MB | 269.4 MB | 262.9 MB | 242.3 MB |
+| Graphics | 120.1 MB | 121.1 MB | 120.3 MB | 96.9 MB |
+| EGL mtrack | 98.2 MB | 98.2 MB | 98.2 MB | 88.4 MB |
+| Native Heap | 38.8 MB | 38.6 MB | 39.6 MB | 35.5 MB |
+
+Before the change, the covered map kept all its memory. After it, the map slept once while covered (`sleeps: 1`, `session_attachments: 2` after the pop), and Graphics was 23.4 MB lower; a display buffer of the screen's size, 1080x2340 pixels, has 10.1 MB. On the iPhone 13 the integration test "a page over the map: no rendering, the display buffers are released except the displayed one, …" found 1 of the 4 display buffers alive 3 s after the push.
+
 ## Wake
 
 The integration test "time from a wake to the first displayed frame" (`map_texture_test.dart`, design D296 of the sleep-maps-when-hidden change) puts a map with the demo style to sleep through the test hook 5 times. Each time, it measures the time from the wake until Flutter displays the first map frame, and until the map is idle, with the style's tiles in MapLibre's caches. Debug builds, 2026-12-02:

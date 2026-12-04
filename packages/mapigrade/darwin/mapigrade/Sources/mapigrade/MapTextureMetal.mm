@@ -366,39 +366,35 @@ class MetalRenderTarget : public BufferRenderTarget {
   void FrameAvailable() override {
     // Map thread; the engine asserts the platform thread.
     NSObject<FlutterTextureRegistry>* registry = registry_;
-    SlotTextures slots;
-    {
-      std::lock_guard lock(slots_mutex_);
-      if (!registered_) return;
-      slots = slots_;
-    }
+    std::vector<int64_t> ids = RegisteredIds();
+    if (ids.empty()) return;
     dispatch_async(dispatch_get_main_queue(), ^{
-      for (int64_t texture_id : slots.ids) {
+      for (int64_t texture_id : ids) {
         [registry textureFrameAvailable:texture_id];
       }
     });
   }
 
-  void ReleaseBuffersLocked() override {
+  void ReleaseBuffersLocked(bool keep_displayed, int chosen) override {
+    if (keep_displayed && chosen >= 0 && !current_.empty()) {
+      if (fallback_ != nullptr) CVPixelBufferRelease(fallback_);
+      fallback_ = CVPixelBufferRetain(current_.pixel_buffers[chosen]);
+    } else if (!keep_displayed && fallback_ != nullptr) {
+      CVPixelBufferRelease(fallback_);
+      fallback_ = nullptr;
+    }
     current_.Release();
     prepared_.Release();
-    if (fallback_ != nullptr) CVPixelBufferRelease(fallback_);
-    fallback_ = nullptr;
     if (gpu_device_ != MLN_HANDLE_NULL) mln_gpu_device_release(gpu_device_);
     gpu_device_ = MLN_HANDLE_NULL;
   }
 
   void Unregister() override {
     NSObject<FlutterTextureRegistry>* registry = registry_;
-    SlotTextures slots;
-    {
-      std::lock_guard lock(slots_mutex_);
-      if (!registered_) return;
-      registered_ = false;
-      slots = slots_;
-    }
+    std::vector<int64_t> ids = TakeRegisteredIds(-1);
+    if (ids.empty()) return;
     RunOnMainSync(^{
-      for (int64_t texture_id : slots.ids) {
+      for (int64_t texture_id : ids) {
         [registry unregisterTexture:texture_id];
       }
     });
@@ -407,13 +403,15 @@ class MetalRenderTarget : public BufferRenderTarget {
   // Flutter keeps the last buffer that each registered texture sampled, so
   // a sleeping map unregisters its textures, and registers them again with
   // new ids when it wakes (design D291 of the sleep-maps-when-hidden change).
-  void WillSleep() override {
-    {
-      std::lock_guard lock(slots_mutex_);
-      if (!registered_) return;
-      registered_ = false;
-    }
-    for (int64_t texture_id : slots_.ids) {
+  // A map that keeps its displayed frame keeps that slot's texture
+  // registered, so that Flutter keeps displaying it (design D298 of the
+  // light-sleep-when-covered change).
+  void WillSleep(map_texture::SleepKind kind, int displayed_slot) override {
+    int keep = kind == map_texture::SleepKind::kKeepDisplayed ? displayed_slot
+                                                              : -1;
+    std::vector<int64_t> ids = TakeRegisteredIds(keep);
+    if (ids.empty()) return;
+    for (int64_t texture_id : ids) {
       [registry_ unregisterTexture:texture_id];
     }
 #if TARGET_OS_IOS
@@ -422,17 +420,46 @@ class MetalRenderTarget : public BufferRenderTarget {
   }
 
   void WillWake() override {
-    SlotTextures slots = slots_;
+    SlotTextures slots;
+    std::array<bool, kBufferCount> registered;
+    {
+      std::lock_guard lock(slots_mutex_);
+      slots = slots_;
+      registered = registered_;
+    }
     for (int slot = 0; slot < kBufferCount; ++slot) {
+      if (registered[slot]) continue;
       slots.ids[slot] = [registry_ registerTexture:slots.textures[slot]];
     }
     std::lock_guard lock(slots_mutex_);
     slots_ = slots;
-    registered_ = true;
+    registered_.fill(true);
   }
 
  private:
   using Ring = std::array<mln_metal_borrowed_texture, kBufferCount>;
+
+  std::vector<int64_t> RegisteredIds() const {
+    std::lock_guard lock(slots_mutex_);
+    std::vector<int64_t> ids;
+    for (int slot = 0; slot < kBufferCount; ++slot) {
+      if (registered_[slot]) ids.push_back(slots_.ids[slot]);
+    }
+    return ids;
+  }
+
+  // Marks every registered slot except `keep` unregistered, and returns their
+  // ids.
+  std::vector<int64_t> TakeRegisteredIds(int keep) {
+    std::lock_guard lock(slots_mutex_);
+    std::vector<int64_t> ids;
+    for (int slot = 0; slot < kBufferCount; ++slot) {
+      if (!registered_[slot] || slot == keep) continue;
+      registered_[slot] = false;
+      ids.push_back(slots_.ids[slot]);
+    }
+    return ids;
+  }
 
   // The target of the current set's ring. `ring` stores its entries, which
   // the target points to; the call copies them.
@@ -465,16 +492,17 @@ class MetalRenderTarget : public BufferRenderTarget {
   mln_gpu_device gpu_device_ = MLN_HANDLE_NULL;
   NSObject<FlutterTextureRegistry>* registry_;
   // The slots' textures and their ids, which the platform thread replaces at
-  // a wake, and whether they are registered. The map thread reads them.
+  // a wake, and whether each is registered. The map thread reads them.
   mutable std::mutex slots_mutex_;
   SlotTextures slots_;
-  bool registered_ = true;
+  std::array<bool, kBufferCount> registered_ = {true, true, true, true};
   std::atomic<bool> logged_select_off_main_{false};
 
   BufferSet current_;
   BufferSet prepared_;
-  // The frame of the slot Dart chose last before the last resize, shown until
-  // Dart chooses a frame of the new size.
+  // The frame of the slot Dart chose last before the last resize or a sleep
+  // that keeps the displayed frame, shown until Dart chooses a frame of the
+  // current set.
   CVPixelBufferRef fallback_ = nullptr;
 };
 

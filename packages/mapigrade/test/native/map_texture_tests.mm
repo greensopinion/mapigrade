@@ -43,6 +43,7 @@ using map_texture::BufferRenderTarget;
 using map_texture::MapTexture;
 using map_texture::SurfaceRenderTarget;
 using map_texture::TargetSize;
+using map_texture::SleepKind;
 
 namespace {
 
@@ -199,14 +200,26 @@ class FakeSurfaceTarget : public SurfaceRenderTarget {
 
   // As the Android target does: the window goes at a sleep, and comes back
   // through a target task at a wake.
-  void WillSleep() override {
+  void WillSleep(SleepKind kind, int) override {
     ++will_sleep;
+    last_sleep_kind = kind;
     can_present = false;
   }
   void WillWake() override;
 
+  void KeepImageLocked(int slot) override {
+    std::lock_guard lock(mutex);
+    auto image = images.find(slot);
+    if (image == images.end()) return;
+    kept_image = image->second;
+    images.erase(image);
+  }
+
   std::atomic<int> will_sleep{0};
   std::atomic<int> will_wake{0};
+  std::atomic<SleepKind> last_sleep_kind{SleepKind::kAwake};
+  // The frame id of the image a sleep kept, or 0.
+  std::atomic<uint64_t> kept_image{0};
 
   // Set when the last target released its surfaces and unregistered; read
   // after dispose has destroyed the target.
@@ -278,7 +291,7 @@ class FakeBufferTarget : public BufferRenderTarget {
     return true;
   }
   void SwapBuffersLocked(int chosen) override {
-    has_fallback = chosen >= 0 || has_fallback;
+    has_fallback = chosen >= 0 || has_fallback.load();
     current_ = prepared_;
     for (auto& texture : prepared_) texture = nil;
   }
@@ -312,16 +325,27 @@ class FakeBufferTarget : public BufferRenderTarget {
     available.push_back(slot);
   }
   void FrameAvailable() override {}
-  void ReleaseBuffersLocked() override {
+  void ReleaseBuffersLocked(bool keep_displayed, int chosen) override {
     ++buffer_releases;
+    if (keep_displayed && chosen >= 0) {
+      has_fallback = true;
+    } else if (!keep_displayed) {
+      has_fallback = false;
+    }
     for (auto& texture : current_) texture = nil;
   }
-  void WillSleep() override { ++will_sleep; }
+  void WillSleep(SleepKind kind, int displayed_slot) override {
+    ++will_sleep;
+    last_sleep_kind = kind;
+    last_displayed_slot = displayed_slot;
+  }
   void WillWake() override { ++will_wake; }
 
   std::atomic<int> buffer_releases{0};
   std::atomic<int> will_sleep{0};
   std::atomic<int> will_wake{0};
+  std::atomic<SleepKind> last_sleep_kind{SleepKind::kAwake};
+  std::atomic<int> last_displayed_slot{-1};
 
   std::mutex mutex;
   // The slots the test has chosen and not seen freed.
@@ -331,7 +355,7 @@ class FakeBufferTarget : public BufferRenderTarget {
   std::map<mln_acquired_frame, int> frame_slots;
   // The slots marked available by Select, in order.
   std::vector<int> available;
-  bool has_fallback = false;
+  std::atomic<bool> has_fallback{false};
 
  private:
   using Ring = std::array<mln_metal_borrowed_texture, map_texture::kBufferCount>;
@@ -3770,6 +3794,158 @@ void DisposeWhileAsleep() {
   CHECK(events.size() == count);
 }
 
+// Maps hidden in a shown application (design D297 to D299 of the
+// light-sleep-when-covered change).
+
+void BufferMapHiddenKeepsDisplayedFrame() {
+  int64_t handle = CreateBufferMap();
+  FakeBufferTarget* target = last_buffer_target;
+  auto owner = last_owner.lock();
+  map_texture_resize(handle, 100, 100, 2.0);
+  CHECK(ReadySettled(1));
+  Event shown = NewestReady();
+  Choose(handle, shown);
+  void* shown_buffer = reinterpret_cast<void*>(intptr_t{shown.slot + 1});
+  CHECK(owner->Present(shown.slot) == shown_buffer);
+  int style_loads = CountOfType(MAP_TEXTURE_EVENT_STYLE_LOADED);
+
+  CHECK(map_texture_set_hidden(handle, 1) == MAP_TEXTURE_OK);
+  CHECK(target->will_sleep.load() == 1);
+  CHECK(target->last_sleep_kind.load() == SleepKind::kKeepDisplayed);
+  CHECK(target->last_displayed_slot.load() == shown.slot);
+  CHECK(WaitFor([handle] { return Stats(handle).sleeps == 1; }));
+  CHECK(target->has_fallback.load());
+  // The kept frame is displayed in place of the slot's released buffer.
+  void* fallback = reinterpret_cast<void*>(intptr_t{100});
+  CHECK(owner->Present(shown.slot) == fallback);
+  int64_t rendered = Stats(handle).rendered_frames;
+  size_t ready = ReadyEvents().size();
+  map_texture_set_camera(handle, 10, 20, 6, 0, 2);
+  Sleep(300);
+  CHECK(Stats(handle).rendered_frames == rendered);
+  CHECK(ReadyEvents().size() == ready);
+  CHECK(SelectNewest(handle) == MAP_TEXTURE_NOT_SELECTED);
+
+  CHECK(map_texture_set_hidden(handle, 0) == MAP_TEXTURE_OK);
+  CHECK(target->will_wake.load() == 1);
+  CHECK(WaitFor([] {
+    auto frames = ReadyEvents();
+    return !frames.empty() && frames.back().zoom == 6;
+  }));
+  // Until Dart chooses a frame rendered after the wake, the kept frame is
+  // displayed, whichever slot the new frame is in.
+  CHECK(owner->Present(shown.slot) == fallback);
+  CHECK(target->has_fallback.load());
+  Event woken = NewestReady();
+  Choose(handle, woken);
+  CHECK(!target->has_fallback.load());
+  CHECK(owner->Present(woken.slot) ==
+        reinterpret_cast<void*>(intptr_t{woken.slot + 1}));
+  CHECK(Stats(handle).session_attachments == 2);
+  CHECK(CountOfType(MAP_TEXTURE_EVENT_STYLE_LOADED) == style_loads);
+  CHECK(RenderErrors().empty());
+  map_texture_dispose(handle);
+}
+
+void HiddenMapSleepKindFollowsEngine() {
+  WakeAtEnd wake_at_end;
+  int64_t handle = CreateBufferMap();
+  FakeBufferTarget* target = last_buffer_target;
+  map_texture_resize(handle, 100, 100, 2.0);
+  CHECK(ReadySettled(1));
+  Choose(handle, NewestReady());
+
+  map_texture_set_hidden(handle, 1);
+  CHECK(target->last_sleep_kind.load() == SleepKind::kKeepDisplayed);
+  CHECK(WaitFor([target] { return target->has_fallback.load(); }));
+
+  // The application is hidden: the kept frame is released.
+  map_texture::SetEngineAsleep(kEngine, true);
+  CHECK(target->will_sleep.load() == 2);
+  CHECK(target->last_sleep_kind.load() == SleepKind::kKeepNothing);
+  CHECK(WaitFor([target] { return !target->has_fallback.load(); }));
+  CHECK(Stats(handle).sleeps == 1);
+
+  // The application is shown while the map is still hidden: it stays
+  // asleep with nothing kept.
+  int64_t rendered = Stats(handle).rendered_frames;
+  map_texture::SetEngineAsleep(kEngine, false);
+  map_texture_set_camera(handle, 0, 0, 5, 0, 2);
+  Sleep(300);
+  CHECK(target->will_wake.load() == 0);
+  CHECK(target->will_sleep.load() == 2);
+  CHECK(Stats(handle).rendered_frames == rendered);
+
+  map_texture_set_hidden(handle, 0);
+  CHECK(target->will_wake.load() == 1);
+  CHECK(WaitFor([] {
+    auto frames = ReadyEvents();
+    return !frames.empty() && frames.back().zoom == 5;
+  }));
+  CHECK(RenderErrors().empty());
+  map_texture_dispose(handle);
+}
+
+void MapHiddenBeforeItsFirstFrameKeepsNothing() {
+  int64_t handle = CreateBufferMap();
+  FakeBufferTarget* target = last_buffer_target;
+  map_texture_set_hidden(handle, 1);
+  map_texture_resize(handle, 100, 100, 2.0);
+  CHECK(WaitForStyleLoaded());
+  Sleep(300);
+  CHECK(Stats(handle).session_attachments == 0);
+  CHECK(Stats(handle).rendered_frames == 0);
+  CHECK(target->last_displayed_slot.load() == -1);
+  CHECK(!target->has_fallback.load());
+  map_texture_set_hidden(handle, 0);
+  CHECK(WaitFor([] { return !ReadyEvents().empty(); }));
+  map_texture_dispose(handle);
+}
+
+void SurfaceMapHiddenKeepsDisplayedImage() {
+  int64_t handle = CreateMap();
+  FakeSurfaceTarget* target = last_target;
+  uint64_t shown = 0;
+  {
+    SurfaceDart dart(handle);
+    map_texture_resize(handle, 100, 100, 2.0);
+    REQUIRE(Settled(handle, 1));
+    REQUIRE(WaitFor([target] {
+      std::lock_guard lock(target->mutex);
+      return !target->pushed.empty();
+    }));
+  }
+  {
+    std::lock_guard lock(target->mutex);
+    shown = target->pushed.back();
+  }
+  map_texture_set_hidden(handle, 1);
+  CHECK(target->last_sleep_kind.load() == SleepKind::kKeepDisplayed);
+  CHECK(WaitFor([handle] { return Stats(handle).sleeps == 1; }));
+  CHECK(target->kept_image.load() == shown);
+  {
+    std::lock_guard lock(target->mutex);
+    CHECK(std::find(target->closed.begin(), target->closed.end(), shown) ==
+          target->closed.end());
+    CHECK(target->images.empty());
+  }
+  SurfaceDart dart(handle);
+  map_texture_set_camera(handle, 0, 0, 6, 0, 2);
+  map_texture_set_hidden(handle, 0);
+  CHECK(WaitFor([] {
+    auto frames = FrameEvents();
+    return !frames.empty() && frames.back().zoom == 6;
+  }));
+  CHECK(RenderErrors().empty());
+  map_texture_dispose(handle);
+}
+
+void SetHiddenAfterDisposeIsRefused() {
+  int64_t handle = CreateBufferMap();
+  map_texture_dispose(handle);
+  CHECK(map_texture_set_hidden(handle, 1) == MAP_TEXTURE_ERROR_DISPOSED);
+}
+
 int main(int argc, char** argv) {
   struct Test {
     const char* name;
@@ -3807,6 +3983,14 @@ int main(int argc, char** argv) {
       {"MemoryWarningWhileAsleepReleasesNothing",
        MemoryWarningWhileAsleepReleasesNothing},
       {"DisposeWhileAsleep", DisposeWhileAsleep},
+      {"BufferMapHiddenKeepsDisplayedFrame",
+       BufferMapHiddenKeepsDisplayedFrame},
+      {"HiddenMapSleepKindFollowsEngine", HiddenMapSleepKindFollowsEngine},
+      {"MapHiddenBeforeItsFirstFrameKeepsNothing",
+       MapHiddenBeforeItsFirstFrameKeepsNothing},
+      {"SurfaceMapHiddenKeepsDisplayedImage",
+       SurfaceMapHiddenKeepsDisplayedImage},
+      {"SetHiddenAfterDisposeIsRefused", SetHiddenAfterDisposeIsRefused},
       {"FrameReportsLatestCameraSequenceNumber",
        FrameReportsLatestCameraSequenceNumber},
       {"LastRenderedViewIsNewestFrame", LastRenderedViewIsNewestFrame},

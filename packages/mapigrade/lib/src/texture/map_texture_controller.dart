@@ -1086,6 +1086,15 @@ abstract interface class MapTextureController {
   /// [MapTextureView] calls this.
   void setDisplayRefreshRate(double hz);
 
+  /// Sets whether the map is hidden in its application, for example under an
+  /// opaque route. While it is hidden and the application is shown, the map
+  /// sleeps: it renders nothing and releases its renderer and display
+  /// buffers, except the frame that Flutter displays, which Flutter keeps
+  /// displaying until the first frame after the map is shown again.
+  /// Repeated calls with the same value do nothing. [MapTextureView] calls
+  /// this.
+  void setHidden(bool hidden);
+
   /// The counters of the map thread at the time of the call.
   MapTextureStats stats();
 

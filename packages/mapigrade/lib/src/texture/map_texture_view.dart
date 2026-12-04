@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 import 'map_texture_controller.dart';
@@ -16,6 +17,12 @@ import 'map_texture_controller.dart';
 /// the view chooses the newest finished frame itself in each build and
 /// displays the slot of [MapTextureController.selectedFrame], and rebuilds
 /// when a frame has finished.
+///
+/// The view tells the controller that the map is hidden while Flutter
+/// disables tickers for it, as for a route that an opaque route covers, or
+/// while [Visibility.of] reports it as not visible, as for a child of an
+/// [IndexedStack] that the stack doesn't show
+/// ([MapTextureController.setHidden]).
 class MapTextureView extends StatefulWidget {
   /// A view of the map of [controller].
   const MapTextureView({super.key, required this.controller, this.slot});
@@ -33,6 +40,10 @@ class MapTextureView extends StatefulWidget {
 
 class _MapTextureViewState extends State<MapTextureView> {
   StreamSubscription<FrameCamera>? _readyFrames;
+  ValueListenable<TickerModeData>? _tickerMode;
+  bool _visible = true;
+  // The value last given to the controller, or null if none was.
+  bool? _hidden;
 
   @override
   void initState() {
@@ -41,14 +52,39 @@ class _MapTextureViewState extends State<MapTextureView> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final tickerMode = TickerMode.getValuesNotifier(context);
+    if (!identical(tickerMode, _tickerMode)) {
+      _tickerMode?.removeListener(_updateHidden);
+      _tickerMode = tickerMode..addListener(_updateHidden);
+    }
+    _visible = Visibility.of(context);
+    _updateHidden();
+  }
+
+  @override
   void didUpdateWidget(MapTextureView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (!identical(widget.controller, oldWidget.controller)) {
+      _hidden = null;
+      _updateHidden();
+    }
     if (!identical(widget.controller, oldWidget.controller) ||
         (widget.slot == null) != (oldWidget.slot == null)) {
       _readyFrames?.cancel();
       _readyFrames = null;
       _listen();
     }
+  }
+
+  void _updateHidden() {
+    final controller = widget.controller;
+    if (controller.isDisposed) return;
+    final hidden = !_tickerMode!.value.enabled || !_visible;
+    if (hidden == _hidden) return;
+    _hidden = hidden;
+    controller.setHidden(hidden);
   }
 
   void _listen() {
@@ -58,6 +94,7 @@ class _MapTextureViewState extends State<MapTextureView> {
 
   @override
   void dispose() {
+    _tickerMode?.removeListener(_updateHidden);
     _readyFrames?.cancel();
     super.dispose();
   }
