@@ -450,6 +450,10 @@ class MapTexture : public std::enable_shared_from_this<MapTexture> {
   void Emit(int32_t type, const char* message = nullptr,
             const FrameInfo* frame = nullptr, int64_t display_time_us = 0,
             int slot = 0);
+  // Any thread. Unless the map is disposed, sends the callback an event of
+  // `type` for this map, with the other fields that `fill` sets.
+  void Deliver(int32_t type,
+               const std::function<void(map_texture_event&)>& fill);
   void ReportStatus(const char* what, mln_status status,
                     const mln_diagnostic* diagnostic = nullptr);
   // ReportStatus() that also sets init_error_.

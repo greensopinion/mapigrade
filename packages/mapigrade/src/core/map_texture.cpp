@@ -996,15 +996,10 @@ void MapTexture::CheckSettled() {
   settle_pending_ = false;
   FrameInfo info;
   info.map_update_generation = snapshot.latest_render_update_generation;
-  std::lock_guard lock(callback_mutex_);
-  if (callback_ == nullptr) return;
-  auto* event =
-      static_cast<map_texture_event*>(std::calloc(1, sizeof(map_texture_event)));
-  event->handle = handle_;
-  event->type = MAP_TEXTURE_EVENT_CAMERA_SETTLED;
-  event->view.map_update_generation =
-      static_cast<int64_t>(snapshot.latest_render_update_generation);
-  callback_(event);
+  Deliver(MAP_TEXTURE_EVENT_CAMERA_SETTLED, [&](map_texture_event& event) {
+    event.view.map_update_generation =
+        static_cast<int64_t>(snapshot.latest_render_update_generation);
+  });
 }
 
 bool MapTexture::AtRestForTesting() {
@@ -1341,15 +1336,11 @@ void FillFrameView(const FrameInfo& info, map_texture_frame_view* out) {
 }
 
 void MapTexture::ReportTransitionEnded(int64_t request_id, int32_t outcome) {
-  std::lock_guard lock(callback_mutex_);
-  if (callback_ == nullptr) return;
-  auto* event =
-      static_cast<map_texture_event*>(std::calloc(1, sizeof(map_texture_event)));
-  event->handle = handle_;
-  event->type = MAP_TEXTURE_EVENT_CAMERA_TRANSITION_ENDED;
-  event->request_id = request_id;
-  event->status = outcome;
-  callback_(event);
+  Deliver(MAP_TEXTURE_EVENT_CAMERA_TRANSITION_ENDED,
+          [&](map_texture_event& event) {
+            event.request_id = request_id;
+            event.status = outcome;
+          });
 }
 
 void MapTexture::ServiceUntil(const std::function<bool()>& done) {
@@ -2865,16 +2856,11 @@ void MapTexture::EmitQueryResult(int64_t request_id, int32_t status,
 
 void MapTexture::EmitRequestResult(int32_t type, int64_t request_id,
                                    int32_t status, const char* message) {
-  std::lock_guard lock(callback_mutex_);
-  if (callback_ == nullptr) return;
-  auto* event =
-      static_cast<map_texture_event*>(std::calloc(1, sizeof(map_texture_event)));
-  event->handle = handle_;
-  event->type = type;
-  event->request_id = request_id;
-  event->status = status;
-  if (message != nullptr) event->message = strdup(message);
-  callback_(event);
+  Deliver(type, [&](map_texture_event& event) {
+    event.request_id = request_id;
+    event.status = status;
+    if (message != nullptr) event.message = strdup(message);
+  });
 }
 
 void MapTexture::HandleFrameResult(const mln_render_frame_result& result,
@@ -3201,27 +3187,35 @@ bool MapTexture::RenderAhead() {
 void MapTexture::Emit(int32_t type, const char* message,
                       const FrameInfo* frame, int64_t display_time_us,
                       int slot) {
+  Deliver(type, [&](map_texture_event& event) {
+    if (frame != nullptr) {
+      event.frame_id = static_cast<int64_t>(frame->frame_id);
+      event.latitude = frame->camera.latitude;
+      event.longitude = frame->camera.longitude;
+      event.zoom = frame->camera.zoom;
+      event.bearing = frame->camera.bearing;
+      event.physical_width = static_cast<int32_t>(frame->physical_width);
+      event.physical_height = static_cast<int32_t>(frame->physical_height);
+      event.scale_factor = frame->scale_factor;
+      event.display_time_us = display_time_us;
+      event.slot = slot;
+      event.seq = frame->seq;
+      FillFrameView(*frame, &event.view);
+    }
+    if (message != nullptr) event.message = strdup(message);
+  });
+}
+
+void MapTexture::Deliver(int32_t type,
+                         const std::function<void(map_texture_event&)>& fill) {
+  // Held across the callback, so that no event follows a dispose.
   std::lock_guard lock(callback_mutex_);
   if (callback_ == nullptr) return;
   auto* event =
       static_cast<map_texture_event*>(std::calloc(1, sizeof(map_texture_event)));
   event->handle = handle_;
   event->type = type;
-  if (frame != nullptr) {
-    event->frame_id = static_cast<int64_t>(frame->frame_id);
-    event->latitude = frame->camera.latitude;
-    event->longitude = frame->camera.longitude;
-    event->zoom = frame->camera.zoom;
-    event->bearing = frame->camera.bearing;
-    event->physical_width = static_cast<int32_t>(frame->physical_width);
-    event->physical_height = static_cast<int32_t>(frame->physical_height);
-    event->scale_factor = frame->scale_factor;
-    event->display_time_us = display_time_us;
-    event->slot = slot;
-    event->seq = frame->seq;
-    FillFrameView(*frame, &event->view);
-  }
-  if (message != nullptr) event->message = strdup(message);
+  fill(*event);
   callback_(event);
 }
 
