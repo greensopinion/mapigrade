@@ -86,6 +86,14 @@ void SetReleaseHook(std::function<void(mln_acquired_frame)> hook);
 // since the last Reset(), in order.
 std::vector<mln_frame_projection> RenderedProjections();
 
+// Makes mln_render_session_drain_frame_results report the next `count`
+// rendered frames as MLN_RENDER_MODE_PARTIAL, until Reset(), and with
+// `needs_repaint` as asking for another frame, as MapLibre does while tiles
+// load.
+void ReportPartialFrames(int count, bool needs_repaint = false);
+// The rendered frames reported as partial since the last Reset().
+int PartialFramesReported();
+
 // The asset path of the last runtime created, or "<null>" for none.
 std::string LastAssetPath();
 

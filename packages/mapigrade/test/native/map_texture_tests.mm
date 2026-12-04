@@ -3847,6 +3847,191 @@ void BufferMapHiddenKeepsDisplayedFrame() {
   map_texture_dispose(handle);
 }
 
+// Restores the default hold of partial frames after a wake.
+struct DefaultWakeTimeoutAtEnd {
+  ~DefaultWakeTimeoutAtEnd() {
+    map_texture_set_wake_full_frame_timeout_for_testing(-1);
+  }
+};
+
+int64_t MsSince(std::chrono::steady_clock::time_point start) {
+  return std::chrono::duration_cast<std::chrono::milliseconds>(
+             std::chrono::steady_clock::now() - start)
+      .count();
+}
+
+void WrapperReportsPartialFrames() {
+  int64_t handle = CreateMap();
+  SurfaceDart dart(handle);
+  map_texture_resize(handle, 100, 100, 2.0);
+  REQUIRE(Settled(handle, 1));
+  int64_t rendered = Stats(handle).rendered_frames;
+  ffi_wrappers::ReportPartialFrames(2);
+  for (int i = 0; i < 3; ++i) {
+    map_texture_set_camera(handle, 0, 0, 3 + i, 0, 2 + i);
+    CHECK(WaitFor([handle, rendered, i] {
+      return Stats(handle).rendered_frames > rendered + i;
+    }));
+  }
+  CHECK(ffi_wrappers::PartialFramesReported() == 2);
+  // Outside the hold after a wake, partial frames are published.
+  CHECK(Stats(handle).wake_partial_frames_held == 0);
+  map_texture_dispose(handle);
+}
+
+void BufferMapHoldsPartialFramesAfterWake() {
+  WakeAtEnd wake_at_end;
+  DefaultWakeTimeoutAtEnd timeout_at_end;
+  map_texture_set_wake_full_frame_timeout_for_testing(10'000);
+  int64_t handle = CreateBufferMap();
+  map_texture_resize(handle, 100, 100, 2.0);
+  CHECK(ReadySettled(1));
+  map_texture_set_asleep_for_testing(1);
+  CHECK(WaitFor([handle] { return Stats(handle).sleeps == 1; }));
+
+  // The new session may render more than one frame, as labels fade in.
+  ffi_wrappers::ReportPartialFrames(1'000);
+  size_t ready = ReadyEvents().size();
+  map_texture_set_asleep_for_testing(0);
+  CHECK(WaitFor([] { return ffi_wrappers::PartialFramesReported() >= 1; }));
+  map_texture_set_camera(handle, 0, 0, 4, 0, 2);
+  CHECK(WaitFor([] { return ffi_wrappers::PartialFramesReported() >= 2; }));
+  Sleep(100);
+  CHECK(ReadyEvents().size() == ready);
+
+  ffi_wrappers::ReportPartialFrames(0);
+  map_texture_set_camera(handle, 0, 0, 5, 0, 3);
+  CHECK(WaitFor([ready] { return ReadyEvents().size() > ready; }));
+  CHECK(ReadyEvents()[ready].zoom == 5);
+  auto stats = Stats(handle);
+  CHECK(stats.wake_partial_frames_held == ffi_wrappers::PartialFramesReported());
+  CHECK(stats.wake_timeouts == 0);
+  CHECK(RenderErrors().empty());
+  map_texture_dispose(handle);
+}
+
+void BufferMapPacesRendersWhileItKeepsPartialFrame() {
+  WakeAtEnd wake_at_end;
+  DefaultWakeTimeoutAtEnd timeout_at_end;
+  map_texture_set_wake_full_frame_timeout_for_testing(1'000);
+  int64_t handle = CreateBufferMap();
+  map_texture_resize(handle, 100, 100, 2.0);
+  CHECK(ReadySettled(1));
+  map_texture_set_asleep_for_testing(1);
+  CHECK(WaitFor([handle] { return Stats(handle).sleeps == 1; }));
+  int64_t rendered = Stats(handle).rendered_frames;
+  ffi_wrappers::ReportPartialFrames(1'000'000, /*needs_repaint=*/true);
+  size_t ready = ReadyEvents().size();
+  map_texture_set_asleep_for_testing(0);
+  CHECK(WaitFor([ready] { return ReadyEvents().size() > ready; }));
+  // At most one render per refresh interval of 1/60 s during the hold of 1 s.
+  int64_t during = Stats(handle).rendered_frames - rendered;
+  CHECK(during >= 2);
+  CHECK(during <= 75);
+  CHECK(Stats(handle).wake_timeouts == 1);
+  map_texture_dispose(handle);
+}
+
+void SleepDuringHoldReleasesKeptPartialFrame() {
+  WakeAtEnd wake_at_end;
+  DefaultWakeTimeoutAtEnd timeout_at_end;
+  map_texture_set_wake_full_frame_timeout_for_testing(10'000);
+  int64_t handle = CreateBufferMap();
+  map_texture_resize(handle, 100, 100, 2.0);
+  CHECK(ReadySettled(1));
+  map_texture_set_asleep_for_testing(1);
+  CHECK(WaitFor([handle] { return Stats(handle).sleeps == 1; }));
+  ffi_wrappers::ReportPartialFrames(1'000);
+  size_t ready = ReadyEvents().size();
+  map_texture_set_asleep_for_testing(0);
+  CHECK(WaitFor([] { return ffi_wrappers::PartialFramesReported() >= 1; }));
+
+  map_texture_set_asleep_for_testing(1);
+  CHECK(WaitFor([handle] { return Stats(handle).sleeps == 2; }));
+  CHECK(ReadyEvents().size() == ready);
+  ffi_wrappers::ReportPartialFrames(0);
+  int held = ffi_wrappers::PartialFramesReported();
+  map_texture_set_asleep_for_testing(0);
+  map_texture_set_camera(handle, 0, 0, 6, 0, 2);
+  CHECK(WaitFor([] {
+    auto frames = ReadyEvents();
+    return !frames.empty() && frames.back().zoom == 6;
+  }));
+  auto stats = Stats(handle);
+  CHECK(stats.session_attachments == 3);
+  CHECK(stats.wake_partial_frames_held == held);
+  CHECK(stats.wake_timeouts == 0);
+  CHECK(RenderErrors().empty());
+  map_texture_dispose(handle);
+}
+
+void SurfaceMapPublishesKeptPartialFrameAtDeadline() {
+  WakeAtEnd wake_at_end;
+  DefaultWakeTimeoutAtEnd timeout_at_end;
+  map_texture_set_wake_full_frame_timeout_for_testing(300);
+  int64_t handle = CreateMap();
+  SurfaceDart dart(handle);
+  map_texture_resize(handle, 100, 100, 2.0);
+  REQUIRE(Settled(handle, 1));
+  map_texture_set_asleep_for_testing(1);
+  CHECK(WaitFor([handle] { return Stats(handle).sleeps == 1; }));
+
+  ffi_wrappers::ReportPartialFrames(1'000);
+  size_t ready = ReadyEvents().size();
+  auto woke = std::chrono::steady_clock::now();
+  map_texture_set_asleep_for_testing(0);
+  CHECK(WaitFor([ready] { return ReadyEvents().size() > ready; }));
+  int64_t elapsed = MsSince(woke);
+  CHECK(elapsed >= 250);
+  CHECK(elapsed < 2'000);
+  CHECK(ffi_wrappers::PartialFramesReported() >= 1);
+  CHECK(Stats(handle).wake_timeouts == 1);
+
+  // After the deadline, partial frames are published as they render.
+  map_texture_set_camera(handle, 0, 0, 6, 0, 2);
+  CHECK(WaitFor([] {
+    auto frames = ReadyEvents();
+    return !frames.empty() && frames.back().zoom == 6;
+  }));
+  CHECK(Stats(handle).wake_timeouts == 1);
+  CHECK(RenderErrors().empty());
+  map_texture_dispose(handle);
+}
+
+void QueryAfterWakeWaitsForPublishedFrame() {
+  WakeAtEnd wake_at_end;
+  DefaultWakeTimeoutAtEnd timeout_at_end;
+  map_texture_set_wake_full_frame_timeout_for_testing(10'000);
+  int64_t handle = CreateLineMap();
+  SurfaceDart dart(handle);
+  CHECK(WaitForStyleLoaded());
+  REQUIRE(Settled(handle, 1));
+  CHECK(FindsLine(Query(handle, QuerySquare(2))));
+  map_texture_set_asleep_for_testing(1);
+  CHECK(WaitFor([handle] { return Stats(handle).sleeps == 1; }));
+
+  // The new session may render more than one frame, as labels fade in.
+  ffi_wrappers::ReportPartialFrames(1'000);
+  map_texture_set_asleep_for_testing(0);
+  int64_t id = ++next_request_id;
+  CHECK(map_texture_query_rendered_features(handle, id, QuerySquare(2).data(),
+                                            nullptr, 0, nullptr) ==
+        MAP_TEXTURE_OK);
+  CHECK(WaitFor([] { return ffi_wrappers::PartialFramesReported() == 1; }));
+  Sleep(200);
+  for (const Event& event : EventsOfType(MAP_TEXTURE_EVENT_QUERY_RESULT)) {
+    CHECK(event.request_id != id);
+  }
+
+  ffi_wrappers::ReportPartialFrames(0);
+  map_texture_set_camera(handle, 0, 0, kQueryZoom + 0.01, 0, 2);
+  CHECK(FindsLine(WaitForQueryResult(id)));
+  CHECK(Stats(handle).wake_partial_frames_held >= 1);
+  CHECK(Stats(handle).wake_timeouts == 0);
+  CHECK(RenderErrors().empty());
+  map_texture_dispose(handle);
+}
+
 void HiddenMapSleepKindFollowsEngine() {
   WakeAtEnd wake_at_end;
   int64_t handle = CreateBufferMap();
@@ -3985,6 +4170,17 @@ int main(int argc, char** argv) {
       {"DisposeWhileAsleep", DisposeWhileAsleep},
       {"BufferMapHiddenKeepsDisplayedFrame",
        BufferMapHiddenKeepsDisplayedFrame},
+      {"WrapperReportsPartialFrames", WrapperReportsPartialFrames},
+      {"BufferMapHoldsPartialFramesAfterWake",
+       BufferMapHoldsPartialFramesAfterWake},
+      {"BufferMapPacesRendersWhileItKeepsPartialFrame",
+       BufferMapPacesRendersWhileItKeepsPartialFrame},
+      {"SleepDuringHoldReleasesKeptPartialFrame",
+       SleepDuringHoldReleasesKeptPartialFrame},
+      {"SurfaceMapPublishesKeptPartialFrameAtDeadline",
+       SurfaceMapPublishesKeptPartialFrameAtDeadline},
+      {"QueryAfterWakeWaitsForPublishedFrame",
+       QueryAfterWakeWaitsForPublishedFrame},
       {"HiddenMapSleepKindFollowsEngine", HiddenMapSleepKindFollowsEngine},
       {"MapHiddenBeforeItsFirstFrameKeepsNothing",
        MapHiddenBeforeItsFirstFrameKeepsNothing},

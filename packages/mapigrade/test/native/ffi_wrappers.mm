@@ -23,6 +23,12 @@ std::vector<std::string> frame_log;
 std::optional<mln_gpu_sync_kind> producer_sync_kind;
 std::function<void(mln_acquired_frame)> release_hook;
 std::vector<mln_frame_projection> rendered_projections;
+int partial_frames_left = 0;
+bool partial_frames_need_repaint = false;
+int partial_frames_reported = 0;
+// The copy of the last drained batch whose results report partial frames. The
+// core reads the batch's view before it drains again.
+std::vector<char> altered_results;
 
 // The core's event handler, which RecordEvents forwards each batch to.
 struct EventHandler {
@@ -95,6 +101,19 @@ void Reset() {
   producer_sync_kind.reset();
   release_hook = nullptr;
   rendered_projections.clear();
+  partial_frames_left = 0;
+  partial_frames_reported = 0;
+}
+
+void ReportPartialFrames(int count, bool needs_repaint) {
+  std::lock_guard lock(mutex);
+  partial_frames_left = count;
+  partial_frames_need_repaint = needs_repaint;
+}
+
+int PartialFramesReported() {
+  std::lock_guard lock(mutex);
+  return partial_frames_reported;
 }
 
 std::vector<std::string> FrameLog() {
@@ -278,11 +297,24 @@ mln_status test_mln_render_session_drain_frame_results(
   if (status == MLN_STATUS_OK && out_view != nullptr) {
     std::lock_guard lock(mutex);
     const auto* base = reinterpret_cast<const char*>(out_view->results);
+    if (partial_frames_left > 0 && out_view->result_count > 0) {
+      altered_results.assign(
+          base, base + out_view->result_count * out_view->result_size);
+      base = altered_results.data();
+      out_view->results =
+          reinterpret_cast<const mln_render_frame_result*>(base);
+    }
     for (size_t i = 0; i < out_view->result_count; ++i) {
-      const auto& result = *reinterpret_cast<const mln_render_frame_result*>(
-          base + i * out_view->result_size);
+      auto& result = *reinterpret_cast<mln_render_frame_result*>(
+          const_cast<char*>(base) + i * out_view->result_size);
       if (result.disposition == MLN_RENDER_RESULT_RENDERED) {
         rendered_projections.push_back(result.frame_projection);
+        if (partial_frames_left > 0) {
+          --partial_frames_left;
+          ++partial_frames_reported;
+          result.mode = MLN_RENDER_MODE_PARTIAL;
+          if (partial_frames_need_repaint) result.needs_repaint = true;
+        }
       }
     }
   }

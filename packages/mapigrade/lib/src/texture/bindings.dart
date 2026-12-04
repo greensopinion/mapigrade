@@ -357,6 +357,10 @@ final class MapTextureStatsStruct extends Struct {
   external int sleeps;
   @Int64()
   external int sessionAttachments;
+  @Int64()
+  external int wakePartialFramesHeld;
+  @Int64()
+  external int wakeTimeouts;
 }
 
 typedef MapTextureEventCallback = Void Function(
@@ -805,6 +809,11 @@ external int mapTextureReleasedBuffersAliveForTesting(Pointer<Int64> outBytes);
   symbol: 'map_texture_set_render_ahead_for_testing',
 )
 external void mapTextureSetRenderAheadForTesting(int mode);
+
+@Native<Void Function(Int64)>(
+  symbol: 'map_texture_set_wake_full_frame_timeout_for_testing',
+)
+external void mapTextureSetWakeFullFrameTimeoutForTesting(int timeoutMs);
 
 @Native<Int32 Function(Int64, Double)>(
   symbol: 'map_texture_set_display_refresh_rate',

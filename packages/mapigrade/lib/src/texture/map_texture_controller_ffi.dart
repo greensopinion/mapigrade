@@ -252,6 +252,8 @@ MapTextureStats _statsOf(MapTextureStatsStruct s) => MapTextureStats(
   cameraLatencyMax: Duration(microseconds: s.cameraLatencyMaxNs ~/ 1000),
   sleeps: s.sleeps,
   sessionAttachments: s.sessionAttachments,
+  wakePartialFramesHeld: s.wakePartialFramesHeld,
+  wakeTimeouts: s.wakeTimeouts,
 );
 
 class _FfiMapTextureController implements MapTextureController {

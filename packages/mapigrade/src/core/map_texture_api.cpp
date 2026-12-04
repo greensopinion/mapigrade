@@ -996,6 +996,10 @@ void map_texture_set_render_ahead_for_testing(int32_t mode) {
                : mode > 0 ? RenderAheadMode::kAlways : RenderAheadMode::kAuto);
 }
 
+void map_texture_set_wake_full_frame_timeout_for_testing(int64_t timeout_ms) {
+  map_texture::SetWakeFullFrameTimeoutForTesting(timeout_ms);
+}
+
 void map_texture_reduce_memory_use_for_testing(void) {
   map_texture::ReduceAllMemoryUse();
 }

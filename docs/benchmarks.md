@@ -368,7 +368,16 @@ Before the change, the covered map kept all its memory. After it, the map slept 
 
 ## Wake
 
-The integration test "time from a wake to the first displayed frame" (`map_texture_test.dart`, design D296 of the sleep-maps-when-hidden change) puts a map with the demo style to sleep through the test hook 5 times. Each time, it measures the time from the wake until Flutter displays the first map frame, and until the map is idle, with the style's tiles in MapLibre's caches. Debug builds, 2026-12-02:
+The integration test "time from a wake to the first displayed frame" (`map_texture_test.dart`, design D296 of the sleep-maps-when-hidden change) puts a map with the demo style to sleep through the test hook 5 times. Each time, it measures the time from the wake until Flutter displays the first map frame, and until the map is idle, with the style's tiles in MapLibre's caches.
+
+Since the full-frame-after-wake change (design D303), the first frame that Flutter displays after a wake is the first full frame, so the time to it is longer than in the measurements of 2026-12-02, in which it was the first rendered frame. 2026-12-03, debug builds on the Mac and the Pixel, a profile build on the iPhone 13. Another test run used the Mac at the same time:
+
+| | Mac | iPhone 13 | Pixel 4a (5G) |
+| --- | --- | --- | --- |
+| Wake to the first displayed frame | 20–27 ms | 73–76 ms | 156–211 ms |
+| Wake to idle | 311–316 ms | 330–332 ms | 327–333 ms |
+
+2026-12-02, before that change, debug builds:
 
 | | Mac | iPhone 13 | Pixel 4a (5G) |
 | --- | --- | --- | --- |

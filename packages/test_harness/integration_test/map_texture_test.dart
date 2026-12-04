@@ -37,6 +37,75 @@ String colorStyle(String color) => jsonEncode({
   ],
 });
 
+/// A loopback HTTP server for the tiles of [tileStyle]. It answers each tile
+/// request with 404 at once, or while [hold] is set, keeps it open until
+/// [release].
+class _TileServer {
+  _TileServer._(this._server) {
+    _server.listen((request) {
+      if (hold) {
+        _held.add(request);
+      } else {
+        _answer(request);
+      }
+    });
+  }
+
+  static Future<_TileServer> start() async =>
+      _TileServer._(await HttpServer.bind(InternetAddress.loopbackIPv4, 0));
+
+  final HttpServer _server;
+  final _held = <HttpRequest>[];
+  bool hold = false;
+
+  int get heldRequests => _held.length;
+
+  /// A style with a background and a fill layer of a vector source whose
+  /// tiles this server serves.
+  String get tileStyle => jsonEncode({
+    'version': 8,
+    'sources': {
+      'tiles': {
+        'type': 'vector',
+        'tiles': ['http://127.0.0.1:${_server.port}/{z}/{x}/{y}.pbf'],
+      },
+    },
+    'layers': [
+      {
+        'id': 'background',
+        'type': 'background',
+        'paint': {'background-color': '#3366cc'},
+      },
+      {
+        'id': 'fill',
+        'type': 'fill',
+        'source': 'tiles',
+        'source-layer': 'area',
+        'paint': {'fill-color': '#ff0000'},
+      },
+    ],
+  });
+
+  /// Stops holding requests and answers the held ones.
+  void release() {
+    hold = false;
+    for (final request in _held) {
+      _answer(request);
+    }
+    _held.clear();
+  }
+
+  Future<void> close() async {
+    release();
+    await _server.close(force: true);
+  }
+
+  static void _answer(HttpRequest request) {
+    request.response.statusCode = HttpStatus.notFound;
+    request.response.close().ignore();
+  }
+}
+
 /// Waits for the first event on [stream] that satisfies [test].
 Future<T> waitFor<T>(
   Stream<Object> stream,
@@ -923,6 +992,37 @@ void main() {
       }
       debugPrint('WAKE_TO_FIRST_FRAME_MS $toFrame WAKE_TO_IDLE_MS $toIdle');
     });
+
+    // Spec map-texture, "Complete frames after a wake", scenario "Source that
+    // doesn't finish loading": the tiles of the camera set while the map
+    // sleeps never arrive.
+    testWidgets('a tile that does not finish loading delays the first frame '
+        'after a wake by the timeout', (tester) async {
+      final server = await _TileServer.start();
+      addTearDown(server.close);
+      final controller = await showMap(tester);
+      final idle = waitFor<MapIdle>(controller.events, (_) => true);
+      controller.loadStyleJson(server.tileStyle);
+      await idle;
+
+      setAsleepForTesting(true);
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      server.hold = true;
+      const camera = MapCamera(latitude: 40, longitude: 100, zoom: 6);
+      controller.setCamera(camera);
+      final frame = displayedWith(controller, camera);
+      final stopwatch = Stopwatch()..start();
+      setAsleepForTesting(false);
+      await frame;
+      final elapsed = stopwatch.elapsedMilliseconds;
+      debugPrint(
+        'WAKE_TIMEOUT_FIRST_FRAME_MS $elapsed; ${controller.stats()}',
+      );
+      expect(server.heldRequests, greaterThan(0));
+      expect(elapsed, greaterThanOrEqualTo(1900));
+      expect(elapsed, lessThan(6000));
+      expect(controller.stats().wakeTimeouts, 1);
+    });
   });
 
   // Spec map-texture, "Maps hidden in a shown application sleep" (design D297
@@ -1004,19 +1104,65 @@ void main() {
           near(f.camera.zoom, camera.zoom),
     );
 
+    // Spec map-texture, "Complete frames after a wake", scenario "Kept frame
+    // until the first complete frame": the tiles of the camera set while the
+    // map is covered are held until the test releases them.
+    testWidgets('after the pop, the kept frame stays displayed until the '
+        'first complete frame', (tester) async {
+      setWakeFullFrameTimeoutForTesting(const Duration(seconds: 30));
+      addTearDown(() => setWakeFullFrameTimeoutForTesting(null));
+      final server = await _TileServer.start();
+      addTearDown(server.close);
+      final controller = await create(tester);
+      await tester.pumpWidget(routed(view(controller, const Size(400, 300))));
+      final idle = waitFor<MapIdle>(controller.events, (_) => true);
+      controller.loadStyleJson(server.tileStyle);
+      await idle;
+      await tester.pump();
+      final shown = controller.selectedFrame!;
+
+      await cover(tester, controller);
+      server.hold = true;
+      const last = MapCamera(latitude: 40, longitude: 100, zoom: 6);
+      controller.setCamera(last);
+      final displayed = <FrameCamera>[];
+      final sub = controller.frames.listen(displayed.add);
+      navigator.currentState!.pop();
+      await until(
+        tester,
+        () => controller.stats().wakePartialFramesHeld > 0,
+        'a partial frame after the wake',
+      );
+      final pumpUntil = DateTime.now().add(const Duration(milliseconds: 500));
+      while (DateTime.now().isBefore(pumpUntil)) {
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      expect(server.heldRequests, greaterThan(0));
+      expect(displayed, isEmpty);
+      expect(controller.selectedFrame?.frameId, shown.frameId);
+
+      final frame = displayedWith(controller, last);
+      server.release();
+      await frame;
+      await sub.cancel();
+      expect(controller.stats().wakeTimeouts, 0);
+    });
+
     testWidgets('a page over the map: no rendering, the display buffers are '
         'released except the displayed one, and the pop shows the latest '
         'camera with the displayed texture kept', (tester) async {
       final controller = await showRouted(tester);
       final events = <MapEvent>[];
       final sub = controller.events.listen(events.add);
-      final shown = controller.selectedFrame!;
       final idsBefore = List.of(controller.textureIds);
       final before = controller.stats();
       resetReleasedBuffersForTesting();
 
       await cover(tester, controller);
       final asleep = controller.stats();
+      // On Android a frame rendered before the sleep can be presented after
+      // showRouted returns.
+      final shown = controller.selectedFrame!;
       const last = MapCamera(latitude: 10, longitude: 20, zoom: 4);
       controller.setCamera(last);
       await Future<void>.delayed(const Duration(seconds: 3));

@@ -391,6 +391,17 @@ class MapTexture : public std::enable_shared_from_this<MapTexture> {
   void DrainFrameResults(int64_t service_start, int64_t service_ns);
   void HandleFrameResult(const mln_render_frame_result& result,
                          int64_t service_start, int64_t service_ns);
+  // Map thread: publishes the rendered frame in slot `index` to Dart.
+  void PublishFrame(int index, const FrameInfo& info);
+  // Map thread: keeps the partial frame in slot `index` unpublished while the
+  // hold after a wake lasts, in place of the frame kept before (design D304
+  // of the full-frame-after-wake change).
+  void KeepPartialFrame(int index, const FrameInfo& info);
+  // Map thread: releases the kept partial frame and its slot, if there is one.
+  void ReleaseKeptPartialFrame();
+  // Map thread: at the hold's deadline, ends the hold and publishes the kept
+  // partial frame, if there is one.
+  void EndHoldAtDeadline();
   // Map thread: runs the queued queries against the last rendered frame, with
   // no frame demand armed, and reports their results in order.
   void RunQueries();
@@ -526,6 +537,15 @@ class MapTexture : public std::enable_shared_from_this<MapTexture> {
   // Whether queries wait for the first frame after a wake, because the last
   // rendered view belongs to the released session.
   bool queries_wait_for_frame_ = false;
+  // Whether frames that MapLibre reports as partial are kept unpublished,
+  // from a wake until the first full frame or the deadline (steady clock, ns)
+  // (designs D303 and D304 of the full-frame-after-wake change).
+  bool holding_partial_ = false;
+  int64_t hold_deadline_ns_ = 0;
+  // The slot of the newest partial frame kept during the hold, or -1, and
+  // its frame's info.
+  int kept_partial_slot_ = -1;
+  FrameInfo kept_partial_info_{};
   TargetSize size_{};
   // The map's scale factor, at which its sessions render.
   double map_scale_factor_ = 1;
@@ -758,6 +778,11 @@ bool FinishAllReleasesForTesting(int64_t timeout_ms);
 // takes longer than a display refresh interval.
 enum class RenderAheadMode { kAuto, kNever, kAlways };
 void SetRenderAheadModeForTesting(RenderAheadMode mode);
+
+// For tests: how long after a wake maps keep partial frames unpublished at
+// most, in milliseconds, or a negative value for the default of 2 s (design
+// D306 of the full-frame-after-wake change).
+void SetWakeFullFrameTimeoutForTesting(int64_t timeout_ms);
 
 // For tests: the clock the map thread paces renders by and records render
 // starts with, in nanoseconds, or null for the steady clock.

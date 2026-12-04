@@ -1,6 +1,7 @@
 ## Unreleased
 
-- A map releases its renderer and display buffers while the app is shown but the map isn't, for example under a pushed page or in an `IndexedStack` child that isn't shown. When the map is shown again, it displays its last frame until it renders a new one; labels then fade in. A map under a dialog or another route that isn't opaque keeps rendering.
+- A map releases its renderer and display buffers while the app is shown but the map isn't, for example under a pushed page or in an `IndexedStack` child that isn't shown. When the map is shown again, it displays its last frame until it has rendered a new one with its tiles and overlays loaded, or for at most 2 s; labels then fade in. A map under a dialog or another route that isn't opaque keeps rendering.
+- Fixed: when the app was shown again, a map displayed frames without its overlays, such as polylines, and without the tiles it hadn't loaded yet, until it had loaded them again, in 0.2.0-beta.6. The map now stays empty until it has loaded them, for at most 2 s.
 
 ## 0.2.0-beta.6
 
