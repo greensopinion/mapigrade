@@ -11,13 +11,13 @@
 buffer_state.h     100.0      100.0      99.1
 command_queue.h    100.0      100.0     100.0
 feature_state.h    100.0      100.0     100.0
+frame_ground.h     100.0      100.0     100.0
 # overlay.h: in ComputeAnchor, a PlacementKind that is none of its three
 # values; map_texture_overlay_set_layers() rejects other placement kinds.
 overlay.h          100.0      100.0      99.5
 projection.h       100.0      100.0     100.0
 render_gate.h      100.0      100.0     100.0
 
-frame_ground.h     excluded  calls mln_map_projection_* functions, which core_tests doesn't define yet
 map_texture.cpp    excluded  links the FFI; map_texture_tests tests it
 map_texture.h      excluded  declares MapTexture, which links the FFI
 map_texture_api.cpp excluded links the FFI; map_texture_tests tests it
