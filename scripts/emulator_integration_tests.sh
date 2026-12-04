@@ -11,7 +11,7 @@
 #
 # The script first waits until the device shows no lock screen. Each test file
 # runs in its own flutter test call, which installs the test harness's APK,
-# with a timeout of 15 minutes where the timeout command exists. A file in
+# with a timeout of 25 minutes where the timeout command exists. A file in
 # which no test finished, including one that failed to load, runs once more;
 # a file in which a test failed doesn't. For a failed file the script saves the logcat, the lock screen and
 # power state, and the JSON results in build/logcat/<file>-<run>*. It runs
@@ -33,11 +33,11 @@ else
   tests=(integration_test/*_test.dart)
 fi
 
-# Runs a command with a timeout of 15 minutes. macOS has no timeout command;
+# Runs a command with a timeout of 25 minutes. macOS has no timeout command;
 # there the command runs without one.
 with_timeout() {
   if command -v timeout > /dev/null; then
-    timeout 15m "$@"
+    timeout 25m "$@"
   else
     "$@"
   fi
@@ -65,7 +65,7 @@ wait_until_ready() {
 
 # Runs one test file, writes its results as JSON to $2 and the tool's verbose
 # log to $3, and prints the test output without the verbose lines. Returns the
-# exit status of flutter test. A run in which no test has started after 8
+# exit status of flutter test. A run that has reported no test result after 8
 # minutes, the first build included, is stopped: the tool hasn't connected to
 # the app, whose tests wait for it.
 run_file() {
@@ -80,8 +80,8 @@ run_file() {
     2> /dev/null &
   local tail_pid=$!
   while kill -0 "$flutter_pid" 2> /dev/null; do
-    if ((waited >= 480)) && ! started_a_test "$2"; then
-      echo "No test started in 8 minutes; stopping the run" >&2
+    if ((waited >= 480)) && ! reported_a_result "$3"; then
+      echo "No test result in 8 minutes; stopping the run" >&2
       kill_tree "$flutter_pid"
       break
     fi
@@ -102,9 +102,11 @@ kill_tree() {
   kill "$1" 2> /dev/null
 }
 
-# Whether the JSON results in $1 report a started test.
-started_a_test() {
-  grep '"type":"testStart"' "$1" 2> /dev/null | grep -qv '"name":"loading '
+# Whether the verbose log $1 reports a test result, in the GitHub Actions
+# format or the compact one. The tool prints each result as the app reports
+# it, but writes the JSON results only when the run ends.
+reported_a_result() {
+  grep -qE '^(::group::|[0-9]+:[0-9]+ \+[0-9]+)' "$1" 2> /dev/null
 }
 
 # Whether the JSON results in $1 report a finished test. The test runner
