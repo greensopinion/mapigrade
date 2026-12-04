@@ -22,6 +22,7 @@
 #include "command_queue.h"
 #include "feature_state.h"
 #include "feature_state_fence.h"
+#include "frame_demand.h"
 #include "frame_ground.h"
 #include "frame_stats.h"
 #include "map_texture_api.h"
@@ -529,15 +530,7 @@ class MapTexture : public std::enable_shared_from_this<MapTexture> {
   // Whether queries wait for the first frame after a wake, because the last
   // rendered view belongs to the released session.
   bool queries_wait_for_frame_ = false;
-  // Whether frames that MapLibre reports as partial are kept unpublished,
-  // from a wake until the first full frame or the deadline (steady clock, ns)
-  // (designs D303 and D304 of the full-frame-after-wake change).
-  bool holding_partial_ = false;
-  int64_t hold_deadline_ns_ = 0;
-  // The slot of the newest partial frame kept during the hold, or -1, and
-  // its frame's info.
-  int kept_partial_slot_ = -1;
-  FrameInfo kept_partial_info_{};
+  WakeHold hold_;
   TargetSize size_{};
   // The map's scale factor, at which its sessions render.
   double map_scale_factor_ = 1;
@@ -589,17 +582,7 @@ class MapTexture : public std::enable_shared_from_this<MapTexture> {
   // and when Dart set it.
   int64_t applied_seq_ = 0;
   int64_t applied_set_at_ns_ = 0;
-  // The frame demand the map thread armed and hasn't received a result for:
-  // its token, the display slot it renders into, whether it renders ahead,
-  // and whether a resize reset the slots since it was armed.
-  bool demand_outstanding_ = false;
-  uint64_t demand_token_ = 0;
-  int demand_slot_ = -1;
-  bool demand_render_ahead_ = false;
-  bool demand_stale_ = false;
-  // Whether the last frame asked for another without a map update, as during
-  // a paint transition, so the next demand renders unconditionally.
-  bool repaint_wanted_ = false;
+  FrameDemand demand_;
 
   // The map snapshot generation that each camera command published, with the
   // camera's sequence number and when Dart set it. Written by the command's
