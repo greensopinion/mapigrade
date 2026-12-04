@@ -23,6 +23,7 @@
 #include "feature_state.h"
 #include "feature_state_fence.h"
 #include "frame_ground.h"
+#include "frame_stats.h"
 #include "map_texture_api.h"
 #include "mln.h"
 #include "overlay.h"
@@ -419,16 +420,9 @@ class MapTexture : public std::enable_shared_from_this<MapTexture> {
   // Map thread: acquires a free slot to render into, or returns -1 and
   // records the skipped render.
   int AcquireSlot();
-  // Map thread: records the stats of a render that is about to start.
-  void RecordRenderStart(int64_t start, bool render_ahead);
-  // Map thread: records the time of a service call that rendered a frame.
-  void RecordRender(int64_t start, int64_t elapsed);
   // Map thread: the frame of `result`, with the camera it was rendered with
   // and the sequence number of the newest camera command it includes.
   FrameInfo RenderedFrameInfo(const mln_render_frame_result& result);
-  // Before a frame-ready event: counts the camera-to-frame latency of the
-  // frame's camera if this is the first frame rendered with it.
-  void RecordCameraLatency(const FrameInfo& info);
   // Map thread: whether to render without waiting until Dart has chosen the
   // latest frame.
   bool RenderAhead();
@@ -659,10 +653,7 @@ class MapTexture : public std::enable_shared_from_this<MapTexture> {
   // once.
   std::atomic<bool> unknown_frame_reported_{false};
 
-  std::mutex stats_mutex_;
-  map_texture_stats stats_{};
-  // Guarded by stats_mutex_: the newest camera whose latency was counted.
-  int64_t latency_counted_seq_ = 0;
+  FrameStats frame_stats_;
   // Map thread: the acquired frame that each display slot holds, for a target
   // that renders into the buffers.
   std::array<mln_acquired_frame, kMaxBufferCount> held_frames_{};
