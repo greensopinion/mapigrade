@@ -710,7 +710,7 @@ void MapTexture::RunTargetTask(TargetTask task, bool wait) {
           // A replacement of the target doesn't end an outstanding demand,
           // which would otherwise render into the replacement, such as the
           // surface that a removed window is parked on.
-          if (session_ != MLN_HANDLE_NULL && demand_outstanding_) {
+          if (session_ != MLN_HANDLE_NULL && demand_.outstanding) {
             int64_t start = NowNs();
             EndDemands();
             DrainFrameResults(start, NowNs() - start);
@@ -722,7 +722,7 @@ void MapTexture::RunTargetTask(TargetTask task, bool wait) {
           buffers_.ReleaseQueued();
           waiting_for_buffer_.store(false);
           // The next demand renders the pending frame unconditionally.
-          repaint_wanted_ = true;
+          demand_.repaint_wanted = true;
         }));
   }
   Signal();
@@ -931,7 +931,7 @@ void MapTexture::Run() {
 // The map thread arms one frame demand at a time. The demand waits for the
 // map's next update, so a slot is taken for it as soon as one may be rendered.
 bool MapTexture::RenderWanted() {
-  if (demand_outstanding_ || session_ == MLN_HANDLE_NULL || gate_.paused()) {
+  if (demand_.outstanding || session_ == MLN_HANDLE_NULL || gate_.paused()) {
     return false;
   }
   if (auto* surface = target_->AsSurfaceTarget()) {
@@ -947,7 +947,7 @@ bool MapTexture::RunOnce() {
   // so does a buffer target's while it keeps a partial frame after a wake,
   // which Dart doesn't choose.
   if (render_now &&
-      (target_->AsSurfaceTarget() != nullptr || kept_partial_slot_ >= 0)) {
+      (target_->AsSurfaceTarget() != nullptr || hold_.kept_slot >= 0)) {
     // The wait parks in whole milliseconds, so the part of the wait below one
     // millisecond is slept here.
     int64_t remaining = IntervalRemainingNs();
@@ -962,8 +962,8 @@ bool MapTexture::RunOnce() {
     timeout_ms = std::clamp<int64_t>(until_ms, 0, timeout_ms);
   }
   if (settle_pending_) timeout_ms = std::min(timeout_ms, kSettleCheckMs);
-  if (holding_partial_) {
-    int64_t until_ms = (hold_deadline_ns_ - NowNs() + 999'999) / 1'000'000;
+  if (hold_.holding) {
+    int64_t until_ms = (hold_.deadline_ns - NowNs() + 999'999) / 1'000'000;
     timeout_ms = std::clamp<int64_t>(until_ms, 0, timeout_ms);
   }
   WaitForWake(timeout_ms);
@@ -1061,7 +1061,7 @@ bool MapTexture::AtRest() {
     return false;
   }
   return snapshot.fully_loaded && !snapshot.transition_in_progress &&
-         !snapshot.gesture_in_progress && !repaint_wanted_ &&
+         !snapshot.gesture_in_progress && !demand_.repaint_wanted &&
          rendered_update_generation_ >= snapshot.latest_render_update_generation;
 }
 
@@ -1336,7 +1336,7 @@ void MapTexture::ServiceUntil(const std::function<bool()>& done) {
       // after a replacement resumes a demand that waits for an update, so a
       // surface target gets the frame's id before this one too.
       if (auto* surface = target_->AsSurfaceTarget();
-          surface != nullptr && demand_outstanding_ && !demand_stale_) {
+          surface != nullptr && demand_.outstanding && !demand_.stale) {
         surface->WillRender(next_frame_id_);
       }
       mln_status status =
@@ -1367,13 +1367,13 @@ void MapTexture::DetachSession() {
   }
   mln_render_session_dispose(session_, nullptr);
   session_ = MLN_HANDLE_NULL;
-  if (demand_outstanding_ && !demand_stale_ && demand_slot_ >= 0) {
-    buffers_.Release(demand_slot_);
+  if (demand_.outstanding && !demand_.stale && demand_.slot >= 0) {
+    buffers_.Release(demand_.slot);
   }
-  demand_outstanding_ = false;
-  demand_slot_ = -1;
-  demand_stale_ = false;
-  repaint_wanted_ = true;
+  demand_.outstanding = false;
+  demand_.slot = -1;
+  demand_.stale = false;
+  demand_.repaint_wanted = true;
 }
 
 void MapTexture::DestroySession() {
@@ -1944,7 +1944,7 @@ void MapTexture::ApplyResize(const Viewport& viewport) {
     // released while their textures exist. The map thread requests no frame
     // before the replacement, so the session renders no frame into the
     // replaced set.
-    if (session_ != MLN_HANDLE_NULL && demand_outstanding_) EndDemands();
+    if (session_ != MLN_HANDLE_NULL && demand_.outstanding) EndDemands();
     ReleaseHeldFrames(true);
     buffers_.WithLock([buffer_target, this](int chosen) {
       buffer_target->SwapBuffersLocked(chosen);
@@ -1953,7 +1953,7 @@ void MapTexture::ApplyResize(const Viewport& viewport) {
     notify_after_resize_at_ns_ = NowNs() + kResizeSettledNs;
     buffers_ready_ = true;
     // The armed demand's slot belongs to the replaced set.
-    if (demand_outstanding_) demand_stale_ = true;
+    if (demand_.outstanding) demand_.stale = true;
   }
   size_ = size;
 
@@ -2072,7 +2072,7 @@ void MapTexture::ApplySleep(bool keep_displayed) {
   keeps_displayed_ = keep_displayed;
   attach_pending_ = false;
   queries_wait_for_frame_ = true;
-  holding_partial_ = false;
+  hold_.holding = false;
   DetachSession();
   if (auto* buffer_target = target_->AsBufferTarget()) {
     buffers_.WithLock([buffer_target, keep_displayed, this](int chosen) {
@@ -2102,8 +2102,8 @@ void MapTexture::ApplyWake() {
   // D303 and D304 of the full-frame-after-wake change).
   int64_t timeout_ms = wake_full_frame_timeout_ms.load();
   if (timeout_ms < 0) timeout_ms = kWakeFullFrameTimeoutMs;
-  holding_partial_ = true;
-  hold_deadline_ns_ = NowNs() + timeout_ms * 1'000'000;
+  hold_.holding = true;
+  hold_.deadline_ns = NowNs() + timeout_ms * 1'000'000;
   EnsureSession();
 }
 
@@ -2269,7 +2269,7 @@ void MapTexture::OnEvents(void* user_data, const mln_event_batch_view* events) {
 }
 
 void MapTexture::MaybeRender() {
-  if (demand_outstanding_ || session_ == MLN_HANDLE_NULL) return;
+  if (demand_.outstanding || session_ == MLN_HANDLE_NULL) return;
 
   // While paused, no demand is armed and ServiceDriver() renders nothing;
   // SetPaused(false) wakes the map thread to arm one.
@@ -2282,7 +2282,7 @@ void MapTexture::MaybeRender() {
     RenderIntoSurface(*surface);
     return;
   }
-  if (kept_partial_slot_ >= 0 && IntervalRemainingNs() > 0) return;
+  if (hold_.kept_slot >= 0 && IntervalRemainingNs() > 0) return;
   if (target_->AsBufferTarget()->RendersIntoBuffers()) {
     RenderIntoRing(*target_->AsBufferTarget());
   } else {
@@ -2388,9 +2388,9 @@ bool MapTexture::ArmDemand(int slot, bool render_ahead) {
   // After a frame that asked for another without a map update, as during a
   // paint transition, the next frame renders unconditionally.
   // A surface target's session presents every frame it renders.
-  demand.flags = repaint_wanted_ ? MLN_FRAME_DEMAND_FORCE
+  demand.flags = demand_.repaint_wanted ? MLN_FRAME_DEMAND_FORCE
                                  : MLN_FRAME_DEMAND_WAIT_FOR_UPDATE;
-  demand.token = ++demand_token_;
+  demand.token = ++demand_.token;
   mln_diagnostic diagnostic = NewDiagnostic();
   mln_status status =
       mln_render_session_demand_frame(session_, &demand, &diagnostic);
@@ -2401,10 +2401,7 @@ bool MapTexture::ArmDemand(int slot, bool render_ahead) {
     }
     return false;
   }
-  demand_outstanding_ = true;
-  demand_slot_ = slot;
-  demand_render_ahead_ = render_ahead;
-  demand_stale_ = false;
+  demand_.Armed(slot, render_ahead);
   return true;
 }
 
@@ -2414,7 +2411,7 @@ void MapTexture::ServiceDriver() {
   // until rendering resumes. An armed frame demand that waits counts as a
   // render that the pause deferred.
   if (!gate_.TryBeginRender()) {
-    if (demand_outstanding_) {
+    if (demand_.outstanding) {
       frame_stats_.Count(&map_texture_stats::paused_renders);
     }
     return;
@@ -2423,7 +2420,7 @@ void MapTexture::ServiceDriver() {
 
   if (auto* surface = target_->AsSurfaceTarget()) {
     // The id goes with the next frame the session presents.
-    if (demand_outstanding_ && !demand_stale_) {
+    if (demand_.outstanding && !demand_.stale) {
       surface->WillRender(next_frame_id_);
     }
   }
@@ -2584,14 +2581,14 @@ void MapTexture::RunQueries() {
   }
   RenderGateScope gate_scope(gate_);
 
-  if (demand_outstanding_) {
+  if (demand_.outstanding) {
     uint64_t rendered = rendered_results_;
-    bool repaint = repaint_wanted_;
+    bool repaint = demand_.repaint_wanted;
     int64_t start = NowNs();
     EndDemands();
     DrainFrameResults(start, NowNs() - start);
     // The demand armed next renders as the ended one would have.
-    if (rendered_results_ == rendered) repaint_wanted_ = repaint;
+    if (rendered_results_ == rendered) demand_.repaint_wanted = repaint;
   }
   const RenderedView view = *last_view();
 
@@ -2686,7 +2683,7 @@ void MapTexture::HandleFrameResult(const mln_render_frame_result& result,
     ++rendered_results_;
     // During the hold after a wake, queries wait for a published frame
     // (design D305 of the full-frame-after-wake change).
-    if (!holding_partial_) queries_wait_for_frame_ = false;
+    if (!hold_.holding) queries_wait_for_frame_ = false;
     rendered_update_generation_ = result.map_update_generation;
     const mln_map_view& view = result.view;
     std::lock_guard lock(rendered_view_mutex_);
@@ -2697,12 +2694,9 @@ void MapTexture::HandleFrameResult(const mln_render_frame_result& result,
                                   static_cast<double>(view.extent.height),
                                   ProjectionOf(result.frame_projection).matrix};
   }
-  if (!demand_outstanding_ || result.token != demand_token_) return;
-  demand_outstanding_ = false;
-  int index = demand_slot_;
-  bool stale = demand_stale_;
-  demand_slot_ = -1;
-  demand_stale_ = false;
+  FrameAction action = Classify(result, demand_, hold_);
+  if (action == FrameAction::kIgnore) return;
+  int index = demand_.End().slot;
 
   // A demand armed before a resize may render the update of the new size
   // into a frame that isn't published. A demand that waits for an update would
@@ -2710,8 +2704,8 @@ void MapTexture::HandleFrameResult(const mln_render_frame_result& result,
   // demand renders unconditionally.
   // The frame of a stale demand isn't published: the map thread acquires it
   // and releases it at once.
-  if (stale) {
-    repaint_wanted_ = true;
+  if (action == FrameAction::kDropStale) {
+    demand_.repaint_wanted = true;
     if (result.disposition == MLN_RENDER_RESULT_RENDERED) {
       if (auto* buffer_target = target_->AsBufferTarget()) {
         ReleaseFrame(AcquireNewestFrame(*buffer_target));
@@ -2719,16 +2713,14 @@ void MapTexture::HandleFrameResult(const mln_render_frame_result& result,
     }
     return;
   }
-  if (result.disposition != MLN_RENDER_RESULT_RENDERED) {
+  if (action == FrameAction::kRelease ||
+      action == FrameAction::kReleaseAndRecover) {
     if (index >= 0) buffers_.Release(index);
-    repaint_wanted_ = false;
-    if (result.disposition == MLN_RENDER_RESULT_TARGET_NOT_READY ||
-        result.disposition == MLN_RENDER_RESULT_FAILED) {
-      RecoverLostTarget();
-    }
+    demand_.repaint_wanted = false;
+    if (action == FrameAction::kReleaseAndRecover) RecoverLostTarget();
     return;
   }
-  repaint_wanted_ = result.needs_repaint;
+  demand_.repaint_wanted = result.needs_repaint;
   // The frame of the copy path, which is released after its copy.
   mln_acquired_frame copied_frame = MLN_HANDLE_NULL;
   if (auto* buffer_target = target_->AsBufferTarget();
@@ -2736,19 +2728,19 @@ void MapTexture::HandleFrameResult(const mln_render_frame_result& result,
     index = HoldRenderedFrame(*buffer_target);
     if (index < 0) {
       // The frame isn't published, so the next demand renders again.
-      repaint_wanted_ = true;
+      demand_.repaint_wanted = true;
       return;
     }
   } else if (buffer_target != nullptr) {
     copied_frame = AcquireNewestFrame(*buffer_target);
     if (copied_frame == MLN_HANDLE_NULL) {
       buffers_.Release(index);
-      repaint_wanted_ = true;
+      demand_.repaint_wanted = true;
       return;
     }
   }
 
-  frame_stats_.RecordRenderStart(service_start, demand_render_ahead_,
+  frame_stats_.RecordRenderStart(service_start, demand_.render_ahead,
                                  render_waited_for_display_, selected_at_ns_);
   render_waited_for_display_ = false;
   frame_stats_.RecordRender(last_render_start_ns_, service_start, service_ns);
@@ -2781,12 +2773,12 @@ void MapTexture::HandleFrameResult(const mln_render_frame_result& result,
             : frame_cost_avg_ns_ + (cost - frame_cost_avg_ns_) / 8;
   }
 
-  if (holding_partial_) {
-    if (result.mode == MLN_RENDER_MODE_PARTIAL) {
-      KeepPartialFrame(index, info);
-      return;
-    }
-    holding_partial_ = false;
+  if (action == FrameAction::kKeepPartial) {
+    KeepPartialFrame(index, info);
+    return;
+  }
+  if (action == FrameAction::kEndHoldAndPublish) {
+    hold_.holding = false;
     ReleaseKeptPartialFrame();
   }
   PublishFrame(index, info);
@@ -2813,13 +2805,13 @@ void MapTexture::PublishFrame(int index, const FrameInfo& info) {
 
 void MapTexture::KeepPartialFrame(int index, const FrameInfo& info) {
   ReleaseKeptPartialFrame();
-  kept_partial_slot_ = index;
-  kept_partial_info_ = info;
+  hold_.kept_slot = index;
+  hold_.kept_info = info;
   frame_stats_.Count(&map_texture_stats::wake_partial_frames_held);
 }
 
 void MapTexture::ReleaseKeptPartialFrame() {
-  int slot = std::exchange(kept_partial_slot_, -1);
+  int slot = std::exchange(hold_.kept_slot, -1);
   if (slot < 0) return;
   if (held_frames_[slot] != MLN_HANDLE_NULL) {
     ReleaseFrame(held_frames_[slot]);
@@ -2829,11 +2821,11 @@ void MapTexture::ReleaseKeptPartialFrame() {
 }
 
 void MapTexture::EndHoldAtDeadline() {
-  if (!holding_partial_ || NowNs() < hold_deadline_ns_) return;
-  holding_partial_ = false;
+  if (!hold_.DeadlinePassed(NowNs())) return;
+  hold_.holding = false;
   frame_stats_.Count(&map_texture_stats::wake_timeouts);
-  int slot = std::exchange(kept_partial_slot_, -1);
-  if (slot >= 0) PublishFrame(slot, kept_partial_info_);
+  int slot = std::exchange(hold_.kept_slot, -1);
+  if (slot >= 0) PublishFrame(slot, hold_.kept_info);
 }
 
 mln_acquired_frame MapTexture::AcquireNewestFrame(BufferRenderTarget& target) {
