@@ -69,6 +69,8 @@ enum class PlacementKind : int32_t {
   kBelowLayer = 1,
   kTop = 2,
 };
+inline constexpr int32_t kLastPlacementKind =
+    static_cast<int32_t>(PlacementKind::kTop);
 
 struct Placement {
   PlacementKind kind = PlacementKind::kBelowLabels;

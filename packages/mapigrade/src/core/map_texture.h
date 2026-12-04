@@ -18,6 +18,7 @@
 #include <map>
 #include <set>
 
+#include "abi_conversion.h"
 #include "buffer_state.h"
 #include "command_queue.h"
 #include "feature_state.h"
@@ -36,13 +37,6 @@ struct StyleLayerInfo {
   std::string id;
   std::string type;
   std::string source;
-};
-
-// Headers for requests whose URL matches the glob `url`.
-struct HttpHeaderRule {
-  std::string url;
-  // Names and values.
-  std::vector<std::pair<std::string, std::string>> headers;
 };
 
 // A rendered feature query: the corners of the queried area, and the options.
