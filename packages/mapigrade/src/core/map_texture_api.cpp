@@ -6,12 +6,11 @@
 #include <memory>
 #include <mutex>
 #include <optional>
-#include <set>
 #include <string>
-#include <unordered_map>
 #include <vector>
 
 #include "abi_conversion.h"
+#include "map_registry.h"
 #include "map_texture.h"
 
 namespace {
@@ -22,7 +21,7 @@ std::optional<std::string> Optional(const char* text) {
 }
 
 using map_texture::MapTexture;
-using map_texture::SleepKind;
+using map_texture::MapRegistry;
 using map_texture::abi::CameraOf;
 using map_texture::abi::GestureInputOf;
 using map_texture::abi::GestureOptionsOf;
@@ -32,53 +31,10 @@ using map_texture::abi::ReadHeaderRules;
 using map_texture::abi::ValidDuration;
 using map_texture::abi::ValidMode;
 
-// Live maps by handle. A disposed handle is removed, so later calls with it
-// find nothing and return MAP_TEXTURE_ERROR_DISPOSED.
-std::mutex registry_mutex;
-std::unordered_map<int64_t, std::shared_ptr<MapTexture>>& Registry() {
-  static auto* registry =
-      new std::unordered_map<int64_t, std::shared_ptr<MapTexture>>();
+MapRegistry<MapTexture>& Registry() {
+  static auto* registry = new MapRegistry<MapTexture>();
   return *registry;
 }
-int64_t next_handle = 1;
-// Guarded by registry_mutex.
-bool all_paused = false;
-// Whether all maps sleep, and the engines whose maps sleep (design D290 of the
-// sleep-maps-when-hidden change); guarded by registry_mutex.
-bool all_asleep = false;
-std::set<int64_t>& AsleepEngines() {
-  static auto* engines = new std::set<int64_t>();
-  return *engines;
-}
-// The maps that Dart reports hidden in their application (design D297 of the
-// light-sleep-when-covered change); guarded by registry_mutex.
-std::set<int64_t>& HiddenMaps() {
-  static auto* maps = new std::set<int64_t>();
-  return *maps;
-}
-SleepKind SleepKindLocked(int64_t handle, int64_t engine) {
-  if (all_asleep || AsleepEngines().count(engine) > 0) {
-    return SleepKind::kKeepNothing;
-  }
-  if (HiddenMaps().count(handle) > 0) return SleepKind::kKeepDisplayed;
-  return SleepKind::kAwake;
-}
-
-// Applies the sleep state to every live map. The calls run outside the lock,
-// because a target's WillSleep() can wait for the map thread.
-void ApplySleepStates() {
-  std::vector<std::pair<std::shared_ptr<MapTexture>, SleepKind>> maps;
-  {
-    std::lock_guard lock(registry_mutex);
-    for (auto& [handle, texture] : Registry()) {
-      maps.emplace_back(texture, SleepKindLocked(handle, texture->engine()));
-    }
-  }
-  for (auto& [texture, kind] : maps) texture->SetSleep(kind);
-}
-// The maximum size in bytes of the tile cache for maps created next, or -1 if
-// Dart hasn't set one; guarded by registry_mutex.
-int64_t maximum_cache_size = -1;
 
 int32_t StatusCode(mln_status status) {
   if (status == MLN_STATUS_OK) return MAP_TEXTURE_OK;
@@ -86,61 +42,26 @@ int32_t StatusCode(mln_status status) {
 }
 
 std::shared_ptr<MapTexture> Find(int64_t handle) {
-  std::lock_guard lock(registry_mutex);
-  auto it = Registry().find(handle);
-  return it == Registry().end() ? nullptr : it->second;
+  return Registry().Find(handle);
 }
 
 }  // namespace
 
 namespace map_texture {
 
-void SetAllPaused(bool paused) {
-  std::lock_guard lock(registry_mutex);
-  all_paused = paused;
-  for (auto& [handle, texture] : Registry()) texture->SetPaused(paused);
-}
+void SetAllPaused(bool paused) { Registry().SetAllPaused(paused); }
 
-void SetAllAsleep(bool asleep) {
-  {
-    std::lock_guard lock(registry_mutex);
-    all_asleep = asleep;
-  }
-  ApplySleepStates();
-}
+void SetAllAsleep(bool asleep) { Registry().SetAllAsleep(asleep); }
 
 void SetEngineAsleep(int64_t engine, bool asleep) {
-  {
-    std::lock_guard lock(registry_mutex);
-    if (asleep) {
-      AsleepEngines().insert(engine);
-    } else {
-      AsleepEngines().erase(engine);
-    }
-  }
-  ApplySleepStates();
+  Registry().SetEngineAsleep(engine, asleep);
 }
 
-void ReduceAllMemoryUse() {
-  std::lock_guard lock(registry_mutex);
-  for (auto& [handle, texture] : Registry()) texture->ReduceMemoryUse();
-}
+void ReduceAllMemoryUse() { Registry().ReduceAllMemoryUse(); }
 
 void DisposeEngineMaps(int64_t engine) {
-  std::vector<std::shared_ptr<MapTexture>> textures;
-  {
-    std::lock_guard lock(registry_mutex);
-    AsleepEngines().erase(engine);
-    for (auto it = Registry().begin(); it != Registry().end();) {
-      if (it->second->engine() == engine) {
-        HiddenMaps().erase(it->first);
-        textures.push_back(std::move(it->second));
-        it = Registry().erase(it);
-      } else {
-        ++it;
-      }
-    }
-  }
+  std::vector<std::shared_ptr<MapTexture>> textures =
+      Registry().RemoveEngine(engine);
   // Outside the lock, as in map_texture_dispose().
   for (auto& texture : textures) texture->Dispose();
   // The textures are unregistered while the engine is attached, including
@@ -189,23 +110,13 @@ int64_t map_texture_create(int64_t engine, double pixel_ratio,
     owned = map_texture::OwnedCamera{
         *camera, static_cast<uint32_t>(initial_camera->fields), *camera_limits};
   }
-  int64_t handle;
-  std::optional<uint64_t> cache_size;
-  {
-    std::lock_guard lock(registry_mutex);
-    handle = next_handle++;
-    if (maximum_cache_size >= 0) cache_size = maximum_cache_size;
-  }
+  auto reservation = Registry().Reserve();
+  int64_t handle = reservation.handle;
   auto texture = MapTexture::Create(handle, engine, pixel_ratio, copy_free != 0,
-                                    cache_size, std::move(rules), callback,
-                                    &error, owned);
+                                    reservation.cache_size, std::move(rules),
+                                    callback, &error, owned);
   if (!texture) return fail(MAP_TEXTURE_ERROR_CREATE_FAILED, error);
-  std::lock_guard lock(registry_mutex);
-  // The map can't have rendered yet: its render session is attached by the
-  // first resize, which needs the handle returned here.
-  if (all_paused) texture->SetPaused(true);
-  texture->SetSleep(SleepKindLocked(handle, engine));
-  Registry()[handle] = std::move(texture);
+  Registry().Add(handle, std::move(texture));
   return handle;
 }
 
@@ -213,8 +124,7 @@ void map_texture_string_free(char* string) { std::free(string); }
 
 int32_t map_texture_set_maximum_cache_size(int64_t bytes) {
   if (bytes < 0) return MAP_TEXTURE_ERROR_INVALID_ARGUMENT;
-  std::lock_guard lock(registry_mutex);
-  maximum_cache_size = bytes;
+  Registry().SetMaximumCacheSize(bytes);
   return MAP_TEXTURE_OK;
 }
 
@@ -570,21 +480,9 @@ int32_t map_texture_set_display_refresh_rate(int64_t handle, double hz) {
 }
 
 int32_t map_texture_set_hidden(int64_t handle, int32_t hidden) {
-  std::shared_ptr<MapTexture> texture;
-  SleepKind kind;
-  {
-    std::lock_guard lock(registry_mutex);
-    auto it = Registry().find(handle);
-    if (it == Registry().end()) return MAP_TEXTURE_ERROR_DISPOSED;
-    texture = it->second;
-    if (hidden != 0) {
-      HiddenMaps().insert(handle);
-    } else {
-      HiddenMaps().erase(handle);
-    }
-    kind = SleepKindLocked(handle, texture->engine());
+  if (!Registry().SetHidden(handle, hidden != 0)) {
+    return MAP_TEXTURE_ERROR_DISPOSED;
   }
-  texture->SetSleep(kind);
   return MAP_TEXTURE_OK;
 }
 
@@ -685,15 +583,8 @@ int32_t map_texture_at_rest_for_testing(int64_t handle) {
 }
 
 int32_t map_texture_dispose(int64_t handle) {
-  std::shared_ptr<MapTexture> texture;
-  {
-    std::lock_guard lock(registry_mutex);
-    auto it = Registry().find(handle);
-    if (it == Registry().end()) return MAP_TEXTURE_ERROR_DISPOSED;
-    texture = std::move(it->second);
-    Registry().erase(it);
-    HiddenMaps().erase(handle);
-  }
+  std::shared_ptr<MapTexture> texture = Registry().Remove(handle);
+  if (!texture) return MAP_TEXTURE_ERROR_DISPOSED;
   texture->Dispose();
   return MAP_TEXTURE_OK;
 }
