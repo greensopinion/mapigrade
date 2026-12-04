@@ -11,6 +11,7 @@ using map_texture::BufferState;
 using map_texture::Command;
 using map_texture::CommandQueue;
 using map_texture::FrameInfo;
+using ImageResult = map_texture::BufferState::ImageResult;
 using Slot = map_texture::BufferState::Slot;
 
 namespace {
@@ -21,8 +22,12 @@ FrameInfo Frame(uint64_t id) {
   return info;
 }
 
+BufferState::Presented PresentSlot(BufferState& state, int index) {
+  return state.Present(index, [](const BufferState::Presented&) {});
+}
+
 int PresentIndex(BufferState& state, int index) {
-  return state.Present(index, [](const BufferState::Presented&) {}).index;
+  return PresentSlot(state, index).index;
 }
 
 // Acquires slot `index`, as the map thread does, and publishes frame `id`
@@ -399,6 +404,181 @@ TEST(ReduceMemoryUseKeepsOrder) {
   CHECK(commands[2].kind == Command::Kind::kResize);
   CHECK(commands[3].kind == Command::Kind::kReduceMemoryUse);
   CHECK(commands[4].viewport.logical_width == 200);
+}
+
+// The result of OnImage for frame `frame_id`, with the slot it published or
+// -1, its frame id or 0, whether a slot expected the frame, and the slot that
+// took the image or -1.
+struct Image {
+  ImageResult result;
+  int index = -1;
+  uint64_t frame_id = 0;
+  bool known = false;
+  int took = -1;
+};
+
+Image ImageArrives(BufferState& state, uint64_t frame_id) {
+  Image image{};
+  FrameInfo info;
+  image.result = state.OnImage(frame_id, &image.index, &info, &image.known,
+                               [&image](int index) { image.took = index; });
+  image.frame_id = info.frame_id;
+  return image;
+}
+
+// Acquires a free slot, expects frame `id` in it and queues the frame before
+// its image arrives, as the Android map thread does. Returns the slot.
+int QueueFrame(BufferState& state, uint64_t id) {
+  int index = state.AcquireFree(-1);
+  state.Expect(index, id);
+  CHECK(!state.Queue(index, Frame(id)));
+  return index;
+}
+
+// The slot that WithLock reports as chosen last.
+int ChosenLast(BufferState& state) {
+  int chosen = -2;
+  state.WithLock([&chosen](int index) { chosen = index; });
+  return chosen;
+}
+
+TEST(ConfigureSetsTheSlotCountAndReleaseRule) {
+  BufferState state;
+  state.Configure(2, BufferState::ReleaseRule::kLaterChoices);
+  CHECK(PublishAt(state, 0, 1));
+  CHECK(state.SelectNewest() == 0);
+  CHECK(PublishAt(state, 1, 2));
+  CHECK(state.AcquireFree(-1) == -1);
+  // With kLaterChoices, presenting the later choice frees nothing.
+  CHECK(state.SelectNewest() == 1);
+  CHECK(PresentIndex(state, 1) == 1);
+  CHECK(state.slot(0) == Slot::kHeld);
+}
+
+TEST(AcquireFreeIgnoresACurrentSlotThatIsNotFreeOrOutOfRange) {
+  BufferState state;
+  CHECK(state.AcquireFree(map_texture::kBufferCount) == 0);
+  CHECK(state.AcquireFree(0) == 1);
+  CHECK(state.AcquireFree(-1) == 2);
+}
+
+TEST(ReleaseFreesOnlyARenderingSlot) {
+  BufferState state;
+  CHECK(PublishAt(state, 0, 1));
+  state.Release(0);
+  CHECK(state.slot(0) == Slot::kReady);
+  CHECK(state.info(0).frame_id == 1);
+}
+
+TEST(QueuedFrameIsPublishedWhenItsImageArrives) {
+  BufferState state(map_texture::kChoiceReleasedBufferCount,
+                    BufferState::ReleaseRule::kLaterChoices);
+  int index = QueueFrame(state, 1);
+  CHECK(state.slot(index) == Slot::kQueued);
+  CHECK(!state.LatestReadyChosen());
+  Image image = ImageArrives(state, 1);
+  CHECK(image.result == ImageResult::kPublished);
+  CHECK(image.index == index && image.took == index);
+  CHECK(image.frame_id == 1 && image.known);
+  CHECK(state.slot(index) == Slot::kReady);
+}
+
+TEST(ImageBeforeQueueIsPublishedByQueue) {
+  BufferState state(map_texture::kChoiceReleasedBufferCount,
+                    BufferState::ReleaseRule::kLaterChoices);
+  int index = state.AcquireFree(-1);
+  state.Expect(index, 1);
+  Image early = ImageArrives(state, 1);
+  CHECK(early.result == ImageResult::kEarly);
+  CHECK(early.took == index && early.index == -1);
+  // A second image of the frame finds no slot that waits for it.
+  Image again = ImageArrives(state, 1);
+  CHECK(again.result == ImageResult::kUnknown && again.known && again.took == -1);
+  CHECK(state.slot(index) == Slot::kRendering);
+  CHECK(state.Queue(index, Frame(1)));
+  CHECK(state.slot(index) == Slot::kReady);
+}
+
+TEST(ImageOfAFrameThatNoSlotExpectsIsUnknown) {
+  BufferState state(map_texture::kChoiceReleasedBufferCount,
+                    BufferState::ReleaseRule::kLaterChoices);
+  Image never = ImageArrives(state, 5);
+  CHECK(never.result == ImageResult::kUnknown && !never.known);
+  int index = QueueFrame(state, 5);
+  // An earlier frame id doesn't lower the newest expected one.
+  int other = state.AcquireFree(-1);
+  state.Expect(other, 3);
+  state.Release(other);
+  state.WithLock([&](int) { state.ResetLocked(); });
+  CHECK(state.slot(index) == Slot::kFree);
+  Image after_reset = ImageArrives(state, 4);
+  CHECK(after_reset.result == ImageResult::kUnknown && after_reset.known);
+}
+
+TEST(ExpectAndQueueIgnoreASlotThatIsNotRendering) {
+  BufferState state(map_texture::kChoiceReleasedBufferCount,
+                    BufferState::ReleaseRule::kLaterChoices);
+  state.Expect(0, 7);
+  CHECK(!state.Queue(0, Frame(7)));
+  CHECK(state.slot(0) == Slot::kFree);
+  CHECK(!ImageArrives(state, 7).known);
+}
+
+TEST(PublishedImageFreesOlderQueuedFrames) {
+  BufferState state(map_texture::kChoiceReleasedBufferCount,
+                    BufferState::ReleaseRule::kLaterChoices);
+  int first = QueueFrame(state, 1);
+  int second = QueueFrame(state, 2);
+  int third = QueueFrame(state, 3);
+  CHECK(ImageArrives(state, 2).result == ImageResult::kPublished);
+  CHECK(state.slot(first) == Slot::kFree);
+  CHECK(state.slot(second) == Slot::kReady);
+  CHECK(state.slot(third) == Slot::kQueued);
+}
+
+TEST(ReleaseQueuedFreesOnlyQueuedSlots) {
+  BufferState state(map_texture::kChoiceReleasedBufferCount,
+                    BufferState::ReleaseRule::kLaterChoices);
+  CHECK(PublishAt(state, 0, 1));
+  int queued = QueueFrame(state, 2);
+  int rendering = state.AcquireFree(-1);
+  state.ReleaseQueued();
+  CHECK(state.slot(0) == Slot::kReady);
+  CHECK(state.slot(queued) == Slot::kFree);
+  CHECK(state.slot(rendering) == Slot::kRendering);
+}
+
+TEST(PresentOfASlotThatDartDidNotChooseReturnsNothing) {
+  BufferState state;
+  CHECK(PublishAt(state, 0, 1));
+  CHECK(PresentIndex(state, 0) == -1);
+  CHECK(PresentIndex(state, -1) == -1);
+  CHECK(PresentIndex(state, map_texture::kBufferCount) == -1);
+  CHECK(state.SelectNewest() == 0);
+  auto first = PresentSlot(state, 0);
+  CHECK(first.index == 0 && first.is_new && first.info.frame_id == 1);
+  auto again = PresentSlot(state, 0);
+  CHECK(again.index == 0 && !again.is_new && again.display_time_us == 0);
+}
+
+TEST(PresentKeepsASlotThatDartChoseLater) {
+  BufferState state;
+  CHECK(PublishAt(state, 0, 1));
+  CHECK(state.SelectNewest() == 0);
+  CHECK(PublishAt(state, 1, 2));
+  CHECK(state.SelectNewest() == 1);
+  CHECK(PresentIndex(state, 0) == 0);
+  CHECK(state.slot(1) == Slot::kHeld);
+  CHECK(PresentIndex(state, 1) == 1);
+  CHECK(state.slot(0) == Slot::kFree);
+}
+
+TEST(WithLockReportsTheSlotChosenLast) {
+  BufferState state;
+  CHECK(ChosenLast(state) == -1);
+  CHECK(PublishAt(state, 0, 1));
+  CHECK(state.SelectNewest() == 0);
+  CHECK(ChosenLast(state) == 0);
 }
 
 }  // namespace
