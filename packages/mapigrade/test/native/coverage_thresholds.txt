@@ -12,6 +12,9 @@ abi_conversion.h   100.0      100.0     100.0
 buffer_state.h     100.0      100.0      99.1
 command_queue.h    100.0      100.0     100.0
 feature_state.h    100.0      100.0     100.0
+# feature_state_fence.h: in Completed, the retry of the compare-exchange,
+# which runs only while another thread completes a command at the same time.
+feature_state_fence.h  94.7      100.0      92.8
 frame_ground.h     100.0      100.0     100.0
 # overlay.h: in ComputeAnchor, a PlacementKind that is none of its three
 # values; map_texture_overlay_set_layers() rejects other placement kinds.
@@ -19,7 +22,6 @@ overlay.h          100.0      100.0      99.5
 projection.h       100.0      100.0     100.0
 render_gate.h      100.0      100.0     100.0
 
-feature_state_fence.h excluded tested by the next commit
 map_texture.cpp    excluded  links the FFI; map_texture_tests tests it
 map_texture.h      excluded  declares MapTexture, which links the FFI
 map_texture_api.cpp excluded links the FFI; map_texture_tests tests it

@@ -65,6 +65,7 @@ add_executable(core_tests
   core/projection_test.cpp
   core/overlay_test.cpp
   core/feature_state_test.cpp
+  core/feature_state_fence_test.cpp
   core/frame_ground_test.cpp
   core/fake_projection.cpp)
 target_include_directories(core_tests PRIVATE ${CORE_DIR})
