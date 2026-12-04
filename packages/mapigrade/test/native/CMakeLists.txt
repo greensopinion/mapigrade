@@ -63,7 +63,9 @@ add_executable(core_tests
   core/render_gate_test.cpp
   core/projection_test.cpp
   core/overlay_test.cpp
-  core/feature_state_test.cpp)
+  core/feature_state_test.cpp
+  core/frame_ground_test.cpp
+  core/fake_projection.cpp)
 target_include_directories(core_tests PRIVATE ${CORE_DIR})
 target_compile_options(core_tests PRIVATE -Wall -Wextra -Werror
                        -F${FFI_FRAMEWORK_DIR})
