@@ -12,6 +12,11 @@
 
 namespace map_texture {
 
+// How a map sleeps (design D297 of the light-sleep-when-covered change). A map
+// that is hidden in its shown application keeps the frame that Dart displays;
+// a map whose application is hidden keeps nothing.
+enum class SleepKind { kAwake, kKeepDisplayed, kKeepNothing };
+
 class RenderGate {
  public:
   // Map thread. Returns false while paused. Otherwise marks a render as in
