@@ -2285,6 +2285,12 @@ int64_t CreateOverlayMap() {
   map_texture_resize(handle, 120, 90, 2.0);
   map_texture_set_camera(handle, 0, 0, kQueryZoom, 0, 1);
   CHECK(WaitForStyleLoaded());
+  // The style-loaded event comes from the runtime's event thread, so the map
+  // thread may update the camera after it; the calls that the test records
+  // start after that update.
+  CHECK(WaitFor([] {
+    return !ffi_wrappers::CallNames("mln_map_update_camera").empty();
+  }));
   ffi_wrappers::Reset();
   return handle;
 }
