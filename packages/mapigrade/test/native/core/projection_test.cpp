@@ -1,10 +1,14 @@
 // Tests of projection.h.
+#include <array>
 #include <cmath>
+#include <optional>
 
 #include "check.h"
 #include "projection.h"
 
 using map_texture::Camera;
+using map_texture::RenderedView;
+using map_texture::ScreenPoint;
 using map_texture::WorldPoint;
 
 namespace {
@@ -83,6 +87,60 @@ TEST(ScreenBoundsContainRotatedCorners) {
   CHECK(std::abs(box.max.x - (50 + std::sqrt(2.0))) < kTolerance);
   CHECK(std::abs(box.min.y - (50 - std::sqrt(2.0))) < kTolerance);
   CHECK(std::abs(box.max.y - (50 + std::sqrt(2.0))) < kTolerance);
+}
+
+// A column-major matrix with clip x = 2x - 1, clip y = 1 - 2y and clip w = 1,
+// so that a frame draws world (x, y) at (x * width, y * height).
+std::array<double, 16> WorldToScreenFractionMatrix() {
+  std::array<double, 16> m{};
+  m[0] = 2;
+  m[12] = -1;
+  m[5] = -2;
+  m[13] = 1;
+  m[15] = 1;
+  return m;
+}
+
+bool Near(ScreenPoint p, double x, double y) {
+  return std::abs(p.x - x) < kTolerance && std::abs(p.y - y) < kTolerance;
+}
+
+TEST(MatrixScreenPositionUsesTheMatrix) {
+  auto m = WorldToScreenFractionMatrix();
+  auto p = map_texture::MatrixScreenPosition(m, 200, 100, 0.5, {0.25, 0.75});
+  CHECK(p && Near(*p, 50, 75));
+  // The copy of the point nearest the center x 0.9 is at x 1.05.
+  auto wrapped = map_texture::MatrixScreenPosition(m, 200, 100, 0.9, {0.05, 0.5});
+  CHECK(wrapped && Near(*wrapped, 210, 50));
+  // And the copy nearest 0.1 of x 0.95 is at -0.05.
+  auto west = map_texture::MatrixScreenPosition(m, 200, 100, 0.1, {0.95, 0.5});
+  CHECK(west && Near(*west, -10, 50));
+}
+
+TEST(MatrixScreenPositionIsNothingBehindTheCamera) {
+  auto m = WorldToScreenFractionMatrix();
+  m[15] = -1;
+  CHECK(!map_texture::MatrixScreenPosition(m, 200, 100, 0.5, {0.5, 0.5}));
+  m[15] = 0;
+  CHECK(!map_texture::MatrixScreenPosition(m, 200, 100, 0.5, {0.5, 0.5}));
+}
+
+TEST(MatrixScreenBoundsContainTheCorners) {
+  RenderedView view{{0, 0, 3, 0}, 200, 100, WorldToScreenFractionMatrix()};
+  const WorldPoint corners[4] = {{0.5, 0.2}, {0.4, 0.6}, {0.7, 0.3}, {0.6, 0.1}};
+  auto box = map_texture::MatrixScreenBounds(view, corners);
+  CHECK(box && Near(box->min, 80, 10) && Near(box->max, 140, 60));
+}
+
+TEST(MatrixScreenBoundsAreNothingWithACornerBehindTheCamera) {
+  // Clip w = x - 0.45: corners west of x 0.45 are behind the camera.
+  RenderedView view{{0, 0, 3, 0}, 200, 100, WorldToScreenFractionMatrix()};
+  view.matrix[3] = 1;
+  view.matrix[15] = -0.45;
+  const WorldPoint in_front[4] = {{0.5, 0.2}, {0.6, 0.2}, {0.6, 0.3}, {0.5, 0.3}};
+  CHECK(map_texture::MatrixScreenBounds(view, in_front).has_value());
+  const WorldPoint one_behind[4] = {{0.5, 0.2}, {0.6, 0.2}, {0.6, 0.3}, {0.4, 0.3}};
+  CHECK(!map_texture::MatrixScreenBounds(view, one_behind));
 }
 
 }  // namespace
