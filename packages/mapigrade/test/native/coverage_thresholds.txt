@@ -7,7 +7,7 @@
 #
 # file             lines  functions  branches
 buffer_state.h      91.0       86.9      85.7
-command_queue.h     38.4       41.6     100.0
+command_queue.h    100.0      100.0     100.0
 feature_state.h    100.0      100.0      82.5
 overlay.h           99.1      100.0      85.5
 projection.h        52.5       66.6     100.0
