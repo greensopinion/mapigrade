@@ -1,6 +1,6 @@
-# The analyzer, the Dart unit tests and the C++ core tests, on every pull
-# request and every push to main (designs D256 to D260 of the
-# ci-unit-and-core-tests change).
+# The analyzer, the Dart unit tests, the C++ core tests and their coverage, on
+# every pull request and every push to main (designs D256 to D260 of the
+# ci-unit-and-core-tests change, and D310 of the extract-core-units change).
 name: Tests
 
 on:
@@ -61,3 +61,5 @@ jobs:
       - name: Run the core tests
         working-directory: packages/mapigrade
         run: ctest --test-dir build/native-tests --output-on-failure
+      - name: Check the coverage of the core units
+        run: scripts/native_coverage.sh

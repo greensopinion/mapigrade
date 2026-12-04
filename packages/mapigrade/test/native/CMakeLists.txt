@@ -2,7 +2,7 @@
 #   cmake -S test/native -B build/native-tests && cmake --build build/native-tests
 #   ctest --test-dir build/native-tests --output-on-failure
 #
-# core_tests covers the parts that don't call MapLibre. map_texture_tests runs
+# core_tests covers the header-only units in src/core/. map_texture_tests runs
 # MapTexture on the real MapLibre Native FFI with headless Metal targets, and
 # ffi_headless_test checks that the FFI renders headless (design D187 of the
 # adopt-ffi-core-executor change). Both link against the macOS slice of the
@@ -17,10 +17,6 @@ set(CMAKE_OBJCXX_STANDARD 20)
 set(CMAKE_OSX_ARCHITECTURES arm64)
 
 set(CORE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../src/core)
-
-add_executable(core_tests core_tests.cpp)
-target_include_directories(core_tests PRIVATE ${CORE_DIR})
-target_compile_options(core_tests PRIVATE -Wall -Wextra -Werror)
 
 set(FFI_REPO_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/../../../..)
 # scripts/fetch_ffi_release.sh unpacks the pinned FFI into a directory named
@@ -55,6 +51,23 @@ if(EXISTS ${FFI_XCFRAMEWORK}/macos-arm64)
   set(FFI_FRAMEWORK_DIR ${FFI_XCFRAMEWORK}/macos-arm64)
 else()
   set(FFI_FRAMEWORK_DIR ${FFI_XCFRAMEWORK}/macos-arm64_x86_64)
+endif()
+
+# core_tests compiles with the FFI's headers and doesn't link the FFI; it
+# defines the few FFI functions that its units call (design D311 of the
+# extract-core-units change).
+add_executable(core_tests core_tests.cpp)
+target_include_directories(core_tests PRIVATE ${CORE_DIR})
+target_compile_options(core_tests PRIVATE -Wall -Wextra -Werror
+                       -F${FFI_FRAMEWORK_DIR})
+
+# scripts/native_coverage.sh builds with this option and reads the coverage of
+# the header-only units in src/core/.
+option(MAPIGRADE_COVERAGE "Build core_tests with source-based coverage" OFF)
+if(MAPIGRADE_COVERAGE)
+  target_compile_options(core_tests PRIVATE -fprofile-instr-generate
+                         -fcoverage-mapping)
+  target_link_options(core_tests PRIVATE -fprofile-instr-generate)
 endif()
 
 # Compiles and links `target` against the FFI framework and Metal.
