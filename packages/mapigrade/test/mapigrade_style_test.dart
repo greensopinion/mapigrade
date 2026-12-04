@@ -155,29 +155,39 @@ void main() {
       );
     });
 
-    test('invalid arguments throw without a call to the map', () {
+    test('invalid arguments complete the Future with an ArgumentError, '
+        'without a call to the map', () async {
       final style = controller.style;
-      expect(() => style.setRootProperty('', 1), throwsArgumentError);
-      expect(() => style.rootProperty(''), throwsArgumentError);
-      expect(() => style.setLayerProperty('', 'a', 1), throwsArgumentError);
-      expect(() => style.setLayerProperty('water', '', 1), throwsArgumentError);
-      expect(() => style.layerProperty('', 'a'), throwsArgumentError);
-      expect(() => style.layerProperty('water', ''), throwsArgumentError);
-      expect(() => style.setGlobalStateProperty('', 1), throwsArgumentError);
-      expect(
-        () => style.setRootProperty('terrain', DateTime(2026)),
+      await expectLater(style.setRootProperty('', 1), throwsArgumentError);
+      await expectLater(style.rootProperty(''), throwsArgumentError);
+      await expectLater(
+        style.setLayerProperty('', 'a', 1),
         throwsArgumentError,
       );
-      expect(
-        () => style.setLayerProperty('water', 'filter', [double.nan]),
+      await expectLater(
+        style.setLayerProperty('water', '', 1),
         throwsArgumentError,
       );
-      expect(
-        () => style.setLayerProperty('mapigrade-overlay-1-0', 'visibility', 1),
+      await expectLater(style.layerProperty('', 'a'), throwsArgumentError);
+      await expectLater(style.layerProperty('water', ''), throwsArgumentError);
+      await expectLater(
+        style.setGlobalStateProperty('', 1),
         throwsArgumentError,
       );
-      expect(
-        () => style.layerProperty('mapigrade-overlay-1-0', 'visibility'),
+      await expectLater(
+        style.setRootProperty('terrain', DateTime(2026)),
+        throwsArgumentError,
+      );
+      await expectLater(
+        style.setLayerProperty('water', 'filter', [double.nan]),
+        throwsArgumentError,
+      );
+      await expectLater(
+        style.setLayerProperty('mapigrade-overlay-1-0', 'visibility', 1),
+        throwsArgumentError,
+      );
+      await expectLater(
+        style.layerProperty('mapigrade-overlay-1-0', 'visibility'),
         throwsArgumentError,
       );
       expect(map.styleCalls, isEmpty);

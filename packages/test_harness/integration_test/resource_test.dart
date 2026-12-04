@@ -153,7 +153,7 @@ void main() {
     await tester.pumpWidget(
       appWith(
         MapigradeLayer(
-          styleUrl: server.url('/style.json'),
+          style: StyleSource.url(server.url('/style.json')),
           onStyleLoaded: loaded.complete,
           onError: (e) => fail('unexpected failure $e'),
         ),
@@ -180,7 +180,7 @@ void main() {
       await tester.pumpWidget(
         appWith(
           MapigradeLayer(
-            styleUrl: server.url('/style.json'),
+            style: StyleSource.url(server.url('/style.json')),
             httpHeaders: rules(server),
             onError: (e) => fail('unexpected failure $e'),
           ),
@@ -243,7 +243,7 @@ void main() {
       await tester.pumpWidget(
         appWith(
           MapigradeLayer(
-            styleUrl: 'http://127.0.0.1:1/style.json',
+            style: StyleSource.url('http://127.0.0.1:1/style.json'),
             httpHeaders: [
               HttpHeaderRule(url: '**', headers: {'Host': secret}),
             ],
@@ -290,7 +290,7 @@ void main() {
       await tester.pumpWidget(
         appWith(
           MapigradeLayer(
-            styleUrl: styleUrl,
+            style: StyleSource.url(styleUrl),
             onError: (e) => fail('unexpected failure $e'),
           ),
           boundaryKey: boundaryKey,
@@ -340,28 +340,30 @@ void main() {
       await tester.pumpWidget(
         appWith(
           MapigradeLayer(
-            styleJson: jsonEncode({
-              'version': 8,
-              'glyphs': server.url('/fonts/{fontstack}/{range}.glyphs'),
-              'sources': {
-                'area': {
-                  'type': 'vector',
-                  'url': 'pmtiles://asset://assets/area.pmtiles',
-                },
-              },
-              'layers': [
-                {
-                  'id': 'label',
-                  'type': 'symbol',
-                  'source': 'area',
-                  'source-layer': 'area',
-                  'layout': {
-                    'text-field': 'A',
-                    'text-font': ['Missing Font'],
+            style: StyleSource.json(
+              jsonEncode({
+                'version': 8,
+                'glyphs': server.url('/fonts/{fontstack}/{range}.glyphs'),
+                'sources': {
+                  'area': {
+                    'type': 'vector',
+                    'url': 'pmtiles://asset://assets/area.pmtiles',
                   },
                 },
-              ],
-            }),
+                'layers': [
+                  {
+                    'id': 'label',
+                    'type': 'symbol',
+                    'source': 'area',
+                    'source-layer': 'area',
+                    'layout': {
+                      'text-field': 'A',
+                      'text-font': ['Missing Font'],
+                    },
+                  },
+                ],
+              }),
+            ),
             onError: (e) {
               if (!failed.isCompleted) failed.complete(e);
             },
@@ -385,7 +387,7 @@ void main() {
       await tester.pumpWidget(
         appWith(
           MapigradeLayer(
-            styleUrl: 'asset://assets/missing.json',
+            style: StyleSource.url('asset://assets/missing.json'),
             onError: (e) {
               if (!failed.isCompleted) failed.complete(e);
             },
@@ -412,9 +414,11 @@ void main() {
         await tester.pumpWidget(
           appWith(
             MapigradeLayer(
-              styleUrl: server
-                  .url('/style.json')
-                  .replaceFirst('127.0.0.1', 'localhost'),
+              style: StyleSource.url(
+                server
+                    .url('/style.json')
+                    .replaceFirst('127.0.0.1', 'localhost'),
+              ),
               onError: (e) {
                 if (!failed.isCompleted) failed.complete(e);
               },

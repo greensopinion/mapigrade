@@ -170,7 +170,7 @@ class _TerrainScreenState extends State<TerrainScreen> {
         children: [
           if (style != null)
             MapigradeMap(
-              styleJson: style,
+              style: StyleSource.json(style),
               initialCamera: _vancouver,
               controller: _controller,
               onError: _showError,

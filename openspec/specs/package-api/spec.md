@@ -10,7 +10,7 @@ Defines the Dart API that the package offers to applications: which names the ma
 The repository SHALL publish two packages, each with one public library:
 
 - `package:mapigrade/mapigrade.dart`, for applications that display a MapLibre map without depending on `flutter_map`. It SHALL export exactly these names:
-  - shared with `flutter_mapigrade`: `MapigradeController`, `MapigradeException`, `MapigradeLoadException`, `MapigradeRenderException`, `MapigradeCreateException`, `MapigradeQueryException`, `MapigradeStyle`, `MapigradeStyleException`, `MapigradeStyleFailure`, `HttpHeaderRule`, `MapigradeMetrics`, `MapigradeMetricsSnapshot`, `QueriedFeature`, `MapigradePolyline`, `MapigradePolylineLayer` and `OverlayPlacement`;
+  - shared with `flutter_mapigrade`: `MapigradeController`, `MapigradeException`, `MapigradeLoadException`, `MapigradeRenderException`, `MapigradeCreateException`, `MapigradeQueryException`, `MapigradeStyle`, `MapigradeStyleException`, `MapigradeStyleFailure`, `HttpHeaderRule`, `MapigradeMetrics`, `MapigradeMetricsSnapshot`, `QueriedFeature`, `MapigradePolyline`, `MapigradePolylineLayer`, `OverlayPlacement` and `StyleSource`;
   - for `MapigradeMap`: `MapigradeMap`, `Mapigrade`, `MapigradeCameraController`, `MapigradeCamera`, `CameraChange`, `CameraChangeSource`, `CameraTransitionOutcome`, `CameraLimits`, `GeoBounds`, `MapigradeGestures`, `MapigradeTap`, `MapigradeFrame`, `MapigradeMarkers`, `MapigradeMarker` and `MarkerAlignment`.
 - `package:flutter_mapigrade/flutter_mapigrade.dart`, for applications that display the map in a `flutter_map` map. It SHALL export exactly `MapigradeLayer` and `LayerAlignment`, and the sixteen names that `mapigrade` shares with it, which it re-exports from `mapigrade`.
 

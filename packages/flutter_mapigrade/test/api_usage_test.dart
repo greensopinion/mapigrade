@@ -18,7 +18,7 @@ void main() {
     final metrics = MapigradeMetrics();
     final controller = MapigradeController();
     final layer = MapigradeLayer(
-      styleUrl: 'https://example.com/style.json',
+      style: StyleSource.url('https://example.com/style.json'),
       alignment: LayerAlignment.none,
       metrics: metrics,
       controller: controller,

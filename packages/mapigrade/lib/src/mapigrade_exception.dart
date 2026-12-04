@@ -41,7 +41,7 @@ final class MapigradeRenderException extends MapigradeException {
   String get _typeName => 'MapigradeRenderException';
 }
 
-/// The layer couldn't create its map.
+/// The map widget couldn't create its map.
 final class MapigradeCreateException extends MapigradeException {
   /// A creation failure with [message].
   const MapigradeCreateException(super.message);

@@ -15,7 +15,7 @@ class ExampleApp extends StatelessWidget {
     scaffoldMessengerKey: _messenger,
     home: Scaffold(
       body: MapigradeMap(
-        styleUrl: 'https://tiles.openfreemap.org/styles/liberty',
+        style: StyleSource.url('https://tiles.openfreemap.org/styles/liberty'),
         initialCamera: const MapigradeCamera(
           center: _vancouver,
           zoom: 14,

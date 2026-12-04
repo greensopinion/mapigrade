@@ -11,6 +11,7 @@ import 'dart:typed_data';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_map/flutter_map.dart' hide MapCamera, MapEvent;
 import 'package:mapigrade/src/mapigrade_exception.dart';
+import 'package:mapigrade/src/style_source.dart';
 import 'package:mapigrade/src/overlay_placement.dart';
 import 'package:flutter_mapigrade/src/layer/map_texture_layer.dart';
 import 'package:mapigrade/src/polyline/mapigrade_polyline.dart';
@@ -184,7 +185,7 @@ Widget _app(
       ),
       children: [
         MapTextureLayer(
-          styleUrl: 'https://example.com/style.json',
+          style: StyleSource.url('https://example.com/style.json'),
           createController: create,
           onError: (e) => errors?.add(e),
           children: children,

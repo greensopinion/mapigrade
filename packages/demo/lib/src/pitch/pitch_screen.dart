@@ -116,7 +116,7 @@ class _PitchScreenState extends State<PitchScreen> {
       body: Stack(
         children: [
           MapigradeMap(
-            styleUrl: _style.url,
+            style: StyleSource.url(_style.url),
             initialCamera: _pitched,
             controller: _controller,
             cameraController: _camera,

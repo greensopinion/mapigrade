@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:mapigrade/src/map/camera.dart';
+import 'package:mapigrade/src/style_source.dart';
 import 'package:mapigrade/src/map/gestures/map_gesture_adapter.dart';
 import 'package:mapigrade/src/map/gestures/mapigrade_gestures.dart';
 import 'package:mapigrade/src/map/mapigrade_map.dart';
@@ -93,7 +94,7 @@ void main() {
     width: 400,
     height: 400,
     child: MapigradeMap(
-      styleJson: '{}',
+      style: StyleSource.json('{}'),
       initialCamera: const MapigradeCamera(center: LatLng(0, 0), zoom: 3),
       gestures: gestures,
       onTap: onTap,

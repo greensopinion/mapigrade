@@ -31,11 +31,10 @@ typedef MapTextureControllerFactory = Future<MapTextureController> Function({
 /// tests and measurements use. See `MapigradeLayer` for the parameters they
 /// share.
 class MapTextureLayer extends StatefulWidget {
-  /// A layer that displays the style at [styleUrl] or the style [styleJson].
+  /// A layer that displays [style].
   const MapTextureLayer({
     super.key,
-    this.styleUrl,
-    this.styleJson,
+    required this.style,
     this.alignment = const LayerAlignment.prediction(),
     this.onStyleLoaded,
     this.onError,
@@ -47,16 +46,10 @@ class MapTextureLayer extends StatefulWidget {
     this.onController,
     this.createController,
     this.onChildCamera,
-  }) : assert(
-         (styleUrl == null) != (styleJson == null),
-         'give exactly one of styleUrl and styleJson',
-       );
+  });
 
-  /// The URL of the style.
-  final String? styleUrl;
-
-  /// The style as JSON.
-  final String? styleJson;
+  /// The style.
+  final StyleSource style;
 
   /// How the layer aligns the map with the overlays while the camera
   /// changes; see [LayerAlignment].
@@ -216,11 +209,7 @@ class _MapTextureLayerState extends State<MapTextureLayer> {
   @override
   void didUpdateWidget(MapTextureLayer oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (_controller != null &&
-        (widget.styleUrl != oldWidget.styleUrl ||
-            widget.styleJson != oldWidget.styleJson)) {
-      _loadStyle();
-    }
+    if (_controller != null && widget.style != oldWidget.style) _loadStyle();
     if (widget.alignment != oldWidget.alignment) {
       _predictor = CameraPredictor();
     }
@@ -243,13 +232,8 @@ class _MapTextureLayerState extends State<MapTextureLayer> {
   }
 
   void _loadStyle() {
-    final controller = _controller!;
     _loadFailures.clear();
-    if (widget.styleUrl case final url?) {
-      controller.loadStyleUrl(url);
-    } else {
-      controller.loadStyleJson(widget.styleJson!);
-    }
+    loadStyleSource(_controller!, widget.style);
   }
 
   // The callbacks are read from the current widget, so that a rebuild with a

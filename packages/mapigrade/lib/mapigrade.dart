@@ -37,3 +37,4 @@ export 'src/overlay_placement.dart' show OverlayPlacement;
 export 'src/polyline/mapigrade_polyline.dart' show MapigradePolyline;
 export 'src/polyline/mapigrade_polyline_layer.dart' show MapigradePolylineLayer;
 export 'src/queried_feature.dart' show QueriedFeature;
+export 'src/style_source.dart' show StyleSource;

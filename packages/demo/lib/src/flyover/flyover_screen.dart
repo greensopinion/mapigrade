@@ -182,7 +182,7 @@ class _FlyoverScreenState extends State<FlyoverScreen>
               // are its children, so that they stay on the map while the
               // camera moves; the attribution is screen UI and follows it.
               MapigradeLayer(
-                styleUrl: _style.url,
+                style: StyleSource.url(_style.url),
                 onStyleLoaded: _onStyleLoaded,
                 onError: _showError,
                 metrics: _metrics,

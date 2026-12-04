@@ -5,6 +5,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:mapigrade/src/http_header_rule.dart';
+import 'package:mapigrade/src/style_source.dart';
 import 'package:flutter_mapigrade/src/layer/layer_alignment.dart';
 import 'package:mapigrade/src/mapigrade_exception.dart';
 import 'package:mapigrade/src/mapigrade_metrics.dart';
@@ -33,7 +34,7 @@ void main() {
       MediaQuery(
         data: const MediaQueryData(size: Size.zero),
         child: MapigradeLayer(
-          styleUrl: 'https://example.com/style.json',
+          style: StyleSource.url('https://example.com/style.json'),
           alignment: LayerAlignment.none,
           httpHeaders: httpHeaders,
           onStyleLoaded: onStyleLoaded,
@@ -43,8 +44,10 @@ void main() {
     );
 
     final layer = tester.widget<MapTextureLayer>(find.byType(MapTextureLayer));
-    expect(layer.styleUrl, 'https://example.com/style.json');
-    expect(layer.styleJson, isNull);
+    expect(
+      layer.style,
+      const StyleSource.url('https://example.com/style.json'),
+    );
     expect(layer.alignment, LayerAlignment.none);
     expect(layer.httpHeaders, same(httpHeaders));
     expect(layer.onStyleLoaded, same(onStyleLoaded));
@@ -54,19 +57,18 @@ void main() {
     expect(layer.createController, isNull);
   });
 
-  testWidgets('passes styleJson, the default alignment and no rules', (
+  testWidgets('passes a style document, the default alignment and no rules', (
     tester,
   ) async {
     await tester.pumpWidget(
       const MediaQuery(
         data: MediaQueryData(size: Size.zero),
-        child: MapigradeLayer(styleJson: '{}'),
+        child: MapigradeLayer(style: StyleSource.json('{}')),
       ),
     );
 
     final layer = tester.widget<MapTextureLayer>(find.byType(MapTextureLayer));
-    expect(layer.styleUrl, isNull);
-    expect(layer.styleJson, '{}');
+    expect(layer.style, const StyleSource.json('{}'));
     expect(layer.alignment, const LayerAlignment.prediction());
     expect(layer.httpHeaders, isEmpty);
     expect(layer.metrics, isNull);
@@ -77,7 +79,10 @@ void main() {
     await tester.pumpWidget(
       MediaQuery(
         data: const MediaQueryData(size: Size.zero),
-        child: MapigradeLayer(styleJson: '{}', children: children),
+        child: MapigradeLayer(
+          style: StyleSource.json('{}'),
+          children: children,
+        ),
       ),
     );
 
@@ -90,7 +95,7 @@ void main() {
     await tester.pumpWidget(
       const MediaQuery(
         data: MediaQueryData(size: Size.zero),
-        child: MapigradeLayer(styleJson: '{}'),
+        child: MapigradeLayer(style: StyleSource.json('{}')),
       ),
     );
 
@@ -103,21 +108,12 @@ void main() {
     await tester.pumpWidget(
       MediaQuery(
         data: const MediaQueryData(size: Size.zero),
-        child: MapigradeLayer(styleJson: '{}', metrics: metrics),
+        child: MapigradeLayer(style: StyleSource.json('{}'), metrics: metrics),
       ),
     );
 
     final layer = tester.widget<MapTextureLayer>(find.byType(MapTextureLayer));
     expect(layer.metrics, same(metrics));
-  });
-
-  test('requires exactly one of styleUrl and styleJson', () {
-    String? none;
-    expect(() => MapigradeLayer(styleUrl: none), throwsAssertionError);
-    expect(
-      () => MapigradeLayer(styleUrl: 'a', styleJson: '{}'),
-      throwsAssertionError,
-    );
   });
 
   test('maximumCacheSizeBytes is 50 MiB until set', () {
@@ -157,7 +153,7 @@ void main() {
             ),
             children: [
               MapigradeLayer(
-                styleUrl: 'https://example.com/style.json',
+                style: StyleSource.url('https://example.com/style.json'),
                 onError: failures.add,
                 metrics: metrics,
               ),

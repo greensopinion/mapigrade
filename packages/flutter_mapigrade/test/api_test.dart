@@ -40,6 +40,7 @@ const expectedNames = {
   'MapigradePolyline',
   'MapigradePolylineLayer',
   'OverlayPlacement',
+  'StyleSource',
 };
 
 /// Names that `flutter_map` uses for its own types. Exported names must not

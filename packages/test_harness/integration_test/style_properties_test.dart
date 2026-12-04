@@ -59,11 +59,10 @@ Widget _frame(_Map map, Widget child) => MaterialApp(
   ),
 );
 
-Widget _mapApp(_Map map, {String? styleJson, String? styleUrl}) => _frame(
+Widget _mapApp(_Map map, {required StyleSource style}) => _frame(
   map,
   MapigradeMap(
-    styleJson: styleJson,
-    styleUrl: styleUrl,
+    style: style,
     initialCamera: _initial,
     controller: map.controller,
     onError: map.errors.add,
@@ -82,7 +81,7 @@ Widget _layerApp(_Map map, String styleJson) => _frame(
     ),
     children: [
       MapigradeLayer(
-        styleJson: styleJson,
+        style: StyleSource.json(styleJson),
         controller: map.controller,
         onError: map.errors.add,
         onStyleLoaded: map.styleLoaded,
@@ -185,7 +184,7 @@ String _style({List<int> background = backgroundColor}) =>
 /// Shows a MapigradeMap with the style and waits until it draws the water.
 Future<_Map> _show(WidgetTester tester) async {
   final map = _Map();
-  await tester.pumpWidget(_mapApp(map, styleJson: _style()));
+  await tester.pumpWidget(_mapApp(map, style: StyleSource.json(_style())));
   await _until(tester, () => map.stylesLoaded > 0, 'the style');
   await _until(
     tester,
@@ -376,16 +375,12 @@ void main() {
     );
     expect(invalid.failure, MapigradeStyleFailure.invalidValue);
 
-    expect(
-      () => map.style.setLayerProperty(
-        'mapigrade-overlay-1-0',
-        'visibility',
-        'none',
-      ),
+    await expectLater(
+      map.style.setLayerProperty('mapigrade-overlay-1-0', 'visibility', 'none'),
       throwsArgumentError,
     );
-    expect(
-      () => map.style.setRootProperty('terrain', DateTime(2026)),
+    await expectLater(
+      map.style.setRootProperty('terrain', DateTime(2026)),
       throwsArgumentError,
     );
     await tester.pump(const Duration(milliseconds: 200));
@@ -403,7 +398,10 @@ void main() {
 
     const otherBackground = [64, 64, 64];
     await tester.pumpWidget(
-      _mapApp(map, styleJson: _style(background: otherBackground)),
+      _mapApp(
+        map,
+        style: StyleSource.json(_style(background: otherBackground)),
+      ),
     );
     await _until(tester, () => map.stylesLoaded == 2, 'the new style');
     await _untilColor(
@@ -429,13 +427,16 @@ void main() {
     final map = _Map();
     map.onStyleLoaded = () =>
         unawaited(map.style.setLayerProperty('water', 'fill-color', '#00ff00'));
-    await tester.pumpWidget(_mapApp(map, styleJson: _style()));
+    await tester.pumpWidget(_mapApp(map, style: StyleSource.json(_style())));
     await _until(tester, () => map.stylesLoaded == 1, 'the style');
     await _untilColor(tester, map, waterPoint, [0, 255, 0], 'green water');
 
     const otherBackground = [64, 64, 64];
     await tester.pumpWidget(
-      _mapApp(map, styleJson: _style(background: otherBackground)),
+      _mapApp(
+        map,
+        style: StyleSource.json(_style(background: otherBackground)),
+      ),
     );
     await _until(tester, () => map.stylesLoaded == 2, 'the new style');
     await _untilColor(
@@ -469,7 +470,10 @@ void main() {
 
     final map = _Map();
     await tester.pumpWidget(
-      _mapApp(map, styleUrl: 'http://127.0.0.1:${server.port}/style.json'),
+      _mapApp(
+        map,
+        style: StyleSource.url('http://127.0.0.1:${server.port}/style.json'),
+      ),
     );
     // Until the widget has a map, calls fail with a StateError.
     MapigradeStyleException? failure;

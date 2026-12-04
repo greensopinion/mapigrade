@@ -52,7 +52,7 @@ FlutterMap(
   options: const MapOptions(initialCenter: LatLng(49.25, -123.1)),
   children: [
     MapigradeLayer(
-      styleUrl: 'https://tiles.openfreemap.org/styles/liberty',
+      style: StyleSource.url('https://tiles.openfreemap.org/styles/liberty'),
       children: [
         MarkerLayer(markers: [
           Marker(point: const LatLng(49.25, -123.1), child: const Icon(Icons.place)),
@@ -67,7 +67,7 @@ MapLibre renders the map on its own thread, so while the camera moves, for examp
 
 Place widgets that don't move with the map, such as zoom buttons or a scale bar, among the `FlutterMap` children after the layer.
 
-Give `styleUrl` or `styleJson`. To change the style, rebuild the layer with a different one.
+Give the style as `StyleSource.url` or `StyleSource.json`. To change the style, rebuild the layer with a different one.
 
 ## Polylines below the labels
 
@@ -75,7 +75,7 @@ Give `styleUrl` or `styleJson`. To change the style, rebuild the layer with a di
 
 ```dart
 MapigradeLayer(
-  styleUrl: 'https://tiles.openfreemap.org/styles/liberty',
+  style: StyleSource.url('https://tiles.openfreemap.org/styles/liberty'),
   children: [
     MapigradePolylineLayer(
       polylines: [
@@ -137,7 +137,7 @@ FlutterMap(
       }
     },
   ),
-  children: [MapigradeLayer(styleUrl: styleUrl, controller: controller)],
+  children: [MapigradeLayer(style: StyleSource.url(styleUrl), controller: controller)]),
 )
 ```
 
@@ -172,7 +172,7 @@ FlutterMap(
   options: const MapOptions(initialCenter: LatLng(49.25, -123.1)),
   children: [
     if (MapigradeLayer.isSupported)
-      MapigradeLayer(styleUrl: 'https://tiles.openfreemap.org/styles/liberty')
+      MapigradeLayer(style: StyleSource.url('https://tiles.openfreemap.org/styles/liberty'))
     else
       TileLayer(
         urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
@@ -188,7 +188,7 @@ To send an access key or other headers to a tile server, give `httpHeaders` a li
 
 ```dart
 MapigradeLayer(
-  styleUrl: 'https://tiles.example.com/style.json',
+  style: StyleSource.url('https://tiles.example.com/style.json'),
   httpHeaders: [
     HttpHeaderRule(
       url: 'https://tiles.example.com/**',
@@ -200,10 +200,10 @@ MapigradeLayer(
 
 ## Flutter assets
 
-`asset://<asset key>` refers to a Flutter asset, in the style URL and in every URL in a style. The documentation of `MapigradeLayer.styleUrl` describes package assets, PMTiles and add-to-app hosts.
+`asset://<asset key>` refers to a Flutter asset, in the style URL and in every URL in a style. The documentation of `StyleSource.url` describes package assets, PMTiles and add-to-app hosts.
 
 ```dart
-MapigradeLayer(styleUrl: 'asset://assets/style.json')
+MapigradeLayer(style: StyleSource.url('asset://assets/style.json'))
 ```
 
 MapLibre reads a PMTiles file in byte ranges. On Android, a compressed asset is decompressed from its start for each range, so exclude PMTiles files from compression in `android/app/build.gradle.kts`:

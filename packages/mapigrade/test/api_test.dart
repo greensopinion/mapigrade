@@ -50,6 +50,7 @@ const expectedNames = {
   'MapigradeMarkers',
   'MapigradeMarker',
   'MarkerAlignment',
+  'StyleSource',
 };
 
 /// Libraries whose exported names the main library doesn't export.

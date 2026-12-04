@@ -46,7 +46,7 @@ void main() {
   );
 
   Widget mapWidget({
-    String styleUrl = 'https://example.com/style.json',
+    StyleSource style = const StyleSource.url('https://example.com/style.json'),
     CameraLimits? limits,
     VoidCallback? onStyleLoaded,
     MapigradeController? controller,
@@ -54,7 +54,7 @@ void main() {
     List<Widget> children = const [],
   }) => app(
     MapigradeMap(
-      styleUrl: styleUrl,
+      style: style,
       initialCamera: initial,
       limits: limits,
       onStyleLoaded: onStyleLoaded,
@@ -109,16 +109,15 @@ void main() {
         child: Navigator(
           key: navigator,
           onGenerateRoute: (_) => PageRouteBuilder<void>(
-            pageBuilder: (_, _, _) => Center(
-              child: SizedBox(width: 400, height: 600, child: child),
-            ),
+            pageBuilder: (_, _, _) =>
+                Center(child: SizedBox(width: 400, height: 600, child: child)),
           ),
         ),
       ),
     );
 
     Widget plainMap() => MapigradeMap(
-      styleUrl: 'https://example.com/style.json',
+      style: StyleSource.url('https://example.com/style.json'),
       initialCamera: initial,
       onError: errors.add,
     );
@@ -190,7 +189,7 @@ void main() {
     map.send(const StyleLoaded());
     await tester.pumpWidget(
       mapWidget(
-        styleUrl: 'https://example.com/other.json',
+        style: StyleSource.url('https://example.com/other.json'),
         onStyleLoaded: () => loaded++,
       ),
     );

@@ -62,7 +62,7 @@ void main() {
             children: [
               if (withLayer)
                 MapTextureLayer(
-                  styleJson: redStyle,
+                  style: StyleSource.json(redStyle),
                   onController: onController,
                 ),
               const MarkerLayer(
@@ -211,7 +211,7 @@ void main() {
               options: const MapOptions(initialCenter: center, initialZoom: 12),
               children: [
                 MapTextureLayer(
-                  styleJson: redStyle,
+                  style: StyleSource.json(redStyle),
                   onController: (c) => controller = c,
                 ),
               ],
@@ -257,10 +257,13 @@ void main() {
           options: const MapOptions(initialCenter: center, initialZoom: 12),
           children: [
             if (alignment == null)
-              MapTextureLayer(styleJson: redStyle, onController: onController)
+              MapTextureLayer(
+                style: StyleSource.json(redStyle),
+                onController: onController,
+              )
             else
               MapTextureLayer(
-                styleJson: redStyle,
+                style: StyleSource.json(redStyle),
                 alignment: alignment,
                 onController: onController,
               ),
@@ -444,7 +447,7 @@ void main() {
         MapigradeLayer(
           // A style URL from the network can load twice, from the cache and
           // then from the network.
-          styleUrl: 'asset://assets/polyline_style.json',
+          style: StyleSource.url('asset://assets/polyline_style.json'),
           onStyleLoaded: () {
             loads++;
             if (!loaded.isCompleted) loaded.complete();
@@ -467,7 +470,7 @@ void main() {
     var loaded = Completer<void>();
     Widget app(String styleUrl) => appWith(
       MapTextureLayer(
-        styleUrl: styleUrl,
+        style: StyleSource.url(styleUrl),
         onController: controllers.add,
         onStyleLoaded: () {
           loads++;
@@ -503,7 +506,7 @@ void main() {
     await tester.pumpWidget(
       appWith(
         MapigradeLayer(
-          styleUrl: unreachableStyleUrl,
+          style: StyleSource.url(unreachableStyleUrl),
           onError: (e) {
             if (!failed.isCompleted) failed.complete(e);
           },
@@ -530,7 +533,9 @@ void main() {
     };
     try {
       await tester.pumpWidget(
-        appWith(const MapigradeLayer(styleUrl: unreachableStyleUrl)),
+        appWith(
+          const MapigradeLayer(style: StyleSource.url(unreachableStyleUrl)),
+        ),
       );
       await reported.future.timeout(const Duration(seconds: 20));
       // MapLibre retries after 1 s and 3 s more, with the same message, and
@@ -562,7 +567,7 @@ void main() {
               options: const MapOptions(initialCenter: center, initialZoom: 12),
               children: [
                 MapigradeLayer(
-                  styleJson: redStyle,
+                  style: StyleSource.json(redStyle),
                   metrics: metrics,
                   onStyleLoaded: () {
                     if (!loaded.isCompleted) loaded.complete();
@@ -605,7 +610,7 @@ void main() {
     await tester.pumpWidget(
       appWith(
         MapTextureLayer(
-          styleJson: redStyle,
+          style: StyleSource.json(redStyle),
           metrics: metrics,
           onController: (c) {
             controller = c;

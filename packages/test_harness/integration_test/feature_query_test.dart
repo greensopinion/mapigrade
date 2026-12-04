@@ -87,8 +87,9 @@ Widget _app(
           ),
           children: [
             MapTextureLayer(
-              styleJson: style.startsWith('{') ? style : null,
-              styleUrl: style.startsWith('{') ? null : style,
+              style: style.startsWith('{')
+                  ? StyleSource.json(style)
+                  : StyleSource.url(style),
               alignment: alignment,
               controller: map.controller,
               onController: (texture) => map.texture = texture,

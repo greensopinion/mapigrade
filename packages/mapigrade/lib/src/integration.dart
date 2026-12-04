@@ -10,6 +10,7 @@ export 'mapigrade_controller.dart'
 export 'mapigrade_metrics.dart' show bindMetrics, releaseMetrics;
 export 'overlay_host.dart'
     show OverlayChildIndex, OverlayHost, OverlayHostScope;
+export 'style_source.dart' show loadStyleSource;
 export 'texture/map_texture_controller.dart';
 export 'texture/map_texture_view.dart' show MapTextureView;
 export 'texture/native_library.dart' show nativeLibraryAvailable;

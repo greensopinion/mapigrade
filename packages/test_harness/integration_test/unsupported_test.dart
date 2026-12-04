@@ -48,7 +48,9 @@ void main() {
             ),
             children: [
               MapigradeLayer(
-                styleUrl: 'https://demotiles.maplibre.org/style.json',
+                style: StyleSource.url(
+                  'https://demotiles.maplibre.org/style.json',
+                ),
                 onError: failures.add,
               ),
             ],

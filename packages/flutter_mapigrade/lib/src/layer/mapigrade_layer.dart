@@ -5,8 +5,7 @@ import 'layer_alignment.dart';
 import 'map_texture_layer.dart';
 
 /// Displays a MapLibre map as the base layer of a `FlutterMap`. Place it first
-/// among the map's children, and give exactly one of [styleUrl] and
-/// [styleJson].
+/// among the map's children.
 ///
 /// MapLibre renders the map on its own thread, so while the camera moves, for
 /// example during a pan or a zoom, the displayed map lags the `flutter_map`
@@ -16,11 +15,10 @@ import 'map_texture_layer.dart';
 /// `MarkerLayer` or a `PolylineLayer` aligned with the map, place them in this
 /// layer's own [children] instead of the `FlutterMap` children.
 final class MapigradeLayer extends StatelessWidget {
-  /// A layer that displays [styleUrl] or [styleJson].
+  /// A layer that displays [style].
   const MapigradeLayer({
     super.key,
-    this.styleUrl,
-    this.styleJson,
+    required this.style,
     this.alignment = const LayerAlignment.prediction(),
     this.httpHeaders = const [],
     this.onStyleLoaded,
@@ -28,10 +26,7 @@ final class MapigradeLayer extends StatelessWidget {
     this.metrics,
     this.children = const [],
     this.controller,
-  }) : assert(
-         (styleUrl == null) != (styleJson == null),
-         'give exactly one of styleUrl and styleJson',
-       );
+  });
 
   /// Whether the layer can create a map in this process: false when the
   /// package's native library isn't available, for example on web or on an
@@ -53,24 +48,9 @@ final class MapigradeLayer extends StatelessWidget {
   static set maximumCacheSizeBytes(int bytes) =>
       Mapigrade.maximumCacheSizeBytes = bytes;
 
-  /// The URL of the style.
-  ///
-  /// In this URL and in every URL in the style, `asset://<asset key>` refers
-  /// to the Flutter asset with that key. An asset of a package `foo` has the
-  /// key `packages/foo/<path>`, for example
-  /// `asset://packages/foo/assets/style.json`. A PMTiles file bundled as an
-  /// asset has the source URL `pmtiles://asset://assets/tiles.pmtiles`.
-  /// MBTiles files can't be loaded from assets, because MapLibre opens them
-  /// only from an absolute file path.
-  ///
-  /// On iOS and macOS, the layer reads assets from the main bundle's
-  /// `App.framework`. In an add-to-app host that loads Flutter from another
-  /// framework, `asset://` URLs fail with a [MapigradeLoadException].
-  final String? styleUrl;
-
-  /// The style as MapLibre style JSON. URLs in the style can refer to Flutter
-  /// assets, as described for [styleUrl].
-  final String? styleJson;
+  /// Rebuilding the layer with a different style loads that style into the
+  /// same map.
+  final StyleSource style;
 
   /// How the layer aligns the map with the overlays while the camera moves.
   final LayerAlignment alignment;
@@ -113,8 +93,7 @@ final class MapigradeLayer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => MapTextureLayer(
-    styleUrl: styleUrl,
-    styleJson: styleJson,
+    style: style,
     alignment: alignment,
     httpHeaders: httpHeaders,
     onStyleLoaded: onStyleLoaded,
