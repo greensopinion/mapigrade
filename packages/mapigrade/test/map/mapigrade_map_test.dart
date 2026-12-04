@@ -99,6 +99,88 @@ void main() {
     expect(loaded, 1);
   });
 
+  group('hidden in the application', () {
+    final navigator = GlobalKey<NavigatorState>();
+
+    Widget routed(Widget child) => Directionality(
+      textDirection: TextDirection.ltr,
+      child: MediaQuery(
+        data: const MediaQueryData(size: Size(400, 600)),
+        child: Navigator(
+          key: navigator,
+          onGenerateRoute: (_) => PageRouteBuilder<void>(
+            pageBuilder: (_, _, _) => Center(
+              child: SizedBox(width: 400, height: 600, child: child),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    Widget plainMap() => MapigradeMap(
+      styleUrl: 'https://example.com/style.json',
+      initialCamera: initial,
+      onError: errors.add,
+    );
+
+    Future<void> settle(WidgetTester tester) async {
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 200));
+      }
+    }
+
+    testWidgets('an opaque page hides the map until it is popped', (
+      tester,
+    ) async {
+      await tester.pumpWidget(routed(plainMap()));
+      await tester.pump();
+      expect(map.hiddenCalls, [false]);
+
+      navigator.currentState!.push(
+        PageRouteBuilder<void>(pageBuilder: (_, _, _) => const SizedBox()),
+      );
+      await settle(tester);
+      expect(map.hiddenCalls, [false, true]);
+
+      navigator.currentState!.pop();
+      await tester.pump();
+      await tester.pump();
+      // The map is shown as soon as the pop starts.
+      expect(map.hiddenCalls, [false, true, false]);
+      await settle(tester);
+      expect(map.hiddenCalls, [false, true, false]);
+    });
+
+    testWidgets('a dialog does not hide the map', (tester) async {
+      await tester.pumpWidget(routed(plainMap()));
+      await tester.pump();
+      navigator.currentState!.push(
+        PageRouteBuilder<void>(
+          opaque: false,
+          pageBuilder: (_, _, _) =>
+              const Center(child: SizedBox(width: 100, height: 100)),
+        ),
+      );
+      await settle(tester);
+      expect(map.hiddenCalls, [false]);
+    });
+
+    testWidgets('an IndexedStack child that is not shown hides the map', (
+      tester,
+    ) async {
+      Widget stack(int index) => app(
+        IndexedStack(index: index, children: [plainMap(), const SizedBox()]),
+      );
+      await tester.pumpWidget(stack(0));
+      await tester.pump();
+      expect(map.hiddenCalls, [false]);
+      await tester.pumpWidget(stack(1));
+      expect(map.hiddenCalls, [false, true]);
+      await tester.pumpWidget(stack(0));
+      expect(map.hiddenCalls, [false, true, false]);
+    });
+  });
+
   testWidgets('a new style keeps the camera and calls onStyleLoaded again', (
     tester,
   ) async {

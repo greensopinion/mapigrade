@@ -184,6 +184,8 @@ struct Command {
   CameraCommand camera = {};
   // Set for kStyleSet and kStyleGet.
   StyleCommand style = {};
+  // Set for kSleep: whether the map keeps the frame Dart displays.
+  bool keep_displayed = false;
 
   static Command StyleUrl(std::string url) {
     return {Kind::kStyleUrl, std::move(url), {}, {}, {}, {}};
@@ -241,7 +243,11 @@ struct Command {
   static Command RestProbe(std::function<void()> record) {
     return {Kind::kRestProbe, {}, {}, std::move(record), {}, {}};
   }
-  static Command Sleep() { return {Kind::kSleep, {}, {}, {}, {}, {}}; }
+  static Command Sleep(bool keep_displayed) {
+    Command command{Kind::kSleep, {}, {}, {}, {}, {}};
+    command.keep_displayed = keep_displayed;
+    return command;
+  }
   static Command Wake() { return {Kind::kWake, {}, {}, {}, {}, {}}; }
   static Command Dispose() { return {Kind::kDispose, {}, {}, {}, {}, {}}; }
 };

@@ -925,10 +925,213 @@ void main() {
     });
   });
 
+  // Spec map-texture, "Maps hidden in a shown application sleep" (design D297
+  // to D300 of the light-sleep-when-covered change). A page pushed over the
+  // view hides the map.
+  group('hidden in the application', () {
+    tearDown(() => setAsleepForTesting(false));
+    final navigator = GlobalKey<NavigatorState>();
+
+    Widget view(MapTextureController controller, Size size) => Center(
+      child: SizedBox.fromSize(
+        size: fitView(size),
+        child: MapTextureView(controller: controller),
+      ),
+    );
+
+    Widget routed(Widget page) => Directionality(
+      textDirection: TextDirection.ltr,
+      child: Navigator(
+        key: navigator,
+        onGenerateRoute: (_) =>
+            PageRouteBuilder<void>(pageBuilder: (_, _, _) => page),
+      ),
+    );
+
+    Future<MapTextureController> create(WidgetTester tester) async {
+      final controller = await MapTextureController.create(
+        pixelRatio: tester.view.devicePixelRatio,
+        copyFree: copyFree,
+      );
+      controllers.add(controller);
+      return controller;
+    }
+
+    Future<void> loaded(MapTextureController controller) async {
+      final idle = waitFor<MapIdle>(controller.events, (_) => true);
+      controller.loadStyleUrl(demoStyleUrl);
+      await idle;
+    }
+
+    Future<MapTextureController> showRouted(WidgetTester tester) async {
+      final controller = await create(tester);
+      await tester.pumpWidget(routed(view(controller, const Size(400, 300))));
+      await loaded(controller);
+      await tester.pump();
+      return controller;
+    }
+
+    Future<void> until(
+      WidgetTester tester,
+      bool Function() condition,
+      String what,
+    ) async {
+      final deadline = DateTime.now().add(const Duration(seconds: 10));
+      while (!condition()) {
+        if (DateTime.now().isAfter(deadline)) fail('timed out waiting for $what');
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+    }
+
+    Future<void> cover(WidgetTester tester, MapTextureController c) async {
+      final sleeps = c.stats().sleeps;
+      navigator.currentState!.push(
+        PageRouteBuilder<void>(
+          pageBuilder: (_, _, _) => const ColoredBox(color: Color(0xff000000)),
+        ),
+      );
+      await until(tester, () => c.stats().sleeps > sleeps, 'the sleep');
+    }
+
+    Future<FrameCamera> displayedWith(
+      MapTextureController controller,
+      MapCamera camera,
+    ) => waitFor<FrameCamera>(
+      controller.frames,
+      (f) =>
+          near(f.camera.latitude, camera.latitude) &&
+          near(f.camera.longitude, camera.longitude) &&
+          near(f.camera.zoom, camera.zoom),
+    );
+
+    testWidgets('a page over the map: no rendering, the display buffers are '
+        'released except the displayed one, and the pop shows the latest '
+        'camera with the displayed texture kept', (tester) async {
+      final controller = await showRouted(tester);
+      final events = <MapEvent>[];
+      final sub = controller.events.listen(events.add);
+      final shown = controller.selectedFrame!;
+      final idsBefore = List.of(controller.textureIds);
+      final before = controller.stats();
+      resetReleasedBuffersForTesting();
+
+      await cover(tester, controller);
+      final asleep = controller.stats();
+      const last = MapCamera(latitude: 10, longitude: 20, zoom: 4);
+      controller.setCamera(last);
+      await Future<void>.delayed(const Duration(seconds: 3));
+      expect(controller.stats().renderedFrames, asleep.renderedFrames);
+      expect(controller.selectedFrame?.frameId, shown.frameId);
+      if (!Platform.isAndroid) {
+        final r = releasedBuffersForTesting();
+        debugPrint('hidden map released ${r.released} buffers, ${r.alive} alive');
+        expect(r.released, greaterThanOrEqualTo(idsBefore.length));
+        if (Platform.isIOS) expect(r.alive, 1);
+      }
+
+      final frame = displayedWith(controller, last);
+      navigator.currentState!.pop();
+      await frame;
+      await sub.cancel();
+      expect(controller.textureIds[shown.slot], idsBefore[shown.slot]);
+      expect(asleep.sleeps, before.sleeps + 1);
+      expect(
+        controller.stats().sessionAttachments,
+        asleep.sessionAttachments + 1,
+      );
+      expect(events.whereType<RenderError>(), isEmpty);
+      expect(
+        events.whereType<StyleLoaded>(),
+        isEmpty,
+        reason: 'the style must not load again',
+      );
+    });
+
+    testWidgets('the application hidden while a page covers the map releases '
+        'the kept frame; shown again, the map sleeps until the pop', (
+      tester,
+    ) async {
+      final controller = await showRouted(tester);
+      await cover(tester, controller);
+      resetReleasedBuffersForTesting();
+      setAsleepForTesting(true);
+      await Future<void>.delayed(const Duration(seconds: 3));
+      if (Platform.isIOS) expect(releasedBuffersForTesting().alive, 0);
+      final asleep = controller.stats();
+
+      setAsleepForTesting(false);
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      expect(controller.stats().renderedFrames, asleep.renderedFrames);
+      expect(controller.stats().sessionAttachments, asleep.sessionAttachments);
+
+      const camera = MapCamera(latitude: -10, longitude: 30, zoom: 3);
+      controller.setCamera(camera);
+      final frame = displayedWith(controller, camera);
+      navigator.currentState!.pop();
+      await frame;
+    });
+
+    testWidgets('dispose while hidden', (tester) async {
+      final controller = await showRouted(tester);
+      await cover(tester, controller);
+      controllers.remove(controller);
+      final events = <Object>[];
+      final sub = controller.events.listen(events.add);
+      final frames = controller.frames.listen(events.add);
+      controller.setCamera(const MapCamera(latitude: 0, longitude: 5, zoom: 2));
+      await tester.pumpWidget(const SizedBox());
+      controller.dispose();
+      events.clear();
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      await sub.cancel();
+      await frames.cancel();
+      expect(controller.isDisposed, isTrue);
+      expect(events, isEmpty);
+    });
+
+    testWidgets('of two maps only the hidden one sleeps', (tester) async {
+      final shown = await create(tester);
+      final hidden = await create(tester);
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Column(
+            children: [
+              Expanded(child: view(shown, const Size(300, 150))),
+              Expanded(
+                child: IndexedStack(
+                  index: 1,
+                  children: [
+                    view(hidden, const Size(300, 150)),
+                    const SizedBox(),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+      await loaded(shown);
+      await until(tester, () => hidden.stats().sleeps == 1, 'the sleep');
+      final rendered = hidden.stats().renderedFrames;
+      const camera = MapCamera(latitude: 5, longitude: 5, zoom: 3);
+      final frame = displayedWith(shown, camera);
+      shown.setCamera(camera);
+      hidden.setCamera(camera);
+      await frame;
+      expect(shown.stats().sleeps, 0);
+      expect(hidden.stats().renderedFrames, rendered);
+    });
+  });
+
   testWidgets('memory census counts dirty private memory', (tester) async {
     if (skipOnAndroid('the census reads the VM regions of macOS and iOS')) {
       return;
     }
+    // The maps of earlier tests release their memory, and on iOS the texture
+    // cache flush runs 2 s after a sleep, which would lower the count while
+    // this test runs.
+    await Future<void>.delayed(const Duration(seconds: 3));
     const size = 64 * 1024 * 1024;
     final before = memoryCensusForTesting()!;
     final touched = Uint8List(size)..fillRange(0, size, 1);

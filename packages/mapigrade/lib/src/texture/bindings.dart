@@ -811,6 +811,9 @@ external void mapTextureSetRenderAheadForTesting(int mode);
 )
 external int mapTextureSetDisplayRefreshRate(int handle, double hz);
 
+@Native<Int32 Function(Int64, Int32)>(symbol: 'map_texture_set_hidden')
+external int mapTextureSetHidden(int handle, int hidden);
+
 @Native<Int32 Function(Int32)>(
   symbol: 'map_texture_released_buffers_for_testing',
 )

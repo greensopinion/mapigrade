@@ -160,6 +160,12 @@ class _FakeController implements MapTextureController {
   void resize(Size logicalSize, double pixelRatio) {}
   @override
   void setDisplayRefreshRate(double hz) {}
+
+  /// The values of each setHidden call, in order.
+  final hiddenCalls = <bool>[];
+
+  @override
+  void setHidden(bool hidden) => hiddenCalls.add(hidden);
   @override
   MapTextureStats stats() {
     if (_disposed) throw const MapTextureDisposedException();
@@ -207,6 +213,60 @@ Widget _map(
 );
 
 void main() {
+  testWidgets('an opaque page hides the map until it is popped', (
+    tester,
+  ) async {
+    final navigator = GlobalKey<NavigatorState>();
+    final fake = _FakeController();
+    final layer = MapTextureLayer(
+      styleUrl: 'https://example.com/style.json',
+      createController:
+          ({
+            required double pixelRatio,
+            required bool copyFree,
+            required List<HttpHeaderRule> httpHeaders,
+          }) async => fake,
+    );
+    await tester.pumpWidget(
+      MediaQuery(
+        data: const MediaQueryData(size: Size(800, 600)),
+        child: Directionality(
+          textDirection: TextDirection.ltr,
+          child: Navigator(
+            key: navigator,
+            onGenerateRoute: (_) => PageRouteBuilder<void>(
+              pageBuilder: (_, _, _) => FlutterMap(
+                options: const MapOptions(
+                  initialCenter: LatLng(49.25, -123.1),
+                  initialZoom: 10,
+                ),
+                children: [layer],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(fake.hiddenCalls, [false]);
+
+    navigator.currentState!.push(
+      PageRouteBuilder<void>(pageBuilder: (_, _, _) => const SizedBox()),
+    );
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 200));
+    }
+    expect(fake.hiddenCalls, [false, true]);
+
+    navigator.currentState!.pop();
+    await tester.pump();
+    await tester.pump();
+    expect(fake.hiddenCalls, [false, true, false]);
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 200));
+    }
+  });
+
   testWidgets('reports a creation failure once to onError', (tester) async {
     final failures = <MapigradeException>[];
     MapTextureLayer layer() => MapTextureLayer(
