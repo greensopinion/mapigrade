@@ -243,8 +243,7 @@ class MetalRenderTarget : public BufferRenderTarget {
   // stays: it is still the frame Dart displays.
   void SwapBuffersLocked(int chosen) override {
     if (chosen >= 0 && !current_.empty()) {
-      if (fallback_ != nullptr) CVPixelBufferRelease(fallback_);
-      fallback_ = CVPixelBufferRetain(current_.pixel_buffers[chosen]);
+      KeepAsFallback(current_.pixel_buffers[chosen]);
     }
     current_.Release();
     current_ = prepared_;
@@ -259,12 +258,7 @@ class MetalRenderTarget : public BufferRenderTarget {
     return nullptr;
   }
 
-  void ReleaseFallbackLocked() override {
-    if (fallback_ != nullptr) {
-      CVPixelBufferRelease(fallback_);
-      fallback_ = nullptr;
-    }
-  }
+  void ReleaseFallbackLocked() override { KeepAsFallback(nullptr); }
 
   // A copy-free map's ring holds the current set's buffers in slot order, so
   // ring slot n is display slot n. Otherwise the ring is the one render
@@ -361,11 +355,9 @@ class MetalRenderTarget : public BufferRenderTarget {
 
   void ReleaseBuffersLocked(bool keep_displayed, int chosen) override {
     if (keep_displayed && chosen >= 0 && !current_.empty()) {
-      if (fallback_ != nullptr) CVPixelBufferRelease(fallback_);
-      fallback_ = CVPixelBufferRetain(current_.pixel_buffers[chosen]);
-    } else if (!keep_displayed && fallback_ != nullptr) {
-      CVPixelBufferRelease(fallback_);
-      fallback_ = nullptr;
+      KeepAsFallback(current_.pixel_buffers[chosen]);
+    } else if (!keep_displayed) {
+      KeepAsFallback(nullptr);
     }
     current_.Release();
     prepared_.Release();
@@ -467,6 +459,12 @@ class MetalRenderTarget : public BufferRenderTarget {
     }
     textures.textures = ring->data();
     return target;
+  }
+
+  // Replaces the fallback with `buffer`, which it retains; nullptr leaves none.
+  void KeepAsFallback(CVPixelBufferRef buffer) {
+    if (fallback_ != nullptr) CVPixelBufferRelease(fallback_);
+    fallback_ = buffer == nullptr ? nullptr : CVPixelBufferRetain(buffer);
   }
 
   const bool renders_into_buffers_;
