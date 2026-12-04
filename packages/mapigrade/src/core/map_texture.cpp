@@ -3189,18 +3189,9 @@ void MapTexture::Emit(int32_t type, const char* message,
                       int slot) {
   Deliver(type, [&](map_texture_event& event) {
     if (frame != nullptr) {
-      event.frame_id = static_cast<int64_t>(frame->frame_id);
-      event.latitude = frame->camera.latitude;
-      event.longitude = frame->camera.longitude;
-      event.zoom = frame->camera.zoom;
-      event.bearing = frame->camera.bearing;
-      event.physical_width = static_cast<int32_t>(frame->physical_width);
-      event.physical_height = static_cast<int32_t>(frame->physical_height);
-      event.scale_factor = frame->scale_factor;
+      FillFrame(*frame, &event);
       event.display_time_us = display_time_us;
       event.slot = slot;
-      event.seq = frame->seq;
-      FillFrameView(*frame, &event.view);
     }
     if (message != nullptr) event.message = strdup(message);
   });
