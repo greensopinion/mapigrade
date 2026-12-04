@@ -36,7 +36,7 @@ third_party/                             fetched FFI release, and the local FFI 
 
 | Component | Version |
 | --- | --- |
-| MapLibre Native FFI | commit `b8074e8f51c68087d9fea30250bacfaa49b871e3` on `main`, which no release contains, so every build needs a local FFI build of the presets `macos-arm64`, `ios-arm64`, `ios-simulator-arm64` and `android-arm64` (`packages/mapigrade/maplibre_ffi.lock`) |
+| MapLibre Native FFI | commit `b8074e8f51c68087d9fea30250bacfaa49b871e3` on `main`, which no release contains, so every build needs a local FFI build of the presets `macos-arm64`, `macos-x64`, `ios-arm64`, `ios-simulator-arm64` and `android-arm64` (`packages/mapigrade/maplibre_ffi.lock`) |
 | Flutter | 3.47.5 stable (framework `6a19cca564`, engine `ab598368592d`), Dart 3.13.4 |
 | Xcode | 26.6 (17F113), macOS and iOS SDKs; deployment targets macOS 14.3 and iOS 15.0 |
 | Android NDK | 30.0.16248370, the version that the FFI's `mise.toml` pins; `minSdk` 24 (the map needs API level 29), ABIs `arm64-v8a`, `armeabi-v7a` and `x86_64` |
@@ -137,7 +137,7 @@ The script:
 1. clones `https://github.com/maplibre/maplibre-native-ffi.git` into `third_party/maplibre-native-ffi-src/` and checks out the pinned commit;
 2. trusts the checkout's mise configuration and runs `mise bootstrap --yes --only tools`, which installs the tools that the FFI pins, including Rust and its targets, CMake and Ninja. It leaves out the rest of the FFI's bootstrap, which installs Homebrew packages for bindings that this build doesn't use;
 3. for each preset, runs the FFI's `mise run build <preset>` (`mise -E android run build <preset>` for an Android preset), which syncs the FFI's submodules, compiles mln-rs with Cargo and installs the library, and copies the install tree into `third_party/maplibre-native-ffi/<preset>/`;
-4. combines the `Frameworks/MaplibreNativeC.framework` that the install of each Apple preset creates into `MaplibreNativeC.xcframework` for the Flutter plugin; Android presets are not part of it;
+4. combines the `Frameworks/MaplibreNativeC.framework` that the install of each Apple preset creates into `MaplibreNativeC.xcframework` for the Flutter plugin; Android presets are not part of it. An xcframework has one slice per platform, so the script first combines the `macos-arm64` and `macos-x64` frameworks with `lipo` into one universal framework, which release macOS builds need, because they build for arm64 and x86_64;
 5. deletes Swift Package Manager's manifest cache, `~/Library/Caches/org.swift.swiftpm/manifests/manifest.db*`.
 
 `darwin/mapigrade/Package.swift` uses `MaplibreNativeC.xcframework` when the symlink `Frameworks/MaplibreNativeC.xcframework` resolves, and otherwise downloads the xcframework zip that `packages/mapigrade/maplibre_ffi.lock` names. Swift Package Manager caches its choice by the manifest's contents, so after you remove or rename `third_party/maplibre-native-ffi/MaplibreNativeC.xcframework`, delete `~/Library/Caches/org.swift.swiftpm/manifests/manifest.db*` before the next build. Otherwise the build fails with "does not contain a binary artifact". After you change the zip's URL or checksum in the lock file, run `scripts/update_ffi_pins.sh`, which writes them into `Package.swift`.
@@ -146,9 +146,9 @@ Output in `third_party/maplibre-native-ffi/` (gitignored):
 
 - `<preset>/lib/libmaplibre-native-c.dylib`, `<preset>/include/maplibre_native_c.h` and `<preset>/share/maplibre-native-c/` (the FFI license and third-party notices)
 - `android-arm64/lib/libmaplibre-native-c.so`, with the same `include/` and `share/maplibre-native-c/` as the Apple presets; the plugin's Gradle build links it and packages it in the APK
-- `MaplibreNativeC.xcframework` with three slices: `macos-arm64`, `ios-arm64` and `ios-arm64-simulator`
+- `MaplibreNativeC.xcframework` with three slices: `macos-arm64_x86_64`, `ios-arm64` and `ios-arm64-simulator`
 
-Measured on an Apple M2 Max, macOS 26.6.2, Xcode 26.6, from an empty `third_party/` (2026-11-27): the four presets took about 10 minutes, including the clone and the tool installation. Configure and build: `macos-arm64` 159 s, `ios-arm64` 131 s, `ios-simulator-arm64` 137 s, `android-arm64` 160 s. `libmaplibre-native-c.dylib` is about 13 MB per Apple preset, and `libmaplibre-native-c.so` 15 MB.
+Measured on an Apple M2 Max, macOS 26.6.2, Xcode 26.6, from an empty `third_party/` (2026-11-27): the four presets took about 10 minutes, including the clone and the tool installation. Configure and build: `macos-arm64` 159 s, `ios-arm64` 131 s, `ios-simulator-arm64` 137 s, `android-arm64` 160 s. `libmaplibre-native-c.dylib` is about 13 MB per Apple preset, and `libmaplibre-native-c.so` 15 MB. The `macos-x64` preset, added later, wasn't part of that measurement.
 
 ## Update the FFI
 

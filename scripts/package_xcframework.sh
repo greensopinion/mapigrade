@@ -37,6 +37,11 @@ source "$repo_root/packages/mapigrade/maplibre_ffi.lock"
 source "$repo_root/scripts/ffi_framework.sh"
 
 read -r -a presets <<< "$MAPLIBRE_FFI_PRESETS"
+# The macos-arm64 and macos-x64 presets make up one universal slice.
+slice_count=${#presets[@]}
+if [[ " ${presets[*]} " == *" macos-arm64 "* && " ${presets[*]} " == *" macos-x64 "* ]]; then
+  slice_count=$((slice_count - 1))
+fi
 
 if [[ ${1:-} == --local ]]; then
   local_dir="$repo_root/third_party/maplibre-native-ffi"
@@ -48,8 +53,8 @@ if [[ ${1:-} == --local ]]; then
   done
   xcframework="$local_dir/$fw_name.xcframework"
   slices=$(plutil -extract AvailableLibraries raw "$xcframework/Info.plist")
-  if [[ "$slices" != "${#presets[@]}" ]]; then
-    echo "$xcframework has $slices slices, not ${#presets[@]}; run scripts/build_maplibre_ffi.sh" >&2
+  if [[ "$slices" != "$slice_count" ]]; then
+    echo "$xcframework has $slices slices, not $slice_count; run scripts/build_maplibre_ffi.sh" >&2
     exit 1
   fi
   zip="$local_dir/$fw_name.xcframework.zip"
@@ -79,8 +84,15 @@ for preset in "${presets[@]}"; do
   # The bundle version is the tarball's version without a pre-release suffix,
   # for example 0.202610.0, or 0.0.0 for a snapshot's 0.0.0-dev.202610140641.
   version=$(sed -n 's/.*"version": "\([^"-]*\).*/\1/p' "$install/share/maplibre-native-c/artifact.json")
-  fw_args+=(-framework "$(make_framework "$install" "$preset" "$work_dir/stage" "$version")")
+  framework="$(make_framework "$install" "$preset" "$work_dir/stage" "$version")"
+  if [[ "$preset" != macos-x64 || $slice_count == "${#presets[@]}" ]]; then
+    fw_args+=(-framework "$framework")
+  fi
 done
+if [[ $slice_count != "${#presets[@]}" ]]; then
+  universal="$work_dir/stage/macos-arm64/$fw_name.framework/Versions/A/$fw_name"
+  lipo -create "$universal" "$work_dir/stage/macos-x64/$fw_name.framework/Versions/A/$fw_name" -output "$universal"
+fi
 
 xcodebuild -create-xcframework "${fw_args[@]}" -output "$work_dir/out/$fw_name.xcframework" >/dev/null
 rm -f "$zip"
@@ -91,7 +103,7 @@ rm -f "$zip"
 ditto -c -k --norsrc --noextattr --noacl --keepParent "$work_dir/out/$fw_name.xcframework" "$zip"
 rm -rf "$work_dir"
 
-echo "Created $zip with ${#presets[@]} slices"
+echo "Created $zip with $slice_count slices"
 # The SHA-256 of the zip, as `swift package compute-checksum` prints it,
 # without the .build directory that it creates in the working directory.
 shasum -a 256 "$zip" | cut -d" " -f1

@@ -39,23 +39,9 @@ Gradle and Swift Package Manager cache the downloads for later builds.
 
 ### Application settings
 
-An application created with `flutter create` needs these changes before it builds with the package:
-
-- iOS: set the deployment target to 15.0 (`IPHONEOS_DEPLOYMENT_TARGET` of the Runner target), and exclude `x86_64` from simulator builds, because the FFI's xcframework has no `x86_64` slice. Add this line to `ios/Flutter/Debug.xcconfig` and `ios/Flutter/Release.xcconfig`:
-
-  ```
-  EXCLUDED_ARCHS[sdk=iphonesimulator*] = x86_64
-  ```
-
-  Without it, `flutter build ios --simulator` fails with undefined `mln_` symbols.
-- macOS: set the deployment target to 14.3 (`MACOSX_DEPLOYMENT_TARGET` of the Runner target), and build for arm64 only. Add this line to `macos/Runner/Configs/AppInfo.xcconfig`:
-
-  ```
-  ARCHS = arm64
-  ```
-
-  To load styles and tiles over the network, add the `com.apple.security.network.client` entitlement with the value `true` to `macos/Runner/DebugProfile.entitlements` and `macos/Runner/Release.entitlements`.
-- Android: the map sends HTTP requests through the platform's HTTP client, which applies the app's [network security configuration](https://developer.android.com/privacy-and-security/security-config). Android blocks cleartext HTTP by default, so to load `http://` URLs, allow cleartext traffic to their hosts in that configuration. `https://` and `asset://` URLs need no change.
+- macOS: in `macos/Runner.xcodeproj`, set the project's deployment target to 14.3 or later. Add the `com.apple.security.network.client` entitlement to `macos/Runner/DebugProfile.entitlements` and `macos/Runner/Release.entitlements`, so that the map can load styles and tiles.
+- iOS simulator: build with `flutter run` or `flutter test`. `flutter build ios --simulator` fails, because the package has no `x86_64` simulator library.
+- Android: to load `http://` URLs, allow cleartext traffic to their hosts in the app's [network security configuration](https://developer.android.com/privacy-and-security/security-config).
 
 ## Usage
 
@@ -176,14 +162,6 @@ Feature state changes how the style draws a feature, but only where a paint prop
 Apps built for web build with the package, compiled to JavaScript or to WebAssembly, but the layer draws no map there: `MapigradeLayer.isSupported` is false, and a placed layer reports a `MapigradeCreateException`.
 
 On iOS and macOS `mapigrade`'s plugin supports Swift Package Manager only.
-
-On iOS and macOS, set **Strip Style** to **Non-Global Symbols** for the `Runner` target's Release and Profile configurations. In `ios/Runner.xcodeproj/project.pbxproj` and `macos/Runner.xcodeproj/project.pbxproj` that is:
-
-```
-STRIP_STYLE = "non-global";
-```
-
-Swift Package Manager links `mapigrade`'s native code into the app executable, and Dart looks up its functions in the process. When Xcode archives an app, the default strip style removes every global symbol from the executable, so in an archived build, such as one installed from TestFlight or the App Store, `MapigradeLayer.isSupported` is false and the layer reports a `MapigradeCreateException`: "the native library of mapigrade is not available in this process". Debug builds and `flutter run --release` don't strip the executable, so they don't show the failure. To check an archive, run `nm -gU` on the app executable; the output must include `_map_texture_create`.
 
 On Android, an app can keep Flutter's default `minSdk`. Below API level 29 the layer draws no map: `MapigradeLayer.isSupported` is false, and a placed layer reports a `MapigradeCreateException`.
 

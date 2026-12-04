@@ -1,7 +1,9 @@
 # Builds an application that depends on flutter_mapigrade, with
 # flutter_mapigrade and mapigrade as their published archives contain them, on
 # a runner without a MapLibre Native FFI build (design
-# D106 of the publish-readiness change).
+# D106 of the publish-readiness change). It archives the macOS application and
+# checks that the plugin's framework exports every native function that Dart
+# binds (design D307 of the dynamic-darwin-product change).
 name: Consumer build
 
 on:

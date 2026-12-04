@@ -50,5 +50,5 @@ MAPLIBRE_FFI_PINNED_PRESETS="macos-arm64 macos-x64 ios-arm64 ios-simulator-arm64
 # named as at MAPLIBRE_FFI_COMMIT: the Apple presets that make up the local
 # MaplibreNativeC.xcframework, one slice each, and the Android presets, each
 # installed on its own.
-MAPLIBRE_FFI_PRESETS="macos-arm64 ios-arm64 ios-simulator-arm64"
+MAPLIBRE_FFI_PRESETS="macos-arm64 macos-x64 ios-arm64 ios-simulator-arm64"
 MAPLIBRE_FFI_ANDROID_PRESETS="android-arm64"

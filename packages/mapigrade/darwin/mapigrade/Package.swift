@@ -37,7 +37,7 @@ let package = Package(
         .iOS("15.0"),
     ],
     products: [
-        .library(name: "mapigrade", targets: ["mapigrade"])
+        .library(name: "mapigrade", type: .dynamic, targets: ["mapigrade"])
     ],
     dependencies: [
         .package(name: "FlutterFramework", path: "../FlutterFramework")
@@ -56,6 +56,13 @@ let package = Package(
             linkerSettings: [
                 .linkedFramework("Metal"),
                 .linkedFramework("CoreVideo"),
+                .linkedFramework("Foundation"),
+                .linkedFramework("CoreFoundation"),
+                .linkedFramework("IOSurface"),
+                .linkedFramework("AppKit", .when(platforms: [.macOS])),
+                .linkedFramework("UIKit", .when(platforms: [.iOS])),
+                .linkedFramework("FlutterMacOS", .when(platforms: [.macOS])),
+                .linkedFramework("Flutter", .when(platforms: [.iOS])),
             ]
         ),
     ],

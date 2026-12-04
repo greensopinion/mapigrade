@@ -142,14 +142,36 @@ if [[ "$build_apple" != true ]]; then
   exit 0
 fi
 
+built_at_pin() {
+  [[ "$(cut -d' ' -f1,2 "$out_dir/$1/BUILD_INFO" 2>/dev/null)" == "$MAPLIBRE_FFI_COMMIT $1" ]]
+}
+
+# An xcframework has one slice per platform, so the two macOS frameworks are
+# combined into one universal framework, as the FFI's package-xcframework task
+# does for a release.
+universal_macos="$out_dir/macos-arm64_x86_64/Frameworks/$fw_name.framework"
+rm -rf "$out_dir/macos-arm64_x86_64"
+if built_at_pin macos-arm64 && built_at_pin macos-x64; then
+  mkdir -p "${universal_macos%/*}"
+  cp -R "$out_dir/macos-arm64/Frameworks/$fw_name.framework" "$universal_macos"
+  lipo -create "$out_dir/macos-arm64/Frameworks/$fw_name.framework/$fw_name" \
+    "$out_dir/macos-x64/Frameworks/$fw_name.framework/$fw_name" \
+    -output "$universal_macos/Versions/A/$fw_name"
+  codesign --force --sign - "$universal_macos"
+fi
+
 # Combines the framework of every installed preset of the pinned commit into
 # the xcframework.
 fw_args=()
 for preset in "${all_presets[@]}"; do
-  if [[ "$(cut -d' ' -f1,2 "$out_dir/$preset/BUILD_INFO" 2>/dev/null)" == "$MAPLIBRE_FFI_COMMIT $preset" ]]; then
-    fw_args+=(-framework "$out_dir/$preset/Frameworks/$fw_name.framework")
-  else
+  if ! built_at_pin "$preset"; then
     echo "Not in the xcframework (not built at the pinned commit): $preset" >&2
+  elif [[ "$preset" == macos-* && -d "$universal_macos" ]]; then
+    if [[ "$preset" == macos-arm64 ]]; then
+      fw_args+=(-framework "$universal_macos")
+    fi
+  else
+    fw_args+=(-framework "$out_dir/$preset/Frameworks/$fw_name.framework")
   fi
 done
 rm -rf "$out_dir/$fw_name.xcframework"
