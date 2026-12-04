@@ -19,15 +19,18 @@
 #    For web it creates a second application, <work-dir>/consumer_web_app,
 #    whose lib/main.dart places MapigradeLayer only when
 #    MapigradeLayer.isSupported is true, as the package's README shows.
-# 3. Builds, per platform: android, a release APK; ios, a simulator build and a
-#    device build without code signing; macos, a release build; web, a build
-#    compiled to JavaScript and a build compiled to WebAssembly.
+# 3. Builds, per platform: android, a release APK; ios, a simulator build for
+#    arm64 and a device build without code signing; macos, a release build and
+#    an archive without code signing; web, a build compiled to JavaScript and a
+#    build compiled to WebAssembly.
 # 4. Checks that the APK's lib/ has libmaplibre-native-c.so and
 #    libmapigrade.so for each ABI that the lock's pin provides (arm64-v8a,
 #    armeabi-v7a and x86_64 for a release pin, those of the Android archives
 #    for a hosted pin), or neither for a hosted pin without Android archives,
-#    and that the iOS and macOS applications contain
-#    MaplibreNativeC.framework.
+#    that the iOS and macOS applications contain MaplibreNativeC.framework and
+#    mapigrade.framework, and that the mapigrade.framework of the archived
+#    macOS application exports, for each of its architectures, every symbol
+#    that the @Native declarations in lib/src/texture/bindings.dart name.
 #
 # <work-dir> must be outside the checkout, so that a build that reads a file
 # through a path outside the package fails. The script deletes and recreates
@@ -138,12 +141,6 @@ sed -i.bak 's/IPHONEOS_DEPLOYMENT_TARGET = [0-9.]*;/IPHONEOS_DEPLOYMENT_TARGET =
   "$app_dir/ios/Runner.xcodeproj/project.pbxproj"
 sed -i.bak 's/MACOSX_DEPLOYMENT_TARGET = [0-9.]*;/MACOSX_DEPLOYMENT_TARGET = 14.3;/' \
   "$app_dir/macos/Runner.xcodeproj/project.pbxproj"
-# The FFI's xcframework has arm64 slices only. As in the example, iOS simulator
-# builds exclude x86_64, and macOS builds are arm64 only.
-for config in Debug Release; do
-  echo 'EXCLUDED_ARCHS[sdk=iphonesimulator*] = x86_64' >> "$app_dir/ios/Flutter/$config.xcconfig"
-done
-echo 'ARCHS = arm64' >> "$app_dir/macos/Runner/Configs/AppInfo.xcconfig"
 # The macOS application loads the style and tiles over the network.
 for entitlements in DebugProfile Release; do
   /usr/libexec/PlistBuddy -c "Add :com.apple.security.network.client bool true" \
@@ -195,6 +192,41 @@ fail() {
   failures+=("$1")
 }
 
+check_frameworks() {
+  local frameworks=$1 app=$2 framework
+  for framework in MaplibreNativeC mapigrade; do
+    [[ -d "$frameworks/$framework.framework" ]] || fail "$app has no $framework.framework"
+  done
+}
+
+bindings="$work_dir/mapigrade/lib/src/texture/bindings.dart"
+check_exports() {
+  local binary=$1 arch symbol exports
+  local symbols=()
+  read -r -a symbols <<< "$(sed -n "s/.*symbol: '\([A-Za-z0-9_]*\)'.*/\1/p" "$bindings" | tr '\n' ' ')"
+  if [[ ${#symbols[@]} -eq 0 || ${#symbols[@]} -ne $(grep -c '@Native' "$bindings") ]]; then
+    fail "can't read a symbol name for every @Native declaration in $bindings"
+    return
+  fi
+  if [[ ! -f "$binary" ]]; then
+    fail "$binary doesn't exist"
+    return
+  fi
+  local missing=0
+  for arch in $(lipo -archs "$binary"); do
+    exports=$(nm -gUj -arch "$arch" "$binary")
+    for symbol in "${symbols[@]}"; do
+      if ! grep -qx "_$symbol" <<< "$exports"; then
+        fail "$binary ($arch) doesn't export $symbol"
+        missing=$((missing + 1))
+      fi
+    done
+  done
+  if [[ $missing -eq 0 ]]; then
+    echo "$binary exports the ${#symbols[@]} symbols of the @Native declarations for $(lipo -archs "$binary")"
+  fi
+}
+
 for platform in "${platforms[@]}"; do
   case $platform in
     android)
@@ -240,18 +272,36 @@ for platform in "${platforms[@]}"; do
       ;;
     ios)
       echo "== iOS"
-      (cd "$app_dir" && flutter build ios --simulator --debug)
-      [[ -d "$app_dir/build/ios/iphonesimulator/Runner.app/Frameworks/MaplibreNativeC.framework" ]] \
-        || fail "the iOS simulator app has no MaplibreNativeC.framework"
+      # The FFI has no x86_64 simulator slice, and no application setting
+      # reaches the plugin's package targets, so `flutter build ios --simulator`
+      # fails. ARCHS on xcodebuild's command line applies to every target.
+      (cd "$app_dir" && flutter build ios --simulator --debug --config-only)
+      xcodebuild build -workspace "$app_dir/ios/Runner.xcworkspace" -scheme Runner \
+        -configuration Debug -destination 'generic/platform=iOS Simulator' \
+        -derivedDataPath "$app_dir/build/ios/simulator-derived-data" ARCHS=arm64
+      simulator_app="$app_dir/build/ios/simulator-derived-data/Build/Products/Debug-iphonesimulator/Runner.app"
+      check_frameworks "$simulator_app/Frameworks" "the iOS simulator app"
       (cd "$app_dir" && flutter build ios --release --no-codesign)
-      [[ -d "$app_dir/build/ios/iphoneos/Runner.app/Frameworks/MaplibreNativeC.framework" ]] \
-        || fail "the iOS device app has no MaplibreNativeC.framework"
+      check_frameworks "$app_dir/build/ios/iphoneos/Runner.app/Frameworks" "the iOS device app"
       ;;
     macos)
       echo "== macOS"
       (cd "$app_dir" && flutter build macos --release)
-      [[ -d "$app_dir/build/macos/Build/Products/Release/consumer_app.app/Contents/Frameworks/MaplibreNativeC.framework" ]] \
-        || fail "the macOS app has no MaplibreNativeC.framework"
+      check_frameworks "$app_dir/build/macos/Build/Products/Release/consumer_app.app/Contents/Frameworks" \
+        "the macOS app"
+      # Archiving strips the application executable, so Dart finds the
+      # plugin's functions only if the plugin's framework exports them.
+      archive="$app_dir/build/macos/consumer_app.xcarchive"
+      xcodebuild archive -workspace "$app_dir/macos/Runner.xcworkspace" -scheme Runner \
+        -configuration Release -archivePath "$archive" CODE_SIGNING_ALLOWED=NO
+      archived_frameworks="$archive/Products/Applications/consumer_app.app/Contents/Frameworks"
+      check_frameworks "$archived_frameworks" "the archived macOS app"
+      exports_binary="$archived_frameworks/mapigrade.framework/mapigrade"
+      # Without the framework, the plugin's code is in the executable.
+      if [[ ! -f "$exports_binary" ]]; then
+        exports_binary="$archive/Products/Applications/consumer_app.app/Contents/MacOS/consumer_app"
+      fi
+      check_exports "$exports_binary"
       ;;
     web)
       echo "== Web"

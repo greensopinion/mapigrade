@@ -117,3 +117,9 @@ The package contains no native libraries of MapLibre Native FFI. The first build
 - iOS and macOS: `MaplibreNativeC.xcframework.zip`, 57 MB. Swift Package Manager checks it against the checksum that the package states.
 
 Gradle and Swift Package Manager cache the downloads for later builds.
+
+### Application settings
+
+- macOS: in `macos/Runner.xcodeproj`, set the project's deployment target to 14.3 or later. Add the `com.apple.security.network.client` entitlement to `macos/Runner/DebugProfile.entitlements` and `macos/Runner/Release.entitlements`, so that the map can load styles and tiles.
+- iOS simulator: build with `flutter run` or `flutter test`. `flutter build ios --simulator` fails, because the package has no `x86_64` simulator library.
+- Android: to load `http://` URLs, allow cleartext traffic to their hosts in the app's [network security configuration](https://developer.android.com/privacy-and-security/security-config).

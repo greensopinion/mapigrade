@@ -49,8 +49,8 @@ if(NOT EXISTS ${FFI_XCFRAMEWORK})
   message(FATAL_ERROR "No MapLibre Native FFI framework at ${FFI_XCFRAMEWORK}; "
                       "run scripts/build_maplibre_ffi.sh, or scripts/fetch_ffi_release.sh")
 endif()
-# A local build has a macos-arm64 slice; a release or hosted build a
-# universal macos-arm64_x86_64 slice.
+# A local build without the macos-x64 preset has a macos-arm64 slice; other
+# builds a universal macos-arm64_x86_64 slice.
 if(EXISTS ${FFI_XCFRAMEWORK}/macos-arm64)
   set(FFI_FRAMEWORK_DIR ${FFI_XCFRAMEWORK}/macos-arm64)
 else()
