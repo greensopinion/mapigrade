@@ -27,7 +27,8 @@ endif()
 add_library(mapigrade SHARED
   ${CORE_DIR}/map_texture.cpp
   ${CORE_DIR}/map_texture_api.cpp
-  map_texture_android.cpp)
+  map_texture_android.cpp
+  map_texture_android_testing.cpp)
 target_include_directories(mapigrade PRIVATE ${CORE_DIR})
 target_compile_options(mapigrade PRIVATE -Wall -Wextra -Wno-unused-parameter)
 target_link_libraries(mapigrade PRIVATE maplibre_native_c android EGL log)
