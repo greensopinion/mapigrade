@@ -10,8 +10,10 @@
 # ResetLocked frees the newest choice, and it also clears the slot chosen last.
 buffer_state.h     100.0      100.0      99.1
 command_queue.h    100.0      100.0     100.0
-feature_state.h    100.0      100.0      82.5
-overlay.h           99.1      100.0      85.5
+feature_state.h    100.0      100.0     100.0
+# overlay.h: in ComputeAnchor, a PlacementKind that is none of its three
+# values; map_texture_overlay_set_layers() rejects other placement kinds.
+overlay.h          100.0      100.0      99.5
 projection.h       100.0      100.0     100.0
 render_gate.h      100.0      100.0     100.0
 

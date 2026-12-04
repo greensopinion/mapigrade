@@ -428,4 +428,56 @@ TEST(JsonStringMemberIsFound) {
   CHECK(!JsonStringMember(R"({"id" "a"})", "id"));
 }
 
+TEST(OverlaySourceIndexRejectsASeparatorInTheIndex) {
+  CHECK(!map_texture::OverlaySourceIndex(7, "mapigrade-overlay-7-source-1-0"));
+}
+
+TEST(ReplacedOverlayMovesTheOthersInItsGroup) {
+  std::vector<OverlayLayout> overlays = {Layout(1, 10, 1), Layout(2, 20, 1)};
+  auto current = Apply(kStyle, PlanLayers(kStyle, overlays), overlays);
+  overlays[0].replace = true;
+  LayerPlan plan = PlanLayers(current, overlays);
+  CHECK(plan.steps.size() == 2);
+  if (plan.steps.size() != 2) return;
+  CHECK(plan.steps[0].id == 2 && plan.steps[0].action == OverlayAction::kMove);
+  CHECK(plan.steps[0].remove_first.empty());
+  CHECK(plan.steps[1].id == 1 &&
+        plan.steps[1].action == OverlayAction::kReplaceLayers);
+  CHECK((Ids(Apply(current, plan, overlays)) == Ids(current)));
+}
+
+TEST(OverlayWithoutLayersIsSkippedInAGroupThatChanges) {
+  std::vector<OverlayLayout> overlays = {Layout(1, 10, 1), Layout(2, 20, 0)};
+  LayerPlan plan = PlanLayers(kStyle, overlays);
+  CHECK(plan.steps.size() == 1);
+  CHECK(!plan.steps.empty() && plan.steps[0].id == 1);
+}
+
+TEST(JsonObjectArrayRejectsTruncatedAndTrailingText) {
+  using map_texture::SplitJsonObjectArray;
+  for (const char* text : {"[", "[ ] x", "[{},", "[{", R"([{"a": "b}])",
+                           "[{} x]", "[{}"}) {
+    CHECK(!SplitJsonObjectArray(text));
+  }
+  auto spaced = SplitJsonObjectArray("\t[\r\n{}\t,\r{}\n]\r\n");
+  CHECK(spaced && spaced->size() == 2);
+}
+
+TEST(JsonStringMemberRejectsMalformedObjects) {
+  using map_texture::JsonStringMember;
+  for (const char* text : {"", "[]", "{a: 1}", R"({"id")", R"({"id" 1})",
+                           R"({"id":)",
+                           R"({"x": {"y": 1)", R"({"id": 12})",
+                           R"({"x": "a")", R"({"x": 1)", R"({"x": 1]})"}) {
+    CHECK(!JsonStringMember(text, "id"));
+  }
+  // Values that end at a space, a newline, a return, a tab, the end of the
+  // object or the end of the text, and a member that follows without a
+  // comma.
+  CHECK(JsonStringMember("{\"a\": 1 , \"b\": 2\n, \"c\": 3\r, \"d\": 4\t, "
+                         "\"e\": [5], \"id\": \"x\"}",
+                         "id") == "x");
+  CHECK(JsonStringMember(R"({"a": 1 "id": "x"})", "id") == "x");
+}
+
 }  // namespace

@@ -66,4 +66,25 @@ TEST(FeatureStateRemovals) {
   CHECK(StateEntries(store).empty());
 }
 
+TEST(FeatureStateRejectsTextThatIsNotAnObject) {
+  map_texture::FeatureStateStore store;
+  for (const char* text : {"", "  ", "{", "{} x", "{a: 1}", R"({"a")",
+                           R"({"a" 1})", R"({"a": "b)", R"({"a": 1)",
+                           R"({"a": 1 x})", R"({"a": 1} x)"}) {
+    CHECK(!store.Set({"s", "", "1"}, text));
+  }
+  CHECK(store.Entries().empty());
+  CHECK(store.Set({"s", "", "1"}, R"( { "a" : 1 , "b" : [2] } )"));
+  CHECK(StateEntries(store).size() == 1);
+}
+
+TEST(FeatureStateRemovalOfAFeatureWithoutStateChangesNothing) {
+  map_texture::FeatureStateStore store;
+  store.Set({"s", "", "1"}, R"({"a": 1})");
+  store.Remove("s", std::nullopt, "2", "a");
+  store.Remove("s", "l", "1", std::nullopt);
+  using Entries = std::vector<std::pair<std::string, std::string>>;
+  CHECK((StateEntries(store) == Entries{{"s//1", R"({"a":1})"}}));
+}
+
 }  // namespace
