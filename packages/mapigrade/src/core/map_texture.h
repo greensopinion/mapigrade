@@ -455,6 +455,19 @@ class MapTexture : public std::enable_shared_from_this<MapTexture> {
   // ReportStatus() that also sets init_error_.
   void ReportInitStatus(const char* what, mln_status status,
                         const mln_diagnostic* diagnostic = nullptr);
+  enum class Report { kRenderError, kInitError };
+  // Map thread. Makes the FFI call `call` with `completion` and a new
+  // diagnostic. When the FFI refuses the call, releases the completion's user
+  // data and reports the status with ReportStatus(), or with kInitError with
+  // ReportInitStatus(). Returns the call's status.
+  mln_status SubmitOrReport(const char* what, mln_completion completion,
+                            const std::function<mln_status(AsyncCall)>& call,
+                            Report report = Report::kRenderError);
+  // Map thread, during Init(). Makes `call` and waits up to `timeout_ns` for
+  // its completion. When the FFI refuses the call, or the completion doesn't
+  // run in time or fails, sets init_error_, reports it, and returns false.
+  bool AwaitInit(const char* what, int64_t timeout_ns,
+                 const std::function<mln_status(AsyncCall)>& call);
   // A completion that reports a failure of `what` as a render error, and
   // otherwise runs `on_success` with the result, on the completing thread.
   // Then it runs `on_done` either way.

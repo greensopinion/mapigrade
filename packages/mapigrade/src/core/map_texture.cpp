@@ -1106,13 +1106,13 @@ bool MapTexture::Init() {
   handler.size = sizeof(handler);
   handler.callback = &MapTexture::OnEvents;
   handler.user_data = this;
-  mln_completion handler_done =
-      ReportingCompletion("mln_runtime_set_event_handler");
-  status = mln_runtime_set_event_handler(runtime_, &handler, &handler_done,
-                                         &diagnostic);
-  if (status != MLN_STATUS_OK) {
-    DiscardFunctionCompletion(handler_done);
-    ReportInitStatus("mln_runtime_set_event_handler", status, &diagnostic);
+  if (SubmitOrReport("mln_runtime_set_event_handler",
+                     ReportingCompletion("mln_runtime_set_event_handler"),
+                     [&](AsyncCall call) {
+                       return mln_runtime_set_event_handler(
+                           runtime_, &handler, call.completion, call.diagnostic);
+                     },
+                     Report::kInitError) != MLN_STATUS_OK) {
     return false;
   }
 
@@ -1120,15 +1120,13 @@ bool MapTexture::Init() {
   // the first resource request or write of the style load. If the call fails,
   // the map uses MapLibre's default and continues to render.
   if (maximum_cache_size_) {
-    mln_completion size_done =
-        ReportingCompletion("mln_runtime_set_maximum_ambient_cache_size");
-    status = mln_runtime_set_maximum_ambient_cache_size(
-        runtime_, *maximum_cache_size_, &size_done, &diagnostic);
-    if (status != MLN_STATUS_OK) {
-      DiscardFunctionCompletion(size_done);
-      ReportStatus("mln_runtime_set_maximum_ambient_cache_size", status,
-                   &diagnostic);
-    }
+    SubmitOrReport(
+        "mln_runtime_set_maximum_ambient_cache_size",
+        ReportingCompletion("mln_runtime_set_maximum_ambient_cache_size"),
+        [&](AsyncCall call) {
+          return mln_runtime_set_maximum_ambient_cache_size(
+              runtime_, *maximum_cache_size_, call.completion, call.diagnostic);
+        });
   }
 
   // Before the map, so that style requests carry the headers. The runtime
@@ -1158,14 +1156,14 @@ bool MapTexture::Init() {
     transform.size = sizeof(transform);
     transform.rules = rules.data();
     transform.rule_count = rules.size();
-    mln_completion transform_done =
-        ReportingCompletion("mln_runtime_set_http_header_transform");
-    status = mln_runtime_set_http_header_transform(runtime_, &transform,
-                                                   &transform_done, &diagnostic);
-    if (status != MLN_STATUS_OK) {
-      DiscardFunctionCompletion(transform_done);
-      ReportInitStatus("mln_runtime_set_http_header_transform", status,
-                       &diagnostic);
+    if (SubmitOrReport("mln_runtime_set_http_header_transform",
+                       ReportingCompletion("mln_runtime_set_http_header_transform"),
+                       [&](AsyncCall call) {
+                         return mln_runtime_set_http_header_transform(
+                             runtime_, &transform, call.completion,
+                             call.diagnostic);
+                       },
+                       Report::kInitError) != MLN_STATUS_OK) {
       return false;
     }
   }
@@ -1178,21 +1176,12 @@ bool MapTexture::Init() {
   // Without the field bit, the map queues every event type.
   map_options.fields = MLN_MAP_OPTION_EVENT_MASK;
   map_options.event_mask = owns_camera() ? kOwnedCameraEventMask : kMapEventMask;
-  auto created = std::make_shared<Waiter>();
-  mln_completion create_done = Waiter::For(created);
   // An accepted creation writes the map before it completes; Teardown()
   // releases it whether or not creation succeeds.
-  status = mln_runtime_create_map(runtime_, &map_options, &map_, &create_done,
-                                  &diagnostic);
-  if (status != MLN_STATUS_OK) {
-    Waiter::Discard(create_done);
-    ReportInitStatus("mln_runtime_create_map", status, &diagnostic);
-    return false;
-  }
-  created->WaitFor(30'000'000'000);
-  if (!created->Done() || created->status != MLN_STATUS_OK) {
-    init_error_ = "mln_runtime_create_map failed: " + created->diagnostic;
-    Emit(MAP_TEXTURE_EVENT_RENDER_ERROR, init_error_.c_str());
+  if (!AwaitInit("mln_runtime_create_map", 30'000'000'000, [&](AsyncCall call) {
+        return mln_runtime_create_map(runtime_, &map_options, &map_,
+                                      call.completion, call.diagnostic);
+      })) {
     return false;
   }
   return !owns_camera() || ApplyOwnedCamera();
@@ -1254,20 +1243,10 @@ struct TransitionEnd {
 bool MapTexture::ApplyOwnedCamera() {
   const OwnedCamera& start = *owned_camera_;
   mln_bound_options bounds = BoundOptions(start.limits);
-  auto bounded = std::make_shared<Waiter>();
-  mln_completion bounds_done = Waiter::For(bounded);
-  mln_diagnostic diagnostic = NewDiagnostic();
-  mln_status status =
-      mln_map_set_bounds(map_, &bounds, &bounds_done, &diagnostic);
-  if (status != MLN_STATUS_OK) {
-    Waiter::Discard(bounds_done);
-    ReportInitStatus("mln_map_set_bounds", status, &diagnostic);
-    return false;
-  }
-  bounded->WaitFor(5'000'000'000);
-  if (!bounded->Done() || bounded->status != MLN_STATUS_OK) {
-    init_error_ = "mln_map_set_bounds failed: " + bounded->diagnostic;
-    Emit(MAP_TEXTURE_EVENT_RENDER_ERROR, init_error_.c_str());
+  if (!AwaitInit("mln_map_set_bounds", 5'000'000'000, [&](AsyncCall call) {
+        return mln_map_set_bounds(map_, &bounds, call.completion,
+                                  call.diagnostic);
+      })) {
     return false;
   }
   if (start.fields == 0) return true;
@@ -1275,21 +1254,10 @@ bool MapTexture::ApplyOwnedCamera() {
   update.size = sizeof(update);
   update.mode = MLN_CAMERA_UPDATE_MODE_JUMP;
   update.camera = CameraOptionsOf(start.camera, start.fields);
-  auto jumped = std::make_shared<Waiter>();
-  mln_completion jump_done = Waiter::For(jumped);
-  status = mln_map_update_camera(map_, &update, &jump_done, &diagnostic);
-  if (status != MLN_STATUS_OK) {
-    Waiter::Discard(jump_done);
-    ReportInitStatus("mln_map_update_camera", status, &diagnostic);
-    return false;
-  }
-  jumped->WaitFor(5'000'000'000);
-  if (!jumped->Done() || jumped->status != MLN_STATUS_OK) {
-    init_error_ = "mln_map_update_camera failed: " + jumped->diagnostic;
-    Emit(MAP_TEXTURE_EVENT_RENDER_ERROR, init_error_.c_str());
-    return false;
-  }
-  return true;
+  return AwaitInit("mln_map_update_camera", 5'000'000'000, [&](AsyncCall call) {
+    return mln_map_update_camera(map_, &update, call.completion,
+                                 call.diagnostic);
+  });
 }
 
 void MapTexture::ApplyCameraCommand(const CameraCommand& command) {
@@ -1304,12 +1272,11 @@ void MapTexture::ApplyCameraCommand(const CameraCommand& command) {
   }
   if (command.type == CameraCommand::Type::kLimits) {
     mln_bound_options bounds = BoundOptions(command.limits);
-    mln_completion done = ReportingCompletion("mln_map_set_bounds");
-    mln_status status = mln_map_set_bounds(map_, &bounds, &done, &diagnostic);
-    if (status != MLN_STATUS_OK) {
-      DiscardFunctionCompletion(done);
-      ReportStatus("mln_map_set_bounds", status, &diagnostic);
-    }
+    SubmitOrReport("mln_map_set_bounds", ReportingCompletion("mln_map_set_bounds"),
+                   [&](AsyncCall call) {
+                     return mln_map_set_bounds(map_, &bounds, call.completion,
+                                               call.diagnostic);
+                   });
     return;
   }
   mln_animation_options animation{};
@@ -1846,11 +1813,9 @@ void MapTexture::RequestLayerList() {
         }
         Signal();
       });
-  mln_diagnostic diagnostic = NewDiagnostic();
-  mln_status status = mln_map_list_style_layers(map_, &done, &diagnostic);
-  if (status != MLN_STATUS_OK) {
-    DiscardFunctionCompletion(done);
-    ReportStatus("mln_map_list_style_layers", status, &diagnostic);
+  if (SubmitOrReport("mln_map_list_style_layers", done, [&](AsyncCall call) {
+        return mln_map_list_style_layers(map_, call.completion, call.diagnostic);
+      }) != MLN_STATUS_OK) {
     return;
   }
   layer_list_pending_ = true;
@@ -1937,19 +1902,17 @@ void MapTexture::ReconcileOverlays(const std::vector<StyleLayer>& layers) {
           RejectOverlayLayers(rejected);
         };
       }
-      mln_completion done = OverlayCompletion(what, layer_id, false, on_failure);
-      mln_diagnostic diagnostic = NewDiagnostic();
-      mln_status status =
-          move ? mln_map_move_style_layer(map_, View(layer_id), View(step.before),
-                                          &done, &diagnostic)
-               : mln_map_add_style_layer_json(map_, View(overlay.layers[i]),
-                                              View(step.before), &done,
-                                              &diagnostic);
-      if (status != MLN_STATUS_OK) {
-        DiscardFunctionCompletion(done);
-        ReportStatus(what, status, &diagnostic);
-        if (on_failure) on_failure();
-      }
+      mln_status status = SubmitOrReport(
+          what, OverlayCompletion(what, layer_id, false, on_failure),
+          [&](AsyncCall call) {
+            return move ? mln_map_move_style_layer(map_, View(layer_id),
+                                                   View(step.before),
+                                                   call.completion, call.diagnostic)
+                        : mln_map_add_style_layer_json(
+                              map_, View(overlay.layers[i]), View(step.before),
+                              call.completion, call.diagnostic);
+          });
+      if (status != MLN_STATUS_OK && on_failure) on_failure();
     }
     overlay.layers_submitted = overlay.layers_version;
   }
@@ -1984,15 +1947,13 @@ void MapTexture::AddOverlaySource(int64_t id, int32_t index,
   options.size = sizeof(options);
   options.fields |= MLN_GEO_JSON_SOURCE_OPTION_LINE_METRICS;
   options.line_metrics = (source.options & kSourceOptionLineMetrics) != 0;
-  mln_completion done =
-      OverlayCompletion("mln_map_add_geo_json_source", source_id, false);
-  mln_diagnostic diagnostic = NewDiagnostic();
-  mln_status status = mln_map_add_geo_json_source(
-      map_, View(source_id), &options, {}, &done, &diagnostic);
-  if (status != MLN_STATUS_OK) {
-    DiscardFunctionCompletion(done);
-    ReportStatus("mln_map_add_geo_json_source", status, &diagnostic);
-  }
+  SubmitOrReport(
+      "mln_map_add_geo_json_source",
+      OverlayCompletion("mln_map_add_geo_json_source", source_id, false),
+      [&](AsyncCall call) {
+        return mln_map_add_geo_json_source(map_, View(source_id), &options, {},
+                                           call.completion, call.diagnostic);
+      });
   source.submitted = true;
   source.submitted_options = source.options;
   SendOverlaySourceData(source_id, source);
@@ -2002,15 +1963,14 @@ void MapTexture::AddOverlaySource(int64_t id, int32_t index,
 // (design D224).
 void MapTexture::SendOverlaySourceData(const std::string& source_id,
                                        OverlaySource& source) {
-  mln_completion done =
-      OverlayCompletion("mln_map_set_geo_json_source_data", source_id, true);
-  mln_diagnostic diagnostic = NewDiagnostic();
-  mln_status status = mln_map_set_geo_json_source_data(
-      map_, View(source_id), View(*source.data), &done, &diagnostic);
-  if (status != MLN_STATUS_OK) {
-    DiscardFunctionCompletion(done);
-    ReportStatus("mln_map_set_geo_json_source_data", status, &diagnostic);
-  }
+  SubmitOrReport(
+      "mln_map_set_geo_json_source_data",
+      OverlayCompletion("mln_map_set_geo_json_source_data", source_id, true),
+      [&](AsyncCall call) {
+        return mln_map_set_geo_json_source_data(map_, View(source_id),
+                                                View(*source.data),
+                                                call.completion, call.diagnostic);
+      });
   source.data_submitted = source.data_version;
 }
 
@@ -2046,24 +2006,21 @@ void MapTexture::RejectOverlayLayers(const RejectedLayers& rejected) {
 }
 
 void MapTexture::RemoveOverlayLayer(const std::string& id) {
-  mln_completion done = OverlayCompletion("mln_map_remove_style_layer", id, true);
-  mln_diagnostic diagnostic = NewDiagnostic();
-  mln_status status = mln_map_remove_style_layer(map_, View(id), &done, &diagnostic);
-  if (status != MLN_STATUS_OK) {
-    DiscardFunctionCompletion(done);
-    ReportStatus("mln_map_remove_style_layer", status, &diagnostic);
-  }
+  SubmitOrReport("mln_map_remove_style_layer",
+                 OverlayCompletion("mln_map_remove_style_layer", id, true),
+                 [&](AsyncCall call) {
+                   return mln_map_remove_style_layer(map_, View(id), call.completion,
+                                                     call.diagnostic);
+                 });
 }
 
 void MapTexture::RemoveOverlaySource(const std::string& id) {
-  mln_completion done = OverlayCompletion("mln_map_remove_style_source", id, true);
-  mln_diagnostic diagnostic = NewDiagnostic();
-  mln_status status =
-      mln_map_remove_style_source(map_, View(id), &done, &diagnostic);
-  if (status != MLN_STATUS_OK) {
-    DiscardFunctionCompletion(done);
-    ReportStatus("mln_map_remove_style_source", status, &diagnostic);
-  }
+  SubmitOrReport("mln_map_remove_style_source",
+                 OverlayCompletion("mln_map_remove_style_source", id, true),
+                 [&](AsyncCall call) {
+                   return mln_map_remove_style_source(map_, View(id), call.completion,
+                                                      call.diagnostic);
+                 });
 }
 
 std::optional<std::vector<StyleLayerInfo>>
@@ -2113,13 +2070,11 @@ void MapTexture::ApplyReduceMemoryUse() {
           ++stats_.memory_reductions;
         }
       });
-  mln_diagnostic diagnostic = NewDiagnostic();
-  mln_status status =
-      mln_render_session_reduce_memory_use(session_, &done, &diagnostic);
-  if (status != MLN_STATUS_OK) {
-    DiscardFunctionCompletion(done);
-    ReportStatus("mln_render_session_reduce_memory_use", status, &diagnostic);
-  }
+  SubmitOrReport("mln_render_session_reduce_memory_use", done,
+                 [&](AsyncCall call) {
+                   return mln_render_session_reduce_memory_use(
+                       session_, call.completion, call.diagnostic);
+                 });
 }
 
 void MapTexture::ApplyResize(const Viewport& viewport) {
@@ -2165,7 +2120,6 @@ void MapTexture::ApplyResize(const Viewport& viewport) {
   }
   size_ = size;
 
-  mln_diagnostic diagnostic = NewDiagnostic();
   if (session_ == MLN_HANDLE_NULL) {
     attach_pending_ = true;
     EnsureSession();
@@ -2175,12 +2129,9 @@ void MapTexture::ApplyResize(const Viewport& viewport) {
     // The previous textures are released already, so the replacement must
     // run before the session renders again.
     auto replaced = std::make_shared<Waiter>();
-    mln_completion replace_done = Waiter::For(replaced);
-    mln_status status =
-        target_->SetTarget(session_, size_, {&replace_done, &diagnostic});
-    if (status != MLN_STATUS_OK) {
-      Waiter::Discard(replace_done);
-      ReportStatus("set_target", status, &diagnostic);
+    if (SubmitOrReport("set_target", Waiter::For(replaced), [&](AsyncCall call) {
+          return target_->SetTarget(session_, size_, call);
+        }) != MLN_STATUS_OK) {
       return;
     }
     ServiceUntil([&] { return replaced->Done(); });
@@ -2193,20 +2144,17 @@ void MapTexture::ApplyResize(const Viewport& viewport) {
 
 void MapTexture::EndDemands() {
   auto ended = std::make_shared<Waiter>();
-  mln_completion barrier_done = Waiter::For(ended);
-  mln_diagnostic diagnostic = NewDiagnostic();
-  mln_status status =
-      mln_render_session_barrier(session_, &barrier_done, &diagnostic);
-  if (status != MLN_STATUS_OK) {
-    Waiter::Discard(barrier_done);
-    ReportStatus("mln_render_session_barrier", status, &diagnostic);
+  if (SubmitOrReport("mln_render_session_barrier", Waiter::For(ended),
+                     [&](AsyncCall call) {
+                       return mln_render_session_barrier(
+                           session_, call.completion, call.diagnostic);
+                     }) != MLN_STATUS_OK) {
     return;
   }
   ServiceUntil([&] { return ended->Done(); });
 }
 
 bool MapTexture::AttachSession() {
-  mln_diagnostic diagnostic = NewDiagnostic();
   mln_render_session_attach_options options{};
   options.size = sizeof(options);
   options.driver = MLN_RENDER_DRIVER_CALLER_GRAPHICS_THREAD;
@@ -2217,13 +2165,11 @@ bool MapTexture::AttachSession() {
   options.frame_wake = wake;
   options.driver_work_wake = wake;
   auto attached = std::make_shared<Waiter>();
-  mln_completion attach_done = Waiter::For(attached);
-  mln_status status = target_->Attach(map_, size_, options, &session_,
-                                      {&attach_done, &diagnostic});
-  if (status != MLN_STATUS_OK) {
-    Waiter::Discard(attach_done);
-    session_ = MLN_HANDLE_NULL;
-    ReportStatus("attach", status, &diagnostic);
+  if (SubmitOrReport("attach", Waiter::For(attached), [&](AsyncCall call) {
+        mln_status status = target_->Attach(map_, size_, options, &session_, call);
+        if (status != MLN_STATUS_OK) session_ = MLN_HANDLE_NULL;
+        return status;
+      }) != MLN_STATUS_OK) {
     return false;
   }
   // A caller-graphics-thread session completes its attachment in driver
@@ -2345,14 +2291,10 @@ bool MapTexture::RecoverLostTarget() {
 void MapTexture::ReattachAtNewScale() {
   DetachSession();
   auto resized = std::make_shared<Waiter>();
-  mln_completion resize_done = Waiter::For(resized);
-  mln_diagnostic diagnostic = NewDiagnostic();
-  mln_status status =
-      mln_map_resize(map_, size_.extent, &resize_done, &diagnostic);
-  if (status != MLN_STATUS_OK) {
-    Waiter::Discard(resize_done);
-    ReportStatus("mln_map_resize", status, &diagnostic);
-  } else {
+  if (SubmitOrReport("mln_map_resize", Waiter::For(resized), [&](AsyncCall call) {
+        return mln_map_resize(map_, size_.extent, call.completion,
+                              call.diagnostic);
+      }) == MLN_STATUS_OK) {
     resized->WaitFor(5'000'000'000);
     if (!resized->Done() || resized->status != MLN_STATUS_OK) {
       Emit(MAP_TEXTURE_EVENT_RENDER_ERROR,
@@ -2393,12 +2335,10 @@ void MapTexture::ApplyCamera() {
         cameras_completed_.fetch_add(1);
         Signal();
       });
-  mln_diagnostic diagnostic = NewDiagnostic();
-  mln_status status =
-      mln_map_update_camera(map_, &camera_update, &done, &diagnostic);
-  if (status != MLN_STATUS_OK) {
-    DiscardFunctionCompletion(done);
-    ReportStatus("mln_map_update_camera", status, &diagnostic);
+  if (SubmitOrReport("mln_map_update_camera", done, [&](AsyncCall call) {
+        return mln_map_update_camera(map_, &camera_update, call.completion,
+                                     call.diagnostic);
+      }) != MLN_STATUS_OK) {
     return;
   }
   ++cameras_submitted_;
@@ -3283,6 +3223,38 @@ void MapTexture::Emit(int32_t type, const char* message,
   }
   if (message != nullptr) event->message = strdup(message);
   callback_(event);
+}
+
+mln_status MapTexture::SubmitOrReport(
+    const char* what, mln_completion completion,
+    const std::function<mln_status(AsyncCall)>& call, Report report) {
+  mln_diagnostic diagnostic = NewDiagnostic();
+  mln_status status = call({&completion, &diagnostic});
+  if (status != MLN_STATUS_OK) {
+    completion.release_user_data(completion.user_data);
+    if (report == Report::kInitError) {
+      ReportInitStatus(what, status, &diagnostic);
+    } else {
+      ReportStatus(what, status, &diagnostic);
+    }
+  }
+  return status;
+}
+
+bool MapTexture::AwaitInit(const char* what, int64_t timeout_ns,
+                           const std::function<mln_status(AsyncCall)>& call) {
+  auto waiter = std::make_shared<Waiter>();
+  if (SubmitOrReport(what, Waiter::For(waiter), call, Report::kInitError) !=
+      MLN_STATUS_OK) {
+    return false;
+  }
+  waiter->WaitFor(timeout_ns);
+  if (!waiter->Done() || waiter->status != MLN_STATUS_OK) {
+    init_error_ = std::string(what) + " failed: " + waiter->diagnostic;
+    Emit(MAP_TEXTURE_EVENT_RENDER_ERROR, init_error_.c_str());
+    return false;
+  }
+  return true;
 }
 
 void MapTexture::ReportStatus(const char* what, mln_status status,
