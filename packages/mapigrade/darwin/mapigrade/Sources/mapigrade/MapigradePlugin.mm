@@ -1,15 +1,13 @@
 #import "MapigradePlugin.h"
 
 #import "MapTextureRegistry.h"
+#import "MapTextureTesting.h"
 
 #if TARGET_OS_IOS
 #import <UIKit/UIKit.h>
 #endif
 
-#include <cstdlib>
-#include <cstring>
 #include <mutex>
-#include <string>
 #include <unordered_map>
 
 #include "core/map_texture.h"
@@ -62,54 +60,6 @@ NSObject<FlutterTextureRegistry>* MLTTextureRegistryForEngine(int64_t engine) {
 }
 
 #if TARGET_OS_IOS
-// The census that map_texture_background_census_for_testing arms: its delay,
-// or -1 when none is armed, and its result.
-static std::mutex census_mutex;
-static int64_t census_delay_ms = -1;
-static bool census_taken = false;
-static int64_t census_shared = 0;
-static int64_t census_private = 0;
-static std::string census_breakdown;
-
-// Main thread, when the application enters the background: takes the armed
-// census after its delay, in a background task that keeps the application
-// from being suspended before.
-static void MLTTakeArmedCensus() {
-  int64_t delay_ms;
-  {
-    std::lock_guard lock(census_mutex);
-    delay_ms = census_delay_ms;
-    census_delay_ms = -1;
-  }
-  if (delay_ms < 0) return;
-  UIApplication* app = [UIApplication sharedApplication];
-  __block UIBackgroundTaskIdentifier task = UIBackgroundTaskInvalid;
-  void (^end)(void) = ^{
-    if (task == UIBackgroundTaskInvalid) return;
-    [app endBackgroundTask:task];
-    task = UIBackgroundTaskInvalid;
-  };
-  task = [app beginBackgroundTaskWithName:@"mapigrade memory census"
-                        expirationHandler:end];
-  dispatch_after(
-      dispatch_time(DISPATCH_TIME_NOW, delay_ms * NSEC_PER_MSEC),
-      dispatch_get_main_queue(), ^{
-        int64_t shared = 0;
-        int64_t private_bytes = 0;
-        if (map_texture_memory_census_for_testing(&shared, &private_bytes) ==
-            MAP_TEXTURE_OK) {
-          std::lock_guard lock(census_mutex);
-          census_taken = true;
-          census_shared = shared;
-          census_private = private_bytes;
-          char* breakdown = map_texture_memory_census_breakdown_for_testing();
-          census_breakdown = breakdown == nullptr ? "" : breakdown;
-          free(breakdown);
-        }
-        end();
-      });
-}
-
 // iOS doesn't allow GPU work in the background, and freezes a suspended app
 // only while its shared memory is small, so the maps sleep when the app
 // enters the background and wake before it enters the foreground, at the same
@@ -175,7 +125,7 @@ static void MLTUpdateSleep() {
 }
 
 // The window of every engine that registered the plugin. Main thread.
-static NSSet<NSWindow*>* MLTEngineWindows() {
+NSSet<NSWindow*>* MLTEngineWindows() {
   NSMutableSet<NSWindow*>* windows = [NSMutableSet set];
   for (MapigradePlugin* plugin in MLTPlugins().allObjects) {
     NSWindow* window = plugin->_registrar.view.window;
@@ -275,56 +225,3 @@ static void MLTObserveVisibility(void) {
 #endif
 
 @end
-
-#if TARGET_OS_OSX
-extern "C" void map_texture_hide_for_testing(int32_t how) {
-  NSSet<NSWindow*>* windows = MLTEngineWindows();
-  if (how == 1) {
-    for (NSWindow* window in windows) [window miniaturize:nil];
-  } else if (how == 2) {
-    [NSApp hide:nil];
-  } else {
-    [NSApp unhide:nil];
-    for (NSWindow* window in windows) [window deminiaturize:nil];
-  }
-}
-#else
-extern "C" void map_texture_hide_for_testing(int32_t) {}
-#endif
-
-#if TARGET_OS_IOS
-extern "C" void map_texture_background_census_for_testing(int64_t delay_ms) {
-  std::lock_guard lock(census_mutex);
-  census_delay_ms = delay_ms < 0 ? 0 : delay_ms;
-  census_taken = false;
-}
-
-extern "C" int32_t map_texture_background_census_result_for_testing(
-    int64_t* out_shared, int64_t* out_private) {
-  if (out_shared == nullptr || out_private == nullptr) {
-    return MAP_TEXTURE_ERROR_INVALID_ARGUMENT;
-  }
-  std::lock_guard lock(census_mutex);
-  if (!census_taken) return MAP_TEXTURE_ERROR_INVALID_ARGUMENT;
-  *out_shared = census_shared;
-  *out_private = census_private;
-  return MAP_TEXTURE_OK;
-}
-
-extern "C" char* map_texture_background_census_breakdown_for_testing(void) {
-  std::lock_guard lock(census_mutex);
-  if (!census_taken) return nullptr;
-  return strdup(census_breakdown.c_str());
-}
-#else
-extern "C" void map_texture_background_census_for_testing(int64_t) {}
-
-extern "C" int32_t map_texture_background_census_result_for_testing(
-    int64_t*, int64_t*) {
-  return MAP_TEXTURE_ERROR_INVALID_ARGUMENT;
-}
-
-extern "C" char* map_texture_background_census_breakdown_for_testing(void) {
-  return nullptr;
-}
-#endif
