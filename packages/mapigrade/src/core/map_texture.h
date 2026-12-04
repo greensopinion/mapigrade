@@ -746,6 +746,23 @@ class MapTexture : public std::enable_shared_from_this<MapTexture> {
 // the camera source and the map update generation of `info` to `out`.
 void FillFrameView(const FrameInfo& info, map_texture_frame_view* out);
 
+// Writes the fields that map_texture_frame and map_texture_event share: the
+// frame id, the camera's center, zoom and bearing, the size, the camera
+// update's sequence number, and the frame view.
+template <typename Frame>
+void FillFrame(const FrameInfo& info, Frame* out) {
+  out->frame_id = static_cast<int64_t>(info.frame_id);
+  out->seq = info.seq;
+  out->latitude = info.camera.latitude;
+  out->longitude = info.camera.longitude;
+  out->zoom = info.camera.zoom;
+  out->bearing = info.camera.bearing;
+  out->physical_width = static_cast<int32_t>(info.physical_width);
+  out->physical_height = static_cast<int32_t>(info.physical_height);
+  out->scale_factor = info.scale_factor;
+  FillFrameView(info, &out->view);
+}
+
 // For tests: pauses or resumes every live map, and maps created while paused
 // start paused. Defined in map_texture_api.cpp.
 void SetAllPaused(bool paused);
