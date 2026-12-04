@@ -280,6 +280,11 @@ typedef struct map_texture_stats {
   // (design D294 of the sleep-maps-when-hidden change).
   int64_t sleeps;
   int64_t session_attachments;
+  // Partial frames that the map thread didn't publish after wakes, and wakes
+  // whose hold of partial frames ended at its deadline (design D306 of the
+  // full-frame-after-wake change).
+  int64_t wake_partial_frames_held;
+  int64_t wake_timeouts;
 } map_texture_stats;
 
 // Creates a map that renders at `pixel_ratio` and starts its map thread. The
@@ -649,6 +654,11 @@ MAP_TEXTURE_EXPORT int32_t map_texture_released_buffers_for_testing(
 // a display refresh interval (the default), -1 never renders ahead, 1 always
 // renders without waiting until Flutter has taken the latest frame.
 MAP_TEXTURE_EXPORT void map_texture_set_render_ahead_for_testing(int32_t mode);
+// For tests: how long after a wake a map keeps frames that MapLibre reports as
+// partial unpublished at most, in milliseconds, or with a negative value the
+// default of 2 s.
+MAP_TEXTURE_EXPORT void map_texture_set_wake_full_frame_timeout_for_testing(
+    int64_t timeout_ms);
 
 // For tests, on the platform thread: waits until the release of every disposed
 // map has finished. Returns 1, or 0 if that takes longer than `timeout_ms`.

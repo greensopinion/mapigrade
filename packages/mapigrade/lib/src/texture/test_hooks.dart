@@ -142,3 +142,10 @@ void setRenderAheadForTesting(bool? always) =>
       false => -1,
       true => 1,
     });
+
+/// How long after a wake maps keep frames drawn before their sources finished
+/// loading from Flutter at most, or `null` for the default of 2 seconds.
+void setWakeFullFrameTimeoutForTesting(Duration? timeout) =>
+    mapTextureSetWakeFullFrameTimeoutForTesting(
+      timeout == null ? -1 : timeout.inMilliseconds,
+    );

@@ -672,6 +672,8 @@ class MapTextureStats {
     this.cameraLatencyMax = Duration.zero,
     this.sleeps = 0,
     this.sessionAttachments = 0,
+    this.wakePartialFramesHeld = 0,
+    this.wakeTimeouts = 0,
   });
 
   /// Frames the map rendered.
@@ -775,6 +777,14 @@ class MapTextureStats {
   /// wake or change of the pixel ratio.
   final int sessionAttachments;
 
+  /// Frames drawn before the map's sources finished loading that the map
+  /// didn't give to Flutter after wakes.
+  final int wakePartialFramesHeld;
+
+  /// Wakes after which no frame with the map's sources loaded arrived within
+  /// the timeout, so that the map gave Flutter a frame drawn before.
+  final int wakeTimeouts;
+
   @override
   String toString() =>
       'MapTextureStats(rendered: $renderedFrames, presented: $presentedFrames, '
@@ -786,7 +796,9 @@ class MapTextureStats {
       '$renderUpdateAvailableEvents, needs_repaint: $needsRepaintFrames, '
       'paused: $pausedRenders, memory_reductions: $memoryReductions, '
       'interval_waits: $intervalWaits, max_slots_in_use: $maxSlotsInUse, '
-      'sleeps: $sleeps, session_attachments: $sessionAttachments)';
+      'sleeps: $sleeps, session_attachments: $sessionAttachments, '
+      'wake_partial_frames_held: $wakePartialFramesHeld, '
+      'wake_timeouts: $wakeTimeouts)';
 
   static String _avg(Duration total, int count) => count == 0
       ? '-'

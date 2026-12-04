@@ -21,10 +21,18 @@ namespace map_texture {
 namespace {
 std::atomic<RenderAheadMode> render_ahead_mode{RenderAheadMode::kAuto};
 std::atomic<int64_t (*)()> test_clock{nullptr};
+// The default of 2 s is longer than the wake to the first full frame on the
+// reference devices (design D306 of the full-frame-after-wake change).
+constexpr int64_t kWakeFullFrameTimeoutMs = 2'000;
+std::atomic<int64_t> wake_full_frame_timeout_ms{-1};
 }  // namespace
 
 void SetRenderAheadModeForTesting(RenderAheadMode mode) {
   render_ahead_mode.store(mode);
+}
+
+void SetWakeFullFrameTimeoutForTesting(int64_t timeout_ms) {
+  wake_full_frame_timeout_ms.store(timeout_ms);
 }
 
 void SetClockForTesting(int64_t (*now_ns)()) { test_clock.store(now_ns); }
@@ -925,8 +933,11 @@ bool MapTexture::RenderWanted() {
 bool MapTexture::RunOnce() {
   bool render_now = RenderWanted();
   int64_t timeout_ms = render_now ? 0 : kIdleWaitMs;
-  if (render_now && target_->AsSurfaceTarget() != nullptr) {
-    // A surface target's render waits for the end of the refresh interval.
+  // A surface target's render waits for the end of the refresh interval, and
+  // so does a buffer target's while it keeps a partial frame after a wake,
+  // which Dart doesn't choose.
+  if (render_now &&
+      (target_->AsSurfaceTarget() != nullptr || kept_partial_slot_ >= 0)) {
     // The wait parks in whole milliseconds, so the part of the wait below one
     // millisecond is slept here.
     int64_t remaining = IntervalRemainingNs();
@@ -941,6 +952,10 @@ bool MapTexture::RunOnce() {
     timeout_ms = std::clamp<int64_t>(until_ms, 0, timeout_ms);
   }
   if (settle_pending_) timeout_ms = std::min(timeout_ms, kSettleCheckMs);
+  if (holding_partial_) {
+    int64_t until_ms = (hold_deadline_ns_ - NowNs() + 999'999) / 1'000'000;
+    timeout_ms = std::clamp<int64_t>(until_ms, 0, timeout_ms);
+  }
   WaitForWake(timeout_ms);
   bool stop = false;
   ApplyCommands(&stop);
@@ -950,6 +965,7 @@ bool MapTexture::RunOnce() {
   ApplyCamera();
   WaitForCamera();
   ServiceDriver();
+  EndHoldAtDeadline();
   RunQueries();
   // A layer list that arrived while the camera was waited for or the driver
   // serviced is reconciled before the frame is requested.
@@ -1391,6 +1407,7 @@ void MapTexture::ServiceUntil(const std::function<bool()>& done) {
 // A failed session refuses the detach, so it is abandoned instead.
 void MapTexture::DetachSession() {
   if (session_ == MLN_HANDLE_NULL) return;
+  ReleaseKeptPartialFrame();
   // A detach is refused while a frame is acquired.
   ReleaseHeldFrames(true);
   auto detached = std::make_shared<Waiter>();
@@ -2121,6 +2138,8 @@ void MapTexture::ApplyResize(const Viewport& viewport) {
       size.extent.scale_factor == size_.extent.scale_factor) {
     return;
   }
+  // A kept partial frame has the previous size.
+  ReleaseKeptPartialFrame();
 
   if (auto* buffer_target = target_->AsBufferTarget()) {
     if (!buffer_target->PrepareBuffers(size)) {
@@ -2271,6 +2290,7 @@ void MapTexture::ApplySleep(bool keep_displayed) {
   keeps_displayed_ = keep_displayed;
   attach_pending_ = false;
   queries_wait_for_frame_ = true;
+  holding_partial_ = false;
   DetachSession();
   if (auto* buffer_target = target_->AsBufferTarget()) {
     buffers_.WithLock([buffer_target, keep_displayed, this](int chosen) {
@@ -2296,6 +2316,13 @@ void MapTexture::ApplyWake() {
   asleep_ = false;
   keeps_displayed_ = false;
   attach_pending_ = true;
+  // The new session lays out every source again; frames drawn before it has
+  // are kept from Dart until the first full frame or the deadline (designs
+  // D303 and D304 of the full-frame-after-wake change).
+  int64_t timeout_ms = wake_full_frame_timeout_ms.load();
+  if (timeout_ms < 0) timeout_ms = kWakeFullFrameTimeoutMs;
+  holding_partial_ = true;
+  hold_deadline_ns_ = NowNs() + timeout_ms * 1'000'000;
   EnsureSession();
 }
 
@@ -2479,7 +2506,10 @@ void MapTexture::MaybeRender() {
 
   if (auto* surface = target_->AsSurfaceTarget()) {
     RenderIntoSurface(*surface);
-  } else if (target_->AsBufferTarget()->RendersIntoBuffers()) {
+    return;
+  }
+  if (kept_partial_slot_ >= 0 && IntervalRemainingNs() > 0) return;
+  if (target_->AsBufferTarget()->RendersIntoBuffers()) {
     RenderIntoRing(*target_->AsBufferTarget());
   } else {
     RenderIntoBuffer(*target_->AsBufferTarget());
@@ -2911,7 +2941,9 @@ void MapTexture::HandleFrameResult(const mln_render_frame_result& result,
                                    int64_t service_start, int64_t service_ns) {
   if (result.disposition == MLN_RENDER_RESULT_RENDERED) {
     ++rendered_results_;
-    queries_wait_for_frame_ = false;
+    // During the hold after a wake, queries wait for a published frame
+    // (design D305 of the full-frame-after-wake change).
+    if (!holding_partial_) queries_wait_for_frame_ = false;
     rendered_update_generation_ = result.map_update_generation;
     const mln_map_view& view = result.view;
     std::lock_guard lock(rendered_view_mutex_);
@@ -2983,6 +3015,48 @@ void MapTexture::HandleFrameResult(const mln_render_frame_result& result,
     if (result.needs_repaint) ++stats_.needs_repaint_frames;
   }
 
+  if (auto* buffer_target = target_->AsBufferTarget()) {
+    int64_t cost = service_ns;
+    if (!buffer_target->RendersIntoBuffers()) {
+      int64_t copy_start = NowNs();
+      bool copied = buffer_target->CopyToBuffer(index);
+      int64_t elapsed = NowNs() - copy_start;
+      // The copy has completed, so the session may render into the texture.
+      ReleaseFrame(copied_frame);
+      cost += elapsed;
+      {
+        std::lock_guard lock(stats_mutex_);
+        ++stats_.copy_count;
+        stats_.copy_total_ns += elapsed;
+        stats_.copy_max_ns = std::max(stats_.copy_max_ns, elapsed);
+      }
+      if (!copied) {
+        buffers_.Release(index);
+        Emit(MAP_TEXTURE_EVENT_RENDER_ERROR, "failed to copy the frame");
+        return;
+      }
+    }
+    // Smoothed over about eight frames, so that one slow or fast frame
+    // doesn't switch between pacing and rendering ahead.
+    frame_cost_avg_ns_ =
+        frame_cost_avg_ns_ == 0
+            ? cost
+            : frame_cost_avg_ns_ + (cost - frame_cost_avg_ns_) / 8;
+  }
+
+  if (holding_partial_) {
+    if (result.mode == MLN_RENDER_MODE_PARTIAL) {
+      KeepPartialFrame(index, info);
+      return;
+    }
+    holding_partial_ = false;
+    ReleaseKeptPartialFrame();
+  }
+  PublishFrame(index, info);
+}
+
+void MapTexture::PublishFrame(int index, const FrameInfo& info) {
+  queries_wait_for_frame_ = false;
   if (target_->AsSurfaceTarget() != nullptr) {
     bool published = buffers_.Queue(index, info);
     // The listener may receive the image before the service call returns.
@@ -2993,38 +3067,40 @@ void MapTexture::HandleFrameResult(const mln_render_frame_result& result,
     }
     return;
   }
-
-  BufferRenderTarget& target = *target_->AsBufferTarget();
-  int64_t cost = service_ns;
-  if (!target.RendersIntoBuffers()) {
-    int64_t copy_start = NowNs();
-    bool copied = target.CopyToBuffer(index);
-    int64_t elapsed = NowNs() - copy_start;
-    // The copy has completed, so the session may render into the texture.
-    ReleaseFrame(copied_frame);
-    cost += elapsed;
-    {
-      std::lock_guard lock(stats_mutex_);
-      ++stats_.copy_count;
-      stats_.copy_total_ns += elapsed;
-      stats_.copy_max_ns = std::max(stats_.copy_max_ns, elapsed);
-    }
-    if (!copied) {
-      buffers_.Release(index);
-      Emit(MAP_TEXTURE_EVENT_RENDER_ERROR, "failed to copy the frame");
-      return;
-    }
-  }
-  // Smoothed over about eight frames, so that one slow or fast frame doesn't
-  // switch between pacing and rendering ahead.
-  frame_cost_avg_ns_ = frame_cost_avg_ns_ == 0
-                           ? cost
-                           : frame_cost_avg_ns_ + (cost - frame_cost_avg_ns_) / 8;
   buffers_.Publish(index, info);
   published_at_ns_.store(NowNs());
   // Dart marks the slot's texture available when it chooses the frame.
   RecordCameraLatency(info);
   Emit(MAP_TEXTURE_EVENT_FRAME_READY, nullptr, &info, 0, index);
+}
+
+void MapTexture::KeepPartialFrame(int index, const FrameInfo& info) {
+  ReleaseKeptPartialFrame();
+  kept_partial_slot_ = index;
+  kept_partial_info_ = info;
+  std::lock_guard lock(stats_mutex_);
+  ++stats_.wake_partial_frames_held;
+}
+
+void MapTexture::ReleaseKeptPartialFrame() {
+  int slot = std::exchange(kept_partial_slot_, -1);
+  if (slot < 0) return;
+  if (held_frames_[slot] != MLN_HANDLE_NULL) {
+    ReleaseFrame(held_frames_[slot]);
+    held_frames_[slot] = MLN_HANDLE_NULL;
+  }
+  buffers_.Release(slot);
+}
+
+void MapTexture::EndHoldAtDeadline() {
+  if (!holding_partial_ || NowNs() < hold_deadline_ns_) return;
+  holding_partial_ = false;
+  {
+    std::lock_guard lock(stats_mutex_);
+    ++stats_.wake_timeouts;
+  }
+  int slot = std::exchange(kept_partial_slot_, -1);
+  if (slot >= 0) PublishFrame(slot, kept_partial_info_);
 }
 
 mln_acquired_frame MapTexture::AcquireNewestFrame(BufferRenderTarget& target) {

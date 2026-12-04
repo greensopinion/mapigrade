@@ -290,6 +290,27 @@ Future<void> _rebuild(
   ),
 );
 
+/// The corners, in normalized Web Mercator coordinates, of the square of
+/// [half] logical pixels around the logical position [center] of [map].
+List<Offset> _worldSquare(_Map map, Offset center, double half) {
+  final camera = map.mapController.camera;
+  Offset world(Offset screen) {
+    final p = camera.screenOffsetToLatLng(screen);
+    final phi = p.latitude * math.pi / 180;
+    return Offset(
+      (p.longitude + 180) / 360,
+      (1 - math.log(math.tan(math.pi / 4 + phi / 2)) / math.pi) / 2,
+    );
+  }
+
+  return [
+    world(center + Offset(-half, -half)),
+    world(center + Offset(half, -half)),
+    world(center + Offset(half, half)),
+    world(center + Offset(-half, half)),
+  ];
+}
+
 /// Returns null when [shot] is as expected, and what is wrong otherwise.
 typedef _Problem = String? Function(_Shot shot);
 
@@ -599,6 +620,10 @@ void main() {
       tester,
     ) async {
       addTearDown(() => setAsleepForTesting(false));
+      // The first frame after the wake draws the route however long its
+      // layout takes on the device.
+      setWakeFullFrameTimeoutForTesting(const Duration(seconds: 30));
+      addTearDown(() => setWakeFullFrameTimeoutForTesting(null));
       final map = await _show(
         tester,
         styleJson: _lightStyle,
@@ -610,16 +635,51 @@ void main() {
       );
       await _eventually(tester, map, _pixel(180, 60, _isRed, 'the route'));
       final stylesLoaded = map.stylesLoaded;
+      final beforeSleep = map.displayedFrameId!;
       setAsleepForTesting(true);
       await Future<void>.delayed(const Duration(milliseconds: 300));
       setAsleepForTesting(false);
-      await _eventually(
+      await _until(
         tester,
-        map,
-        _pixel(180, 60, _isRed, 'the route after the wake'),
+        () => map.displayedFrameId! > beforeSleep,
+        'a frame after the wake',
+      );
+      final shot = await map.capture();
+      expect(
+        _pixel(180, 60, _isRed, 'the route in the first frame after the wake')(
+          shot,
+        ),
+        isNull,
       );
       expect(map.stylesLoaded, stylesLoaded);
       expect(map.errors, isEmpty);
+    });
+
+    // Spec map-texture, "Complete frames after a wake", scenario "Feature
+    // query right after the wake".
+    testWidgets('Route found by a query right after the wake', (tester) async {
+      addTearDown(() => setAsleepForTesting(false));
+      setWakeFullFrameTimeoutForTesting(const Duration(seconds: 30));
+      addTearDown(() => setWakeFullFrameTimeoutForTesting(null));
+      final map = await _show(
+        tester,
+        styleJson: _lightStyle,
+        children: [
+          _polylines([
+            _route(const [Offset(40, 60), Offset(320, 60)], width: 6),
+          ]),
+        ],
+      );
+      await _eventually(tester, map, _pixel(180, 60, _isRed, 'the route'));
+      final corners = _worldSquare(map, const Offset(180, 60), 4);
+      setAsleepForTesting(true);
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      setAsleepForTesting(false);
+      final features = await map.texture!.queryRenderedFeatures(corners);
+      expect(
+        features.map((f) => f['source']),
+        contains(startsWith('mapigrade-overlay-')),
+      );
     });
 
     testWidgets('Polyline layer inside another widget', (tester) async {
