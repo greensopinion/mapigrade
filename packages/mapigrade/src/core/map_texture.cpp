@@ -798,14 +798,7 @@ bool MapTexture::SelectNewest(int* out_slot, FrameInfo* out_info) {
     int64_t now = NowNs();
     selected_at_ns_.store(now);
     int64_t published = published_at_ns_.load();
-    {
-      std::lock_guard lock(stats_mutex_);
-      ++stats_.presented_frames;
-      if (published != 0) {
-        ++stats_.pickup_wait_count;
-        stats_.pickup_wait_total_ns += now - published;
-      }
-    }
+    frame_stats_.RecordPresented(published, now);
     Emit(MAP_TEXTURE_EVENT_FRAME_DISPLAYED, nullptr, out_info, -1, slot);
     if (waiting_for_buffer_.exchange(false)) Signal();
     return true;
@@ -838,7 +831,7 @@ bool MapTexture::OnFrameImage(
   switch (buffers_.OnImage(frame_id, &slot, &info, &known, on_published)) {
     case BufferState::ImageResult::kPublished:
       published_at_ns_.store(NowNs());
-      RecordCameraLatency(info);
+      frame_stats_.RecordCameraLatency(info, NowNs());
       Emit(MAP_TEXTURE_EVENT_FRAME_READY, nullptr, &info, 0, slot);
       // Publishing frees the slots of the replaced ready and queued frames.
       if (waiting_for_buffer_.exchange(false)) Signal();
@@ -869,31 +862,12 @@ void* MapTexture::Present(int slot) {
     int64_t now = NowNs();
     presented_at_ns_.store(now);
     int64_t published = published_at_ns_.load();
-    {
-      std::lock_guard lock(stats_mutex_);
-      ++stats_.presented_frames;
-      if (published != 0) {
-        ++stats_.pickup_wait_count;
-        stats_.pickup_wait_total_ns += now - published;
-      }
-    }
+    frame_stats_.RecordPresented(published, now);
     Emit(MAP_TEXTURE_EVENT_FRAME_DISPLAYED, nullptr, &presented.info,
          presented.display_time_us, presented.index);
   }
   if (waiting_for_buffer_.exchange(false)) Signal();
   return buffer;
-}
-
-void MapTexture::RecordCameraLatency(const FrameInfo& info) {
-  if (info.camera_set_at_ns == 0) return;
-  int64_t latency = NowNs() - info.camera_set_at_ns;
-  std::lock_guard lock(stats_mutex_);
-  if (info.seq <= latency_counted_seq_) return;
-  latency_counted_seq_ = info.seq;
-  ++stats_.camera_latency_count;
-  stats_.camera_latency_total_ns += latency;
-  stats_.camera_latency_max_ns =
-      std::max(stats_.camera_latency_max_ns, latency);
 }
 
 std::optional<RenderedView> MapTexture::LastRenderedViewForTesting() {
@@ -926,8 +900,7 @@ std::optional<ScreenPoint> MapTexture::ProjectForTesting(double latitude,
 
 map_texture_stats MapTexture::stats() {
   int max_in_use = buffers_.max_in_use();
-  std::lock_guard lock(stats_mutex_);
-  map_texture_stats stats = stats_;
+  map_texture_stats stats = frame_stats_.Snapshot();
   stats.max_slots_in_use = max_in_use;
   return stats;
 }
@@ -1931,8 +1904,7 @@ void MapTexture::ApplyReduceMemoryUse() {
   mln_completion done = FunctionCompletion(
       [this](const mln_completion_result& result) {
         if (result.status == MLN_STATUS_OK) {
-          std::lock_guard lock(stats_mutex_);
-          ++stats_.memory_reductions;
+          frame_stats_.Count(&map_texture_stats::memory_reductions);
         }
       });
   SubmitOrReport("mln_render_session_reduce_memory_use", done,
@@ -2045,8 +2017,7 @@ bool MapTexture::AttachSession() {
          ("attach failed: " + attached->diagnostic).c_str());
     return false;
   }
-  std::lock_guard lock(stats_mutex_);
-  ++stats_.session_attachments;
+  frame_stats_.Count(&map_texture_stats::session_attachments);
   return true;
 }
 
@@ -2118,8 +2089,7 @@ void MapTexture::ApplySleep(bool keep_displayed) {
   }
   notify_after_resize_at_ns_ = 0;
   waiting_for_buffer_.store(false);
-  std::lock_guard lock(stats_mutex_);
-  ++stats_.sleeps;
+  frame_stats_.Count(&map_texture_stats::sleeps);
 }
 
 void MapTexture::ApplyWake() {
@@ -2304,8 +2274,7 @@ void MapTexture::MaybeRender() {
   // While paused, no demand is armed and ServiceDriver() renders nothing;
   // SetPaused(false) wakes the map thread to arm one.
   if (gate_.paused()) {
-    std::lock_guard lock(stats_mutex_);
-    ++stats_.paused_renders;
+    frame_stats_.Count(&map_texture_stats::paused_renders);
     return;
   }
 
@@ -2331,10 +2300,7 @@ bool MapTexture::MayRender(bool* render_ahead) {
   *render_ahead = !latest_chosen && RenderAhead();
   if (latest_chosen || *render_ahead) return true;
   render_waited_for_display_ = true;
-  {
-    std::lock_guard lock(stats_mutex_);
-    ++stats_.waits_for_display;
-  }
+  frame_stats_.Count(&map_texture_stats::waits_for_display);
   waiting_for_buffer_.store(true);
   // SelectNewest() may have run between the check and the store, and found no
   // wait to end.
@@ -2348,26 +2314,10 @@ bool MapTexture::MayRender(bool* render_ahead) {
 int MapTexture::AcquireSlot() {
   int index = buffers_.AcquireFree(-1);
   if (index < 0) {
-    {
-      std::lock_guard lock(stats_mutex_);
-      ++stats_.skipped_renders;
-    }
+    frame_stats_.Count(&map_texture_stats::skipped_renders);
     waiting_for_buffer_.store(true);
   }
   return index;
-}
-
-void MapTexture::RecordRenderStart(int64_t start, bool render_ahead) {
-  {
-    std::lock_guard lock(stats_mutex_);
-    if (render_ahead) ++stats_.render_ahead_frames;
-    int64_t selected = selected_at_ns_.load();
-    if (render_waited_for_display_ && selected != 0 && selected <= start) {
-      ++stats_.present_to_render_count;
-      stats_.present_to_render_total_ns += start - selected;
-    }
-  }
-  render_waited_for_display_ = false;
 }
 
 // The slot is taken and made the session's target when the demand is armed,
@@ -2396,10 +2346,7 @@ bool MapTexture::FreeSlotAvailable() {
   for (int i = 0; i < target_->slot_count(); ++i) {
     if (buffers_.slot(i) == BufferState::Slot::kFree) return true;
   }
-  {
-    std::lock_guard lock(stats_mutex_);
-    ++stats_.skipped_renders;
-  }
+  frame_stats_.Count(&map_texture_stats::skipped_renders);
   waiting_for_buffer_.store(true);
   // Present() or SelectNewest() may have freed a slot between the check and
   // the store, and found no wait to end.
@@ -2424,8 +2371,7 @@ void MapTexture::RenderIntoSurface(SurfaceRenderTarget& target) {
   if (IntervalRemainingNs() > 0) {
     if (!interval_wait_counted_) {
       interval_wait_counted_ = true;
-      std::lock_guard lock(stats_mutex_);
-      ++stats_.interval_waits;
+      frame_stats_.Count(&map_texture_stats::interval_waits);
     }
     return;
   }
@@ -2469,8 +2415,7 @@ void MapTexture::ServiceDriver() {
   // render that the pause deferred.
   if (!gate_.TryBeginRender()) {
     if (demand_outstanding_) {
-      std::lock_guard lock(stats_mutex_);
-      ++stats_.paused_renders;
+      frame_stats_.Count(&map_texture_stats::paused_renders);
     }
     return;
   }
@@ -2803,15 +2748,14 @@ void MapTexture::HandleFrameResult(const mln_render_frame_result& result,
     }
   }
 
-  RecordRenderStart(service_start, demand_render_ahead_);
-  RecordRender(service_start, service_ns);
+  frame_stats_.RecordRenderStart(service_start, demand_render_ahead_,
+                                 render_waited_for_display_, selected_at_ns_);
+  render_waited_for_display_ = false;
+  frame_stats_.RecordRender(last_render_start_ns_, service_start, service_ns);
+  last_render_start_ns_ = service_start;
   FrameInfo info = RenderedFrameInfo(result);
   ground_.Record(map_, info.frame_id, result.view);
-  {
-    std::lock_guard lock(stats_mutex_);
-    ++stats_.rendered_frames;
-    if (result.needs_repaint) ++stats_.needs_repaint_frames;
-  }
+  frame_stats_.RecordRendered(result.needs_repaint);
 
   if (auto* buffer_target = target_->AsBufferTarget()) {
     int64_t cost = service_ns;
@@ -2822,12 +2766,7 @@ void MapTexture::HandleFrameResult(const mln_render_frame_result& result,
       // The copy has completed, so the session may render into the texture.
       ReleaseFrame(copied_frame);
       cost += elapsed;
-      {
-        std::lock_guard lock(stats_mutex_);
-        ++stats_.copy_count;
-        stats_.copy_total_ns += elapsed;
-        stats_.copy_max_ns = std::max(stats_.copy_max_ns, elapsed);
-      }
+      frame_stats_.RecordCopy(elapsed);
       if (!copied) {
         buffers_.Release(index);
         Emit(MAP_TEXTURE_EVENT_RENDER_ERROR, "failed to copy the frame");
@@ -2860,7 +2799,7 @@ void MapTexture::PublishFrame(int index, const FrameInfo& info) {
     // The listener may receive the image before the service call returns.
     if (published) {
       published_at_ns_.store(NowNs());
-      RecordCameraLatency(info);
+      frame_stats_.RecordCameraLatency(info, NowNs());
       Emit(MAP_TEXTURE_EVENT_FRAME_READY, nullptr, &info, 0, index);
     }
     return;
@@ -2868,7 +2807,7 @@ void MapTexture::PublishFrame(int index, const FrameInfo& info) {
   buffers_.Publish(index, info);
   published_at_ns_.store(NowNs());
   // Dart marks the slot's texture available when it chooses the frame.
-  RecordCameraLatency(info);
+  frame_stats_.RecordCameraLatency(info, NowNs());
   Emit(MAP_TEXTURE_EVENT_FRAME_READY, nullptr, &info, 0, index);
 }
 
@@ -2876,8 +2815,7 @@ void MapTexture::KeepPartialFrame(int index, const FrameInfo& info) {
   ReleaseKeptPartialFrame();
   kept_partial_slot_ = index;
   kept_partial_info_ = info;
-  std::lock_guard lock(stats_mutex_);
-  ++stats_.wake_partial_frames_held;
+  frame_stats_.Count(&map_texture_stats::wake_partial_frames_held);
 }
 
 void MapTexture::ReleaseKeptPartialFrame() {
@@ -2893,10 +2831,7 @@ void MapTexture::ReleaseKeptPartialFrame() {
 void MapTexture::EndHoldAtDeadline() {
   if (!holding_partial_ || NowNs() < hold_deadline_ns_) return;
   holding_partial_ = false;
-  {
-    std::lock_guard lock(stats_mutex_);
-    ++stats_.wake_timeouts;
-  }
+  frame_stats_.Count(&map_texture_stats::wake_timeouts);
   int slot = std::exchange(kept_partial_slot_, -1);
   if (slot >= 0) PublishFrame(slot, kept_partial_info_);
 }
@@ -2984,21 +2919,6 @@ int64_t MapTexture::IntervalRemainingNs() {
   int64_t remaining = last_render_start_ns_ + interval - NowNs();
   return std::max<int64_t>(remaining, 0);
 }
-
-void MapTexture::RecordRender(int64_t start, int64_t elapsed) {
-  std::lock_guard lock(stats_mutex_);
-  if (last_render_start_ns_ != 0 &&
-      start - last_render_start_ns_ < 100'000'000) {
-    ++stats_.frame_cycle_count;
-    stats_.frame_cycle_total_ns += start - last_render_start_ns_;
-  }
-  last_render_start_ns_ = start;
-  // render_update_count counts the service calls that rendered a frame.
-  ++stats_.render_update_count;
-  stats_.render_update_total_ns += elapsed;
-  stats_.render_update_max_ns = std::max(stats_.render_update_max_ns, elapsed);
-}
-
 
 FrameInfo MapTexture::RenderedFrameInfo(const mln_render_frame_result& result) {
   FrameInfo info;
