@@ -389,6 +389,10 @@ class FakeBufferTarget : public BufferRenderTarget {
   }
   void FrameAvailable() override {}
   void ReleaseBuffersLocked(bool keep_displayed, int chosen) override {
+    {
+      std::lock_guard lock(mutex);
+      session_end_calls_at_release = ffi_wrappers::SessionEndCalls();
+    }
     ++buffer_releases;
     if (keep_displayed && chosen >= 0) {
       has_fallback = true;
@@ -419,6 +423,12 @@ class FakeBufferTarget : public BufferRenderTarget {
   // The slots marked available by Select, in order.
   std::vector<int> available;
   std::atomic<bool> has_fallback{false};
+  // ffi_wrappers::SessionEndCalls() at the last ReleaseBuffersLocked.
+  std::vector<std::string> session_end_calls_at_release;
+  std::vector<std::string> SessionEndCallsAtRelease() {
+    std::lock_guard lock(mutex);
+    return session_end_calls_at_release;
+  }
 
  private:
   using Ring = std::array<mln_metal_borrowed_texture, map_texture::kBufferCount>;
@@ -3898,6 +3908,58 @@ void SleepDetachesAndDisposesSession() {
   map_texture_dispose(handle);
 }
 
+// Designs D333 and D334 of the service-session-after-abandon change: a sleep
+// whose detach `arrange` makes fail abandons the session and services it
+// once before it disposes the session and releases the buffers, reports
+// `errors`, and the map renders after the wake through a new session.
+void CheckSleepAbandonsSession(void (*arrange)(),
+                               const std::vector<std::string>& errors) {
+  WakeAtEnd wake_at_end;
+  int64_t handle = CreateBufferMap();
+  FakeBufferTarget* target = last_buffer_target;
+  map_texture_resize(handle, 100, 100, 2.0);
+  CHECK(ReadySettled(1));
+  size_t ready = ReadyEvents().size();
+
+  arrange();
+  map_texture_set_asleep_for_testing(1);
+  CHECK(WaitFor([handle] { return Stats(handle).sleeps == 1; }));
+  ffi_wrappers::SetDetachStatus(MLN_STATUS_OK);
+  ffi_wrappers::SetDetachCompletionStatus(MLN_STATUS_OK);
+  ffi_wrappers::FailServiceAfterDetach(false);
+  SessionEndCalls expected{"detach", "abandon", "service", "dispose"};
+  CHECK(target->SessionEndCallsAtRelease() == expected);
+  CHECK(ffi_wrappers::SessionEndCalls() == expected);
+  CHECK(RenderErrors() == errors);
+  CHECK(ReadyEvents().size() == ready);
+
+  map_texture_set_asleep_for_testing(0);
+  map_texture_set_camera(handle, 0, 0, 7, 0, 2);
+  CHECK(WaitFor([] {
+    auto frames = ReadyEvents();
+    return !frames.empty() && frames.back().zoom == 7;
+  }));
+  CHECK(Stats(handle).session_attachments == 2);
+  CHECK(RenderErrors() == errors);
+  map_texture_dispose(handle);
+}
+
+void RefusedDetachAbandonsSession() {
+  CheckSleepAbandonsSession(
+      [] { ffi_wrappers::SetDetachStatus(MLN_STATUS_INVALID_STATE); }, {});
+}
+
+void DetachThatDoesNotCompleteAbandonsSession() {
+  CheckSleepAbandonsSession([] { ffi_wrappers::FailServiceAfterDetach(true); },
+                            {"detach didn't complete"});
+}
+
+void DetachOfLostTargetAbandonsSession() {
+  CheckSleepAbandonsSession(
+      [] { ffi_wrappers::SetDetachCompletionStatus(MLN_STATUS_TARGET_LOST); },
+      {});
+}
+
 void SleepThenImmediateWakeEndsAttached() {
   WakeAtEnd wake_at_end;
   int64_t handle = CreateBufferMap();
@@ -4564,6 +4626,10 @@ int main(int argc, char** argv) {
       {"SurfaceMapSleepsAndWakesWithItsWindow",
        SurfaceMapSleepsAndWakesWithItsWindow},
       {"SleepDetachesAndDisposesSession", SleepDetachesAndDisposesSession},
+      {"RefusedDetachAbandonsSession", RefusedDetachAbandonsSession},
+      {"DetachThatDoesNotCompleteAbandonsSession",
+       DetachThatDoesNotCompleteAbandonsSession},
+      {"DetachOfLostTargetAbandonsSession", DetachOfLostTargetAbandonsSession},
       {"SleepThenImmediateWakeEndsAttached", SleepThenImmediateWakeEndsAttached},
       {"FeatureStateAndQueriesSurviveSleep", FeatureStateAndQueriesSurviveSleep},
       {"OverlaysSurviveSleep", OverlaysSurviveSleep},

@@ -1351,22 +1351,32 @@ void MapTexture::ServiceUntil(const std::function<bool()>& done) {
   }
 }
 
-// A failed session refuses the detach, so it is abandoned instead.
+// The session stops using the target's graphics objects only when a detach
+// completes successfully, so every other outcome ends through
+// AbandonSession() (designs D333 and D334 of the
+// service-session-after-abandon change). A failed session refuses the detach.
 void MapTexture::DetachSession() {
   if (session_ == MLN_HANDLE_NULL) return;
   ReleaseSessionFrames();
   auto detached = std::make_shared<Waiter>();
   mln_completion detach_done = Waiter::For(detached);
-  if (mln_render_session_detach(session_, &detach_done, nullptr) ==
+  if (mln_render_session_detach(session_, &detach_done, nullptr) !=
       MLN_STATUS_OK) {
-    ServiceUntil([&] { return detached->Done(); });
-  } else {
     Waiter::Discard(detach_done);
-    mln_render_abandon_result abandoned{};
-    abandoned.size = sizeof(abandoned);
-    mln_render_session_abandon(session_, &abandoned, nullptr);
+    AbandonSession();
+    return;
   }
-  DisposeSession();
+  ServiceUntil([&] { return detached->Done(); });
+  if (!detached->Done()) {
+    Emit(MAP_TEXTURE_EVENT_RENDER_ERROR, "detach didn't complete");
+    AbandonSession();
+  } else if (detached->status != MLN_STATUS_OK) {
+    // A session that lost its target is detached on purpose, so this is no
+    // error.
+    AbandonSession();
+  } else {
+    DisposeSession();
+  }
 }
 
 void MapTexture::AbandonSession() {
