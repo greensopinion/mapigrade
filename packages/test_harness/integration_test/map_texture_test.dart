@@ -1644,8 +1644,10 @@ void main() {
   // synchronously, so the Flutter frame displays the frame Dart chose.
   // On Android the plugin closes each image it gives to Flutter (design
   // D133). If it didn't, the image reader would run out of images and the map
-  // would stop rendering long before 600 frames.
-  testWidgets('a pan of 600 Flutter frames keeps rendering', (tester) async {
+  // would stop rendering after about 6 presented frames, the reader's
+  // maxImages. The pan is short because the Android emulator takes about
+  // 0.5 s to render one frame in software.
+  testWidgets('a pan of 60 Flutter frames keeps rendering', (tester) async {
     final controller = await showMap(tester);
     final loaded = waitFor<StyleLoaded>(controller.events, (_) => true);
     controller.loadStyleUrl(demoStyleUrl);
@@ -1655,9 +1657,9 @@ void main() {
         .where((e) => e is RenderError)
         .cast<RenderError>()
         .listen(errors.add);
-    for (var i = 0; i < 600; i++) {
+    for (var i = 0; i < 60; i++) {
       controller.setCamera(
-        MapCamera(latitude: 0, longitude: -10 + i * 0.01, zoom: 3),
+        MapCamera(latitude: 0, longitude: -10 + i * 0.1, zoom: 3),
       );
       await tester.pump();
       await Future<void>.delayed(const Duration(milliseconds: 16));
@@ -1674,8 +1676,10 @@ void main() {
     await shown;
     await sub.cancel();
     final stats = controller.stats();
-    debugPrint('600 frames: $stats');
-    expect(stats.presentedFrames, greaterThan(1));
+    debugPrint('60 frames: $stats');
+    // Twice the reader's images, so that the pan would have used each image
+    // more than once.
+    expect(stats.presentedFrames, greaterThan(12));
     expect(errors, isEmpty);
   });
 
