@@ -22,7 +22,7 @@ Paths are relative to `packages/mapigrade/`, except `docs/`, `scripts/` and `ope
 ## 4. Android (designs D331, D332)
 
 - [x] 4.1 Add `Finish(replacement)` to `WindowSwap` with the table of design D331, and its tests in `window_swap_test.cpp`: `kCompleted` and `kSessionEnded` return the previous surface and keep the new pair current; `kRefused` returns the new surface, makes the previous pair current again and releases the new window; `kRefused` at the first replacement leaves no surface. Verify that the core checks pass.
-- [ ] 4.2 Make `ReplaceWindow` in `android/src/main/cpp/map_texture_android.cpp` pass the value that `ReplaceSessionTarget` returns to `Finish`, destroy the surface that `Finish` returns, and call `LOGE` on `kRefused` and `kSessionEnded`; update its comment. Commit tasks 4.1 and 4.2 together and pass the core checks and the emulator checks.
+- [x] 4.2 Make `ReplaceWindow` in `android/src/main/cpp/map_texture_android.cpp` pass the value that `ReplaceSessionTarget` returns to `Finish`, destroy the surface that `Finish` returns, and call `LOGE` on `kRefused` and `kSessionEnded`; update its comment. Commit tasks 4.1 and 4.2 together and pass the core checks and the emulator checks.
 
 ## 5. Finish
 
