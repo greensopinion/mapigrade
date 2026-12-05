@@ -10,7 +10,7 @@ Paths are relative to `packages/mapigrade/`, except `docs/`, `scripts/` and `ope
 
 ## 2. Core (designs D328, D329, D330)
 
-- [ ] 2.1 Extract the steps that `DetachSession` runs before the detach and after it (dispose, demand reset) into private helpers in `src/core/map_texture.cpp`, with no behavior change; commit and pass the core checks with no file under `test/` changed.
+- [x] 2.1 Extract the steps that `DetachSession` runs before the detach and after it (dispose, demand reset) into private helpers in `src/core/map_texture.cpp`, with no behavior change; commit and pass the core checks with no file under `test/` changed.
 - [ ] 2.2 Add `AbandonSession` (design D330), and add `src/core/target_replacement.h` and make `ReplaceSessionTarget` return `TargetReplacement` (design D328) and end the session as design D329 describes; update the comment of `ReplaceSessionTarget` in `src/core/map_texture.h`. Verify that the existing tests pass.
 - [ ] 2.3 Extend `TargetTaskReplacesSessionTarget` in `test/native/map_texture_tests.mm`, or add tests beside it, for each value: `kCompleted` with no render error; `kRefused` with one render error and the session kept; a service failure before the completion gives one "set_target didn't complete" render error, `kSessionEnded`, and a frame rendered afterwards through a new session (`session_attachments` in the stats increases by one) without a second style load; a failed completion gives one render error with the failure's message, `kSessionEnded`, and a frame through a new session. Add a test of a resize whose replacement doesn't complete. Commit tasks 2.2 and 2.3 together and pass the core checks and `flutter test integration_test -d macos` in `packages/test_harness`.
 

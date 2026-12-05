@@ -330,6 +330,11 @@ class MapTexture : public std::enable_shared_from_this<MapTexture> {
   // Map thread: detaches the session without releasing the target's buffers
   // or surfaces, so that a new session can be attached.
   void DetachSession();
+  // Map thread, before the session ends: releases the frames acquired from it.
+  void ReleaseSessionFrames();
+  // Map thread, after a detach or an abandon: disposes the session and ends
+  // its frame demand.
+  void DisposeSession();
   // Map thread: a session renders at the scale factor of its map at the
   // attachment, so a new scale factor detaches the session, resizes the map
   // and attaches a new session at size_.
