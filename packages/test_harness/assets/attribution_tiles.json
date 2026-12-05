@@ -1,0 +1,8 @@
+{
+  "tilejson": "2.2.0",
+  "attribution": "Tiles &copy; <a href=\"https://tiles.example\">Example</a>",
+  "minzoom": 0,
+  "maxzoom": 0,
+  "bounds": [170, 80, 171, 81],
+  "tiles": ["asset://assets/missing-tiles/{z}/{x}/{y}.pbf"]
+}

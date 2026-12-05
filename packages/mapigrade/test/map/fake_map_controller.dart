@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:typed_data';
 import 'dart:ui';
 
+import 'package:flutter/foundation.dart' show ValueListenable, ValueNotifier;
 import 'package:latlong2/latlong.dart';
 import 'package:mapigrade/src/texture/map_texture_controller.dart';
 
@@ -44,6 +45,12 @@ class FakeMapController implements MapTextureController {
 
   @override
   Stream<MapEvent> get events => _events.stream;
+
+  /// The attribution texts that the map reports; a test sets its value.
+  final attributionTexts = ValueNotifier<List<String>>(const []);
+
+  @override
+  ValueListenable<List<String>> get attribution => attributionTexts;
 
   @override
   bool get isDisposed => _disposed;

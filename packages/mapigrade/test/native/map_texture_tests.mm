@@ -4137,6 +4137,125 @@ void SetHiddenAfterDisposeIsRefused() {
   CHECK(map_texture_set_hidden(handle, 1) == MAP_TEXTURE_ERROR_DISPOSED);
 }
 
+// Attribution (design D325 of the add-attribution-api change).
+
+std::vector<std::string> AttributionMessages() {
+  std::vector<std::string> messages;
+  for (const Event& event : EventsOfType(MAP_TEXTURE_EVENT_ATTRIBUTION)) {
+    messages.push_back(event.message);
+  }
+  return messages;
+}
+
+// A style with a GeoJSON source with `attribution`, used by a line layer, and
+// a source without attribution.
+std::string AttributedStyle(const std::string& attribution) {
+  std::string escaped;
+  for (char c : attribution) {
+    if (c == '"') escaped += '\\';
+    escaped += c;
+  }
+  return R"({"version": 8, "sources": {)"
+         R"("a": {"type": "geojson", "attribution": ")" + escaped +
+         R"(", "data": {"type": "FeatureCollection", "features": []}},)"
+         R"( "b": {"type": "geojson", "data": {"type": "FeatureCollection", "features": []}}},)"
+         R"( "layers": [{"id": "background", "type": "background"},)"
+         R"( {"id": "a", "type": "line", "source": "a"},)"
+         R"( {"id": "b", "type": "line", "source": "b"}]})";
+}
+
+// A surface map at kQueryZoom that has loaded `style`.
+int64_t CreateMapWithStyle(const std::string& style) {
+  int64_t handle = CreateMap(false);
+  map_texture_load_style_json(handle, style.c_str());
+  map_texture_resize(handle, 120, 90, 2.0);
+  map_texture_set_camera(handle, 0, 0, kQueryZoom, 0, 1);
+  return handle;
+}
+
+void InlineAttributionIsEmittedOnce() {
+  int64_t handle = CreateMapWithStyle(
+      AttributedStyle(R"(<a href="https://a.example">&copy; A</a>)"));
+  SurfaceDart dart(handle);
+  REQUIRE(Settled(handle, 1));
+  CHECK(AttributionMessages() ==
+        std::vector<std::string>{R"(["<a href=\"https://a.example\">&copy; A</a>"])"});
+  map_texture_dispose(handle);
+}
+
+// A TileJSON file with an attribution, written once to a temporary directory.
+// Returns its URL.
+std::string AttributedTileJsonUrl() {
+  static std::string url = [] {
+    std::string path = std::string(NSTemporaryDirectory().UTF8String) +
+                       "mapigrade-attribution-test.json";
+    NSString* json = @"{\"tilejson\": \"2.2.0\", \"attribution\": \"Tile data\","
+                     @" \"minzoom\": 0, \"maxzoom\": 0,"
+                     @" \"tiles\": [\"file:///mapigrade-missing-tiles/{z}/{x}/{y}.pbf\"]}";
+    [json writeToFile:[NSString stringWithUTF8String:path.c_str()]
+           atomically:YES
+             encoding:NSUTF8StringEncoding
+                error:nil];
+    return "file://" + path;
+  }();
+  return url;
+}
+
+void TileJsonAttributionIsEmittedAfterItLoads() {
+  int64_t handle = CreateMapWithStyle(
+      R"({"version": 8, "sources": {"t": {"type": "vector", "url": ")" +
+      AttributedTileJsonUrl() +
+      R"("}}, "layers": [{"id": "background", "type": "background"},)"
+      R"( {"id": "t", "type": "line", "source": "t", "source-layer": "l"}]})");
+  SurfaceDart dart(handle);
+  CHECK(WaitFor([] { return !AttributionMessages().empty(); }));
+  REQUIRE(Settled(handle, 1));
+  CHECK(AttributionMessages() == std::vector<std::string>{R"(["Tile data"])"});
+  map_texture_dispose(handle);
+}
+
+void StyleSwitchEmitsNewAttributionOnce() {
+  int64_t handle = CreateMapWithStyle(AttributedStyle("A"));
+  SurfaceDart dart(handle);
+  REQUIRE(Settled(handle, 1));
+  map_texture_load_style_json(handle, AttributedStyle("B").c_str());
+  CHECK(WaitFor(
+      [] { return EventsOfType(MAP_TEXTURE_EVENT_STYLE_LOADED).size() >= 2; }));
+  REQUIRE(Settled(handle, 1));
+  CHECK((AttributionMessages() ==
+         std::vector<std::string>{R"(["A"])", R"(["B"])"}));
+  // A style without attribution empties the list.
+  map_texture_load_style_json(handle, NextStyle().c_str());
+  CHECK(WaitFor(
+      [] { return EventsOfType(MAP_TEXTURE_EVENT_STYLE_LOADED).size() >= 3; }));
+  REQUIRE(Settled(handle, 1));
+  CHECK((AttributionMessages() ==
+         std::vector<std::string>{R"(["A"])", R"(["B"])", "[]"}));
+  map_texture_dispose(handle);
+}
+
+void OverlayDataUpdateEmitsNoAttribution() {
+  int64_t handle = CreateMapWithStyle(AttributedStyle("A"));
+  SurfaceDart dart(handle);
+  SetOverlaySource(handle, 1, LineGeoJson(1));
+  SetOverlayLayers(handle, 1, LineLayersJson(1, 1));
+  REQUIRE(Settled(handle, 1));
+  CHECK(WaitFor([] {
+    auto ids = LayerIds();
+    return std::count(ids.begin(), ids.end(), "mapigrade-overlay-1-0") == 1;
+  }));
+  REQUIRE(Settled(handle, 1));
+  int lists = ffi_wrappers::SourceListCalls();
+  for (int v = 2; v < 5; ++v) {
+    SetOverlaySource(handle, 1, LineGeoJson(v));
+    REQUIRE(Settled(handle, 1));
+  }
+  CHECK(AttributionMessages() == std::vector<std::string>{R"(["A"])"});
+  CHECK(ffi_wrappers::SourceListCalls() == lists);
+  CHECK(RenderErrors().empty());
+  map_texture_dispose(handle);
+}
+
 int main(int argc, char** argv) {
   struct Test {
     const char* name;
@@ -4301,6 +4420,12 @@ int main(int argc, char** argv) {
       {"StyleSetBeforeStyleLoadsIsInvalidState",
        StyleSetBeforeStyleLoadsIsInvalidState},
       {"StyleLoadDiscardsLayerProperty", StyleLoadDiscardsLayerProperty},
+      {"InlineAttributionIsEmittedOnce", InlineAttributionIsEmittedOnce},
+      {"TileJsonAttributionIsEmittedAfterItLoads",
+       TileJsonAttributionIsEmittedAfterItLoads},
+      {"StyleSwitchEmitsNewAttributionOnce", StyleSwitchEmitsNewAttributionOnce},
+      {"OverlayDataUpdateEmitsNoAttribution",
+       OverlayDataUpdateEmitsNoAttribution},
   };
   // A name as argument runs only the tests whose names contain it.
   const char* only = nullptr;

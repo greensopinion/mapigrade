@@ -20,6 +20,8 @@ void main() {
     };
     expect(exception.message, isNotEmpty);
     final MapigradeStyle style = controller.style;
+    final List<MapigradeAttribution> attribution = controller.attribution.value;
+    expect(attribution, isEmpty);
     const styleException = MapigradeStyleException(
       MapigradeStyleFailure.styleNotLoaded,
       'loading',

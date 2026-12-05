@@ -69,6 +69,29 @@ Place widgets that don't move with the map, such as zoom buttons or a scale bar,
 
 Give the style as `StyleSource.url` or `StyleSource.json`. To change the style, rebuild the layer with a different one.
 
+## Attribution
+
+The OpenStreetMap licence and most tile providers require that the app shows their attribution. Give the layer a `MapigradeController`: its `attribution` is a `ValueListenable` of the `MapigradeAttribution` entries that the sources of the loaded style require, each with a `text` and a `link`, which is an `http` or `https` URI or null. Show them with `flutter_map`'s `RichAttributionWidget`, among the `FlutterMap` children after the layer, and open the links with [`url_launcher`](https://pub.dev/packages/url_launcher):
+
+```dart
+ValueListenableBuilder(
+  valueListenable: controller.attribution,
+  builder: (context, entries, _) => RichAttributionWidget(
+    attributions: [
+      for (final entry in entries)
+        TextSourceAttribution(
+          entry.text,
+          prependCopyright: false,
+          onTap: switch (entry.link) {
+            final link? => () => launchUrl(link),
+            null => null,
+          },
+        ),
+    ],
+  ),
+)
+```
+
 ## Polylines below the labels
 
 `flutter_map`'s `PolylineLayer` draws its polylines above the map, so a route covers road names and other labels. A `MapigradePolylineLayer` in the layer's `children` gives its polylines to the map, which draws them among the style's own layers, by default below the labels:

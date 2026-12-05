@@ -1,0 +1,14 @@
+{
+  "version": 8,
+  "sources": {
+    "b": {
+      "type": "geojson",
+      "attribution": "&copy; Other Data",
+      "data": {"type": "FeatureCollection", "features": []}
+    }
+  },
+  "layers": [
+    {"id": "background", "type": "background", "paint": {"background-color": "#ffffff"}},
+    {"id": "b", "type": "line", "source": "b"}
+  ]
+}

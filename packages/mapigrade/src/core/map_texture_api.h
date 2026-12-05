@@ -45,6 +45,10 @@ enum {
   MAP_TEXTURE_EVENT_CAMERA_SETTLED = 8,
   // The result of map_texture_style_set() or map_texture_style_get().
   MAP_TEXTURE_EVENT_STYLE_RESULT = 9,
+  // The attribution texts of the loaded style's sources changed. `message` is
+  // a JSON array of the non-empty texts, in the order in which the map lists
+  // its sources.
+  MAP_TEXTURE_EVENT_ATTRIBUTION = 10,
 };
 
 // What map_texture_style_set() and map_texture_style_get() act on: a root
@@ -185,8 +189,8 @@ typedef struct map_texture_event {
   // map_texture_set_camera(), or 0 before the first).
   int32_t slot;
   int64_t seq;
-  // Set for MAP_TEXTURE_EVENT_LOADING_FAILED, MAP_TEXTURE_EVENT_RENDER_ERROR
-  // and MAP_TEXTURE_EVENT_QUERY_RESULT, and for MAP_TEXTURE_EVENT_STYLE_RESULT
+  // Set for MAP_TEXTURE_EVENT_LOADING_FAILED, MAP_TEXTURE_EVENT_RENDER_ERROR,
+  // MAP_TEXTURE_EVENT_QUERY_RESULT and MAP_TEXTURE_EVENT_ATTRIBUTION, and for MAP_TEXTURE_EVENT_STYLE_RESULT
   // as map_texture_style_get() describes; otherwise null. UTF-8,
   // null-terminated.
   char* message;

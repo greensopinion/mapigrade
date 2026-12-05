@@ -45,7 +45,8 @@ constexpr mln_runtime_event_flags kMapEventMask =
     MLN_RUNTIME_EVENT_FLAG_MAP_STYLE_LOADED |
     MLN_RUNTIME_EVENT_FLAG_MAP_LOADING_FAILED |
     MLN_RUNTIME_EVENT_FLAG_MAP_RENDER_ERROR | MLN_RUNTIME_EVENT_FLAG_MAP_IDLE |
-    MLN_RUNTIME_EVENT_FLAG_MAP_GLYPHS_ERROR;
+    MLN_RUNTIME_EVENT_FLAG_MAP_GLYPHS_ERROR |
+    MLN_RUNTIME_EVENT_FLAG_MAP_SOURCE_CHANGED;
 // A map that owns its camera also follows its camera changes (design D243).
 constexpr mln_runtime_event_flags kOwnedCameraEventMask =
     kMapEventMask | MLN_RUNTIME_EVENT_FLAG_MAP_CAMERA_WILL_CHANGE |
@@ -972,6 +973,7 @@ bool MapTexture::RunOnce() {
   if (stop) return true;
   if (attach_pending_) EnsureSession();
   SyncOverlays();
+  SyncAttribution();
   ApplyCamera();
   WaitForCamera();
   ServiceDriver();
@@ -1043,7 +1045,8 @@ bool MapTexture::AtRest() {
                 cameras_completed_.load() < cameras_submitted_ ||
                 !feature_state_fence_.Settled() ||
                 overlay_state_.NeedsLayerList() ||
-                layer_list_pending_ || style_loads_.load() != style_loads_seen_;
+                layer_list_pending_ || style_loads_.load() != style_loads_seen_ ||
+                attribution_dirty_.load() || attribution_list_pending_;
   {
     std::lock_guard lock(layer_list_mutex_);
     if (layer_list_) queued = true;
@@ -2232,8 +2235,18 @@ void MapTexture::OnEvents(void* user_data, const mln_event_batch_view* events) {
         // The map thread installs the overlays in the new style (design
         // D201) before it renders.
         self->style_loads_.fetch_add(1);
+        self->attribution_dirty_.store(true);
         self->Signal();
         self->Emit(MAP_TEXTURE_EVENT_STYLE_LOADED);
+        break;
+      case MLN_RUNTIME_EVENT_MAP_SOURCE_CHANGED:
+        // Overlay sources have no attribution, and each update of their data
+        // raises this event.
+        if (event->payload_type == MLN_RUNTIME_EVENT_PAYLOAD_SOURCE_CHANGED &&
+            !IsOverlayId(ViewOf(event->payload.source_changed.source_id))) {
+          self->attribution_dirty_.store(true);
+          self->Signal();
+        }
         break;
       case MLN_RUNTIME_EVENT_MAP_LOADING_FAILED:
         self->Emit(MAP_TEXTURE_EVENT_LOADING_FAILED,
@@ -2540,6 +2553,54 @@ struct QueryOutcome {
 };
 
 }  // namespace
+
+void MapTexture::SyncAttribution() {
+  std::optional<SourceList> list;
+  {
+    std::lock_guard lock(attribution_list_mutex_);
+    list = std::exchange(attribution_list_, std::nullopt);
+  }
+  if (list) attribution_list_pending_ = false;
+  // A failed list, as while a style loads, emits nothing: the STYLE_LOADED
+  // that follows lists again.
+  if (list && list->ok && list->attributions != emitted_attribution_) {
+    emitted_attribution_ = std::move(list->attributions);
+    std::string json = "[";
+    for (size_t i = 0; i < emitted_attribution_.size(); ++i) {
+      if (i > 0) json += ',';
+      AppendJsonString(json, emitted_attribution_[i]);
+    }
+    json += ']';
+    Emit(MAP_TEXTURE_EVENT_ATTRIBUTION, json.c_str());
+  }
+  if (attribution_list_pending_ || !attribution_dirty_.exchange(false)) return;
+  mln_completion done =
+      FunctionCompletion([this](const mln_completion_result& result) {
+        SourceList listed;
+        listed.ok = result.status == MLN_STATUS_OK;
+        if (listed.ok) {
+          const auto* base = static_cast<const char*>(result.value);
+          for (size_t i = 0; i < result.value_count; ++i) {
+            const auto& info = *reinterpret_cast<const mln_style_source_info*>(
+                base + i * result.value_size);
+            if (info.attribution.size > 0) {
+              listed.attributions.emplace_back(ViewOf(info.attribution));
+            }
+          }
+        }
+        {
+          std::lock_guard lock(attribution_list_mutex_);
+          attribution_list_ = std::move(listed);
+        }
+        Signal();
+      });
+  mln_diagnostic diagnostic = NewDiagnostic();
+  if (mln_map_list_style_sources(map_, &done, &diagnostic) != MLN_STATUS_OK) {
+    DiscardFunctionCompletion(done);
+    return;
+  }
+  attribution_list_pending_ = true;
+}
 
 // A query reads the last frame the session rendered when its driver work runs
 // in a later service call, and any service call can render the armed demand's
