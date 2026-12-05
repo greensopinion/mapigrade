@@ -12,7 +12,7 @@ Paths are relative to `packages/mapigrade/`, except `scripts/` and `openspec/`, 
 
 ## 2. Image bookkeeping (design D323)
 
-- [ ] 2.1 Move the slots' images, the deferred images, the kept image and `deferred_mutex_` into `src/core/image_slots.h` as `ImageSlots<Handle>`, with the Android target closing the returned handles in the current order; commit and pass the core checks and the emulator checks, with no file under `test/` changed.
+- [x] 2.1 Move the slots' images, the deferred images, the kept image and `deferred_mutex_` into `src/core/image_slots.h` as `ImageSlots<Handle>`, with the Android target closing the returned handles in the current order; commit and pass the core checks and the emulator checks, with no file under `test/` changed.
 - [ ] 2.2 Add `test/native/core/image_slots_test.cpp` with integer handles: publish, display, keep, free with and without a `JNIEnv`, the deferred and kept images, `TakeAll`, and that each handle is returned to close exactly once; add `image_slots.h` to `coverage_thresholds.txt` at the target; commit and pass the core checks.
 
 ## 3. Finish
