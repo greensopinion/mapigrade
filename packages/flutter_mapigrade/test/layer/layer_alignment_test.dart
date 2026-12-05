@@ -1,5 +1,5 @@
 // Unit tests for the layer's alignment option (design D43 of the
-// camera-prediction-default change).
+// camera-prediction-default change, D348 of api-conventions).
 import 'package:flutter_mapigrade/flutter_mapigrade.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -29,11 +29,8 @@ void main() {
     expect(LayerAlignment.none, LayerAlignment.none);
   });
 
-  test('the lead must be greater than 0', () {
-    double lead = 0;
-    expect(
-      () => LayerAlignment.prediction(lead: lead),
-      throwsA(isA<AssertionError>()),
-    );
+  test('the constructor accepts any lead and stays const', () {
+    const alignment = LayerAlignment.prediction(lead: 0);
+    expect(alignment.lead, 0);
   });
 }

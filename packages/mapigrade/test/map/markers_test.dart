@@ -337,45 +337,94 @@ void main() {
     });
   });
 
+  testWidgets('markers outside a MapigradeMap throw a StateError', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: MapigradeMarkers(
+          markers: const [
+            MapigradeMarker(coordinate: _center, child: SizedBox()),
+          ],
+        ),
+      ),
+    );
+    expect(
+      tester.takeException(),
+      isA<StateError>().having(
+        (e) => e.message,
+        'message',
+        contains('below a MapigradeMap'),
+      ),
+    );
+  });
+
   group('altitude (add-marker-altitude D279-D282)', () {
     const coordinate = LatLng(48.201, 16.371);
     const key = Key('pin');
 
-    test(
-      'the altitude is 0 by default, may be negative, and must be finite',
-      () {
-        expect(
-          const MapigradeMarker(
-            coordinate: coordinate,
-            child: SizedBox(),
-          ).altitude,
-          0,
-        );
-        expect(
+    test('the altitude is 0 by default and may be negative', () {
+      expect(
+        const MapigradeMarker(
+          coordinate: coordinate,
+          child: SizedBox(),
+        ).altitude,
+        0,
+      );
+      expect(
+        const MapigradeMarker(
+          coordinate: coordinate,
+          altitude: -20,
+          child: SizedBox(),
+        ).altitude,
+        -20,
+      );
+    });
+
+    testWidgets('an altitude that isn\'t finite throws an ArgumentError that '
+        'names the marker', (tester) async {
+      for (final altitude in [
+        double.nan,
+        double.infinity,
+        double.negativeInfinity,
+      ]) {
+        await pumpMarkers(tester, [
+          const MapigradeMarker(coordinate: coordinate, child: SizedBox()),
           MapigradeMarker(
             coordinate: coordinate,
-            altitude: -20,
+            altitude: altitude,
             child: const SizedBox(),
-          ).altitude,
-          -20,
+          ),
+        ]);
+        expect(
+          tester.takeException(),
+          isA<ArgumentError>().having(
+            (e) => e.name,
+            'name',
+            'markers[1].altitude',
+          ),
+          reason: '$altitude',
         );
-        for (final altitude in [
-          double.nan,
-          double.infinity,
-          double.negativeInfinity,
-        ]) {
-          expect(
-            () => MapigradeMarker(
-              coordinate: coordinate,
-              altitude: altitude,
-              child: const SizedBox(),
-            ),
-            throwsAssertionError,
-            reason: '$altitude',
-          );
-        }
-      },
-    );
+      }
+    });
+
+    testWidgets('a marker rebuilt with an altitude that isn\'t finite throws', (
+      tester,
+    ) async {
+      await pumpMarkers(tester, [
+        const MapigradeMarker(coordinate: coordinate, child: SizedBox()),
+      ]);
+      expect(tester.takeException(), isNull);
+      await pumpMarkers(tester, [
+        const MapigradeMarker(
+          coordinate: coordinate,
+          altitude: double.infinity,
+          child: SizedBox(),
+        ),
+      ]);
+      expect(tester.takeException(), isA<ArgumentError>());
+    });
 
     testWidgets('a raised upright marker is where the frame projects its '
         'point, above its ground position', (tester) async {

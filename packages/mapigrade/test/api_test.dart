@@ -54,6 +54,8 @@ const expectedNames = {
   'StyleSource',
 };
 
+const allowedPrefix = 'Mapigrade';
+
 /// Libraries whose exported names the main library doesn't export.
 const otherLibraries = [
   'package:latlong2/latlong.dart',
@@ -149,6 +151,22 @@ void main() {
         }
       }
     }
+    expect(violations, isEmpty);
+  });
+
+  test('exported widgets start with $allowedPrefix', () {
+    final violations = [
+      for (final MapEntry(key: name, :value) in exportsOf(library).entries)
+        if (value is ClassElement &&
+            value.allSupertypes.any(
+              (t) =>
+                  t.element.name == 'Widget' &&
+                  t.element.library.uri.toString() ==
+                      'package:flutter/src/widgets/framework.dart',
+            ) &&
+            !name.startsWith(allowedPrefix))
+          '$name is a widget whose name doesn\'t start with $allowedPrefix',
+    ];
     expect(violations, isEmpty);
   });
 

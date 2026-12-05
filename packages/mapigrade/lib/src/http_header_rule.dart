@@ -18,17 +18,18 @@
 /// can't set them: `Accept-Encoding`, `Connection`, `Content-Length`, `Host`,
 /// `If-Modified-Since`, `If-None-Match`, `Keep-Alive`, `Proxy-Authorization`,
 /// `Proxy-Connection`, `Range`, `TE`, `Trailer`, `Transfer-Encoding`,
-/// `Upgrade` and `User-Agent`. A rule with one of them, an invalid header
-/// name, or a value with a control character other than horizontal tab makes
-/// the map widget report a `MapigradeCreateException`, whose message names
-/// the header and doesn't contain its value.
+/// `Upgrade` and `User-Agent`, compared case-insensitively.
 final class HttpHeaderRule {
-  /// A rule that keeps a copy of [headers]. In debug builds, asserts that each
-  /// header name is valid and that no value contains a control character
-  /// other than horizontal tab.
+  /// A rule that keeps a copy of [headers].
+  ///
+  /// Throws an [ArgumentError] for a header whose name isn't a valid HTTP
+  /// field name or is one of the names that MapLibre or the platform HTTP
+  /// client manages, or whose value contains a control character other than
+  /// horizontal tab. The message names the header and doesn't contain its
+  /// value.
   HttpHeaderRule({required this.url, required Map<String, String> headers})
     : headers = Map.unmodifiable(headers) {
-    assert(_checkHeaders(this.headers));
+    _checkHeaders(this.headers);
   }
 
   /// The glob that a request URL must match.
@@ -56,19 +57,44 @@ final class HttpHeaderRule {
   String toString() => 'HttpHeaderRule($url, ${headers.keys.toList()})';
 }
 
+const _managedNames = {
+  'accept-encoding',
+  'connection',
+  'content-length',
+  'host',
+  'if-modified-since',
+  'if-none-match',
+  'keep-alive',
+  'proxy-authorization',
+  'proxy-connection',
+  'range',
+  'te',
+  'trailer',
+  'transfer-encoding',
+  'upgrade',
+  'user-agent',
+};
+
 // The messages omit the values, which can be secret.
-bool _checkHeaders(Map<String, String> headers) {
+void _checkHeaders(Map<String, String> headers) {
   for (final MapEntry(key: name, :value) in headers.entries) {
-    assert(
-      name.isNotEmpty && name.codeUnits.every(_isTokenChar),
-      'invalid HTTP header name "$name"',
-    );
-    assert(
-      !value.codeUnits.any((c) => (c < 0x20 && c != 0x09) || c == 0x7f),
-      'the value of HTTP header "$name" contains a control character',
-    );
+    if (name.isEmpty || !name.codeUnits.every(_isTokenChar)) {
+      throw ArgumentError('invalid HTTP header name "$name"', 'headers');
+    }
+    if (_managedNames.contains(name.toLowerCase())) {
+      throw ArgumentError(
+        'HTTP header "$name" is managed by MapLibre or the platform HTTP '
+            'client',
+        'headers',
+      );
+    }
+    if (value.codeUnits.any((c) => (c < 0x20 && c != 0x09) || c == 0x7f)) {
+      throw ArgumentError(
+        'the value of HTTP header "$name" contains a control character',
+        'headers',
+      );
+    }
   }
-  return true;
 }
 
 bool _isTokenChar(int c) =>

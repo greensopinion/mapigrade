@@ -57,6 +57,26 @@ void main() {
     expect(layer.createController, isNull);
   });
 
+  testWidgets('throws an ArgumentError for a lead that isn\'t greater than '
+      '0', (tester) async {
+    for (final lead in [0.0, -1.0, double.nan]) {
+      await tester.pumpWidget(
+        MediaQuery(
+          data: const MediaQueryData(size: Size.zero),
+          child: MapigradeLayer(
+            style: StyleSource.url('https://example.com/style.json'),
+            alignment: LayerAlignment.prediction(lead: lead),
+          ),
+        ),
+      );
+      expect(
+        tester.takeException(),
+        isA<ArgumentError>().having((e) => e.name, 'name', 'lead'),
+        reason: '$lead',
+      );
+    }
+  });
+
   testWidgets('passes a style document, the default alignment and no rules', (
     tester,
   ) async {

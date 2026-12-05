@@ -6,13 +6,8 @@ import 'package:latlong2/latlong.dart';
 
 final _points = [const LatLng(0, 0), const LatLng(1, 1)];
 
-Matcher _assertionNaming(String name) => throwsA(
-  isA<AssertionError>().having(
-    (e) => '${e.message}',
-    'message',
-    contains(name),
-  ),
-);
+Matcher _argumentErrorNaming(String name) =>
+    throwsA(isA<ArgumentError>().having((e) => e.name, 'name', name));
 
 void main() {
   group('equality', () {
@@ -61,15 +56,15 @@ void main() {
     });
   });
 
-  group('assertions', () {
+  group('argument errors', () {
     test('negative widths', () {
       expect(
         () => MapigradePolyline(points: _points, strokeWidth: -1),
-        _assertionNaming('strokeWidth'),
+        _argumentErrorNaming('strokeWidth'),
       );
       expect(
         () => MapigradePolyline(points: _points, borderStrokeWidth: -1),
-        _assertionNaming('borderStrokeWidth'),
+        _argumentErrorNaming('borderStrokeWidth'),
       );
     });
 
@@ -82,7 +77,7 @@ void main() {
       ]) {
         expect(
           () => MapigradePolyline(points: _points, dashes: dashes),
-          _assertionNaming('dashes'),
+          _argumentErrorNaming('dashes'),
           reason: '$dashes',
         );
       }
@@ -100,11 +95,9 @@ void main() {
           dashes: [1, 1],
         ),
         throwsA(
-          isA<AssertionError>().having(
-            (e) => '${e.message}',
-            'message',
-            allOf(contains('gradientColors'), contains('dashes')),
-          ),
+          isA<ArgumentError>()
+              .having((e) => e.name, 'name', 'gradientColors')
+              .having((e) => '${e.message}', 'message', contains('dashes')),
         ),
       );
     });
@@ -113,7 +106,7 @@ void main() {
       const colors = [Color(0xFF000000), Color(0xFF111111), Color(0xFFFFFFFF)];
       expect(
         () => MapigradePolyline(points: _points, gradientStops: [0, 1]),
-        _assertionNaming('gradientStops'),
+        _argumentErrorNaming('gradientStops'),
       );
       for (final stops in <List<double>>[
         [0, 1],
@@ -127,7 +120,7 @@ void main() {
             gradientColors: colors,
             gradientStops: stops,
           ),
-          _assertionNaming('gradientStops'),
+          _argumentErrorNaming('gradientStops'),
           reason: '$stops',
         );
       }
@@ -135,6 +128,13 @@ void main() {
         points: _points,
         gradientColors: colors,
         gradientStops: [0, 0.5, 1],
+      );
+    });
+
+    test('empty gradient colors', () {
+      expect(
+        () => MapigradePolyline(points: _points, gradientColors: []),
+        _argumentErrorNaming('gradientColors'),
       );
     });
   });

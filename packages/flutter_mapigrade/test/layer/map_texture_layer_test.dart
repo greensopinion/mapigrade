@@ -1138,20 +1138,32 @@ void main() {
       expect(fake.queries, hasLength(1));
     });
 
-    test('fails an assertion when given to a second layer', () {
+    testWidgets('two layers with one controller make the second throw', (
+      tester,
+    ) async {
       final controller = MapigradeController();
-      ViewCamera camera() => throw UnimplementedError();
-      final first = Object();
-      bindController(controller, first, camera);
-      expect(
-        () => bindController(controller, Object(), camera),
-        throwsAssertionError,
+      await show(
+        tester,
+        map([
+          layer(controller, _FakeController()),
+          layer(controller, _FakeController()),
+        ]),
       );
-      // The layer that has it may bind it again, and another may after the
-      // release.
-      bindController(controller, first, camera);
-      releaseController(controller, first);
-      bindController(controller, Object(), camera);
+      expect(tester.takeException(), isA<StateError>());
+    });
+
+    testWidgets('a controller moves to a new layer in one rebuild', (
+      tester,
+    ) async {
+      final controller = MapigradeController();
+      final first = _FakeController();
+      final second = _FakeController();
+      await show(tester, map([layer(controller, first, key: const Key('a'))]));
+      await show(tester, map([layer(controller, second, key: const Key('b'))]));
+      expect(tester.takeException(), isNull);
+      await controller.queryRenderedFeatures(Offset.zero);
+      expect(first.queries, isEmpty);
+      expect(second.queries, hasLength(1));
     });
 
     testWidgets('a failed query completes with a MapigradeQueryException', (

@@ -32,11 +32,7 @@ final class MapigradeMarker {
     this.rotationAlignment = MarkerAlignment.viewport,
     this.scaleWithPerspective = false,
     this.altitude = 0,
-  }) : assert(
-         // double.isFinite isn't a constant expression; NaN fails both.
-         altitude > -double.infinity && altitude < double.infinity,
-         'altitude must be finite',
-       );
+  });
 
   /// Identifies the marker's child among the markers, as a widget key does,
   /// so that its `State` follows it when the list changes.
@@ -69,7 +65,9 @@ final class MapigradeMarker {
   /// draws at [coordinate], terrain included. The marker is placed, ordered,
   /// scaled and hidden by the point at this height, as
   /// `MapigradeFrame.project` converts it. A marker with
-  /// [MarkerAlignment.map] lies in the horizontal plane at this height.
+  /// [MarkerAlignment.map] lies in the horizontal plane at this height. It
+  /// must be finite; [MapigradeMarkers] throws an [ArgumentError] for a
+  /// marker whose altitude isn't.
   final double altitude;
 }
 
@@ -83,32 +81,57 @@ final class MapigradeMarker {
 /// behind the camera, beyond the ground that the frame draws, or outside the
 /// map isn't drawn and receives no hit tests, and its child stays mounted.
 /// Terrain doesn't hide markers.
-final class MapigradeMarkers extends MultiChildRenderObjectWidget {
+///
+/// When it is inserted into the tree or rebuilt, it throws a [StateError] when
+/// it isn't below a `MapigradeMap`, and an [ArgumentError] that names the
+/// marker's index when a marker's [MapigradeMarker.altitude] isn't finite.
+final class MapigradeMarkers extends StatelessWidget {
   /// Markers drawn above the map.
-  MapigradeMarkers({super.key, required this.markers})
-    : super(
-        children: [
-          for (final marker in markers)
-            _MarkerData(key: marker.key, marker: marker, child: marker.child),
-        ],
-      );
+  const MapigradeMarkers({super.key, required this.markers});
 
   /// The markers, in list order.
   final List<MapigradeMarker> markers;
 
   @override
-  RenderMapigradeMarkers createRenderObject(BuildContext context) {
-    final listenable = MapigradeFrameScope.listenableOf(context);
-    assert(listenable != null, 'MapigradeMarkers must be below a MapigradeMap');
-    return RenderMapigradeMarkers(listenable);
+  Widget build(BuildContext context) {
+    final frames = MapigradeFrameScope.listenableOf(context);
+    if (frames == null) {
+      throw StateError('MapigradeMarkers must be below a MapigradeMap');
+    }
+    for (final (i, marker) in markers.indexed) {
+      if (!marker.altitude.isFinite) {
+        throw ArgumentError.value(
+          marker.altitude,
+          'markers[$i].altitude',
+          'must be finite',
+        );
+      }
+    }
+    return _Markers(
+      frames: frames,
+      children: [
+        for (final marker in markers)
+          _MarkerData(key: marker.key, marker: marker, child: marker.child),
+      ],
+    );
   }
+}
+
+class _Markers extends MultiChildRenderObjectWidget {
+  const _Markers({required this.frames, required super.children});
+
+  final ValueListenable<MapigradeFrame?> frames;
+
+  @override
+  RenderMapigradeMarkers createRenderObject(BuildContext context) =>
+      RenderMapigradeMarkers(frames);
 
   @override
   void updateRenderObject(
     BuildContext context,
     RenderMapigradeMarkers renderObject,
   ) {
-    renderObject.frames = MapigradeFrameScope.listenableOf(context);
+    renderObject.frames = frames;
   }
 }
 
@@ -126,7 +149,7 @@ class _MarkerData extends ParentDataWidget<MarkerParentData> {
   }
 
   @override
-  Type get debugTypicalAncestorWidgetClass => MapigradeMarkers;
+  Type get debugTypicalAncestorWidgetClass => _Markers;
 }
 
 /// The marker of a child of [RenderMapigradeMarkers].

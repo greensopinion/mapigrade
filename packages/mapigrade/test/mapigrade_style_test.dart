@@ -11,7 +11,7 @@ import 'map/fake_map_controller.dart';
 MapigradeController attached(FakeMapController map) {
   final controller = MapigradeController();
   final owner = Object();
-  bindControllerWithWorld(controller, owner, (_) => null);
+  bindControllerWithWorld(controller, owner, (_) => null, onConflict: (_) {});
   setControllerMap(controller, owner, map);
   return controller;
 }
@@ -208,7 +208,12 @@ void main() {
       final map = FakeMapController();
       final controller = MapigradeController();
       final owner = Object();
-      bindControllerWithWorld(controller, owner, (_) => null);
+      bindControllerWithWorld(
+        controller,
+        owner,
+        (_) => null,
+        onConflict: (_) {},
+      );
       setControllerMap(controller, owner, map);
       releaseController(controller, owner);
       await expectLater(

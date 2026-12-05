@@ -21,8 +21,8 @@ const polylineBackgroundPointThreshold = 20000;
 /// among the style's layers. Polyline layers with the same placement are drawn
 /// in the order of `children`: a later one is drawn above an earlier one.
 ///
-/// A polyline layer that isn't below a map widget
-/// fails an assertion in debug builds and draws nothing in release builds.
+/// A polyline layer that isn't below a map widget throws a [StateError] when it
+/// is inserted into the tree.
 /// While the map doesn't exist or couldn't be created, the polyline layer does
 /// nothing; when the map is created, it draws the polylines that the layer has
 /// then.
@@ -77,12 +77,13 @@ class _MapigradePolylineLayerState extends State<MapigradePolylineLayer> {
   void initState() {
     super.initState();
     final host = OverlayHostScope.maybeOf(context);
-    assert(
-      host != null,
-      'a MapigradePolylineLayer must be below a map widget, such as '
-      'MapigradeMap',
-    );
-    _registration = host?.register(
+    if (host == null) {
+      throw StateError(
+        'a MapigradePolylineLayer must be below a map widget, such as '
+        'MapigradeMap',
+      );
+    }
+    _registration = host.register(
       childIndex: OverlayChildIndex.of(context, listen: false),
     );
     _send();

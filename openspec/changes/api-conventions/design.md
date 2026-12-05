@@ -40,7 +40,7 @@ Alternatives: a document in `docs/`, rejected because it would repeat the spec a
 
 ### D348: A const constructor stays const; the widget that receives the value checks it
 
-A `const` constructor can't run code other than assertions. `MapigradeMarker` and `LayerAlignment.prediction` stay `const`, and the widget that receives the value checks it: `MapigradeMarkers` checks each marker's altitude when it creates or updates its render object, and `MapigradeLayer` checks the lead in `initState` and `didUpdateWidget`. The error names the argument, and Flutter reports it at the receiving widget, which in debug builds shows that widget's creation location. The constructors' assertions are removed, because the package-api rule allows assertions only for the package's own invariants.
+A `const` constructor can't run code other than assertions. `MapigradeMarker` and `LayerAlignment.prediction` stay `const`, and the widget that receives the value checks it in its `build`: `MapigradeMarkers` checks each marker's altitude, and `MapigradeLayer` checks the lead. The error names the argument, and Flutter reports it at the receiving widget, which in debug builds shows that widget's creation location. `MapigradeMarkers` becomes a `StatelessWidget` that builds a private render object widget, because Flutter reports an error from `createRenderObject` at the parent widget instead. The constructors' assertions are removed, because the package-api rule allows assertions only for the package's own invariants.
 
 Alternative: drop `const`. Rejected: applications build marker lists with `const` constructors so that Flutter can skip rebuilding them, and dropping `const` breaks their code at compile time to move an error message one level up.
 
@@ -48,9 +48,13 @@ Alternative: drop `const`. Rejected: applications build marker lists with `const
 
 The `HttpHeaderRule` constructor throws an `ArgumentError` for an invalid name, a control character in a value, and the managed names it documents. The message names the header and doesn't contain the value, which can be secret. The core keeps its own check, so that the C ABI rejects such headers from any caller. A rule with a managed name thus fails at the constructor call instead of later as a `MapigradeCreateException`.
 
-### D350: A controller is claimed in the widget and released in deactivate
+### D350: The newest claim takes a controller; a conflict throws after the frame
 
-Claiming a controller that another widget has throws a `StateError` from `initState` or `didUpdateWidget`. A widget releases its controllers in `deactivate` and claims them again in `activate`, so that moving a controller from one widget to another in the same frame (the old widget's `dispose` runs at the end of the frame) doesn't throw. Task 2.4 checks how the claim is released today, before the assertion becomes a throw.
+Flutter can mount the widget that a controller moves to before it deactivates the widget that the controller moves from: in a list of keyed children it inflates the new children first, and deactivates the old ones afterwards. A check in `initState` can't tell such a move from a real conflict, and before this change the claim was released only in `dispose`, at the end of the frame.
+
+The newest claim therefore takes the controller at once. A widget marks its claim inactive in `deactivate`, and claims again in `activate`. If the widget that had the controller is still active at the end of the frame, the widget that claimed it second rebuilds and throws the `StateError` from its `build`, so that Flutter reports it at that widget. A map widget moved with a `GlobalKey` keeps its controllers and its pending camera commands, because `deactivate` doesn't release them.
+
+Alternatives: throw in `initState`, rejected because it throws for a controller moved between keyed siblings; release in `deactivate`, rejected because it cancels the pending camera commands of a map moved with a `GlobalKey`.
 
 ### D351: The API tests check the widget prefix
 
@@ -60,7 +64,7 @@ The API test of each package resolves its main library, and for each exported cl
 
 - [Applications that pass invalid arguments now fail in release builds] → That's the purpose; the CHANGELOG entries are marked **BREAKING** and state the migration. Epic Ride Weather is checked with a release build before the release.
 - [A check reported at the receiving widget (D348) is one level away from the constructor call] → The message names the argument and, for markers, the marker's index.
-- [Moving a controller between widgets in one frame could throw (D350)] → A widget test moves a controller from one map widget to another in one rebuild.
+- [A conflicting claim is reported one frame after the widget is inserted (D350)] → Until then the widget that claimed second has the controller. Widget tests cover two widgets with one controller, a controller moved between keyed widgets in one rebuild, and a map moved with a `GlobalKey`.
 - [Checks on every build cost time] → The rule limits them to linear time in the number of arguments, IDs or list entries, without walking JSON.
 
 ## Migration Plan

@@ -256,6 +256,112 @@ void main() {
     expect(() => cameraController.camera, throwsStateError);
   });
 
+  group('controller claims (api-conventions D350)', () {
+    Widget twoMaps({
+      MapigradeController? controller,
+      MapigradeCameraController? cameraController,
+    }) => app(
+      Column(
+        children: [
+          for (var i = 0; i < 2; i++)
+            Expanded(
+              child: MapigradeMap(
+                style: const StyleSource.url('https://example.com/style.json'),
+                initialCamera: initial,
+                onError: errors.add,
+                controller: controller,
+                cameraController: cameraController,
+              ),
+            ),
+        ],
+      ),
+    );
+
+    testWidgets('a controller given to two maps makes the second throw', (
+      tester,
+    ) async {
+      await tester.pumpWidget(twoMaps(controller: MapigradeController()));
+      expect(tester.takeException(), isNull);
+      await tester.pump();
+      expect(
+        tester.takeException(),
+        isA<StateError>().having(
+          (e) => e.message,
+          'message',
+          contains('MapigradeController'),
+        ),
+      );
+    });
+
+    testWidgets('a camera controller given to two maps makes the second '
+        'throw', (tester) async {
+      await tester.pumpWidget(
+        twoMaps(cameraController: MapigradeCameraController()),
+      );
+      expect(tester.takeException(), isNull);
+      await tester.pump();
+      expect(
+        tester.takeException(),
+        isA<StateError>().having(
+          (e) => e.message,
+          'message',
+          contains('MapigradeCameraController'),
+        ),
+      );
+    });
+
+    testWidgets('controllers move to a new map in one rebuild', (tester) async {
+      debugCreateMapigradeMap = ({
+        required pixelRatio,
+        required httpHeaders,
+        required initialCamera,
+        required limits,
+      }) async => FakeMapController();
+      final controller = MapigradeController();
+      final cameraController = MapigradeCameraController();
+      Widget keyed(Key key) => KeyedSubtree(
+        key: key,
+        child: mapWidget(
+          controller: controller,
+          cameraController: cameraController,
+        ),
+      );
+      await tester.pumpWidget(keyed(const Key('a')));
+      await tester.pump();
+      await tester.pumpWidget(keyed(const Key('b')));
+      expect(tester.takeException(), isNull);
+      await tester.pump();
+      expect(cameraController.camera.pitch, 45);
+      await controller.queryRenderedFeatures(Offset.zero);
+    });
+
+    testWidgets('a map moved with a GlobalKey keeps its pending camera '
+        'commands', (tester) async {
+      final cameraController = MapigradeCameraController();
+      final key = GlobalKey();
+      Widget placed({required bool wrapped}) {
+        final mapigradeMap = MapigradeMap(
+          key: key,
+          style: const StyleSource.url('https://example.com/style.json'),
+          initialCamera: initial,
+          onError: errors.add,
+          cameraController: cameraController,
+        );
+        return app(
+          wrapped ? SizedBox.expand(child: mapigradeMap) : mapigradeMap,
+        );
+      }
+
+      await tester.pumpWidget(placed(wrapped: false));
+      await tester.pump();
+      final jump = cameraController.jumpTo(const MapigradeCamera(zoom: 12));
+      await tester.pumpWidget(placed(wrapped: true));
+      expect(tester.takeException(), isNull);
+      map.send(CameraTransitionEnded(map.commands.single.$1, 0));
+      expect(await jump, CameraTransitionOutcome.completed);
+    });
+  });
+
   testWidgets('children read the displayed frame', (tester) async {
     final seen = <MapigradeFrame?>[];
     await tester.pumpWidget(

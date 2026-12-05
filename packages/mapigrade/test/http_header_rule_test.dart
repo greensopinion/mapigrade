@@ -1,4 +1,5 @@
-// Designs D80 and D82 of the http-headers-and-assets change.
+// Designs D80 and D82 of the http-headers-and-assets change, D349 of the
+// api-conventions change.
 import 'package:mapigrade/src/http_header_rule.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -50,43 +51,46 @@ void main() {
     expect(rule.headers, {'X-Access-Key': 'k1'});
   });
 
-  test('an invalid header name fails the assert', () {
+  Matcher argumentError(Matcher message) => throwsA(
+    isA<ArgumentError>()
+        .having((e) => e.name, 'name', 'headers')
+        .having((e) => e.message.toString(), 'message', message),
+  );
+
+  test('an invalid header name throws', () {
     expect(
       () => HttpHeaderRule(url: 'https://a/**', headers: {'X(Key)': 'k'}),
-      throwsA(
-        isA<AssertionError>().having(
-          (e) => e.message,
-          'message',
-          contains('X(Key)'),
-        ),
-      ),
+      argumentError(contains('X(Key)')),
     );
     expect(
       () => HttpHeaderRule(url: 'https://a/**', headers: {'': 'k'}),
-      throwsA(isA<AssertionError>()),
+      argumentError(anything),
     );
   });
 
-  test('a header name with a space fails the assert', () {
+  test('a header name with a space throws', () {
     expect(
       () => HttpHeaderRule(url: 'https://a/**', headers: {'X Key': 'k'}),
-      throwsA(isA<AssertionError>()),
+      argumentError(contains('X Key')),
     );
   });
 
-  test('a value with a line feed fails the assert without the value', () {
+  test('a managed header name throws without the value', () {
+    for (final name in ['Host', 'user-agent', 'TRANSFER-ENCODING']) {
+      expect(
+        () => HttpHeaderRule(url: 'https://a/**', headers: {name: 'secret'}),
+        argumentError(allOf(contains(name), isNot(contains('secret')))),
+      );
+    }
+  });
+
+  test('a value with a line feed throws without the value', () {
     expect(
       () => HttpHeaderRule(
         url: 'https://a/**',
         headers: {'X-Access-Key': 'secret\nInjected: 1'},
       ),
-      throwsA(
-        isA<AssertionError>().having(
-          (e) => e.message.toString(),
-          'message',
-          allOf(contains('X-Access-Key'), isNot(contains('secret'))),
-        ),
-      ),
+      argumentError(allOf(contains('X-Access-Key'), isNot(contains('secret')))),
     );
   });
 

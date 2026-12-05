@@ -19,7 +19,7 @@ void main() {
   });
 
   void attach() {
-    bindCameraController(controller, owner, initial);
+    bindCameraController(controller, owner, initial, onConflict: (_) {});
     setCameraControllerMap(controller, owner, map);
   }
 
@@ -85,7 +85,7 @@ void main() {
     expect(() => controller.camera, throwsStateError);
     expect(controller.cancelTransitions, throwsStateError);
     // Attached, but without a map yet.
-    bindCameraController(controller, owner, initial);
+    bindCameraController(controller, owner, initial, onConflict: (_) {});
     await expectLater(
       controller.easeTo(const MapigradeCamera(zoom: 1)),
       throwsStateError,

@@ -30,3 +30,11 @@ schema: spec-driven
 #     archive:
 #       guidance:
 #         - Summarize the archive outcome before finishing
+
+rules:
+  proposal:
+    - Follow the package-api requirements "Argument errors", "Style JSON values", "Change detection of application data" and "Naming rule for exported names" (openspec/specs/package-api/spec.md) for every exported API that the change adds or changes.
+  specs:
+    - Follow the package-api requirements "Argument errors", "Style JSON values", "Change detection of application data" and "Naming rule for exported names" (openspec/specs/package-api/spec.md) for every exported API that the change adds or changes.
+  design:
+    - Follow the package-api requirements "Argument errors", "Style JSON values", "Change detection of application data" and "Naming rule for exported names" (openspec/specs/package-api/spec.md) for every exported API that the change adds or changes.
