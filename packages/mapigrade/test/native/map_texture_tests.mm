@@ -181,8 +181,35 @@ class FakeSurfaceTarget : public SurfaceRenderTarget {
     texture_ = NewRenderTexture(size);
     mln_metal_borrowed_texture ring[1];
     mln_render_target target = RingTarget(size, &texture_, 1, ring);
-    return mln_render_session_set_target(session, &target, call.completion,
-                                         call.diagnostic);
+    if (!log_calls) {
+      return mln_render_session_set_target(session, &target, call.completion,
+                                           call.diagnostic);
+    }
+    Log("set_target");
+    // Logs the completion before passing the result on to the core's.
+    struct Logged {
+      FakeSurfaceTarget* target;
+      mln_completion inner;
+    };
+    auto* logged = new Logged{this, *call.completion};
+    mln_completion completion = *call.completion;
+    completion.user_data = logged;
+    completion.callback = [](void* user_data,
+                             const mln_completion_result* result) {
+      auto* logged = static_cast<Logged*>(user_data);
+      logged->target->Log("set_target done");
+      logged->inner.callback(logged->inner.user_data, result);
+    };
+    completion.release_user_data = [](void* user_data) {
+      auto* logged = static_cast<Logged*>(user_data);
+      logged->inner.release_user_data(logged->inner.user_data);
+      delete logged;
+    };
+    mln_status status = mln_render_session_set_target(
+        session, &target, &completion, call.diagnostic);
+    // The caller releases its own completion's user data.
+    if (status != MLN_STATUS_OK) delete logged;
+    return status;
   }
 
   void WillResize(const TargetSize& size) override {
@@ -239,7 +266,17 @@ class FakeSurfaceTarget : public SurfaceRenderTarget {
   std::atomic<uint64_t> slow_frame{0};
   std::atomic<int> slow_frame_ms{0};
 
+  // While set, `calls` records each WillRender as "will_render <id>", and
+  // each SetTarget as "set_target" and its completion as "set_target done",
+  // in order.
+  std::atomic<bool> log_calls{false};
+  std::vector<std::string> Calls() {
+    std::lock_guard lock(mutex);
+    return calls;
+  }
+
   std::mutex mutex;
+  std::vector<std::string> calls;
   // The frame ids passed to WillRender, in order, each once. The map thread
   // passes the armed frame's id before every service call (design D184).
   std::vector<uint64_t> will_render;
@@ -252,6 +289,11 @@ class FakeSurfaceTarget : public SurfaceRenderTarget {
   std::vector<uint64_t> closed;
 
  private:
+  void Log(std::string call) {
+    std::lock_guard lock(mutex);
+    calls.push_back(std::move(call));
+  }
+
   id<MTLTexture> texture_ = nil;
 };
 
@@ -588,6 +630,7 @@ void FakeSurfaceTarget::WillWake() {
 }
 
 void FakeSurfaceTarget::WillRender(uint64_t frame_id) {
+  if (log_calls) Log("will_render " + std::to_string(frame_id));
   {
     std::lock_guard lock(mutex);
     if (!will_render.empty() && will_render.back() == frame_id) return;
@@ -1572,6 +1615,43 @@ void ReadyEventPrecedesDisplayedEvent() {
     CHECK(displayed_at > ready_at);
   }
   owner.reset();
+  map_texture_dispose(handle);
+}
+
+// A resize while a demand is armed replaces the session's target, and the
+// service calls that complete the replacement can render the armed frame, so
+// WillRender gets the frame's id before them.
+void SurfaceResizeGivesArmedFrameIdDuringReplacement() {
+  int64_t handle = CreateMap();
+  FakeSurfaceTarget* target = last_target;
+  {
+    SurfaceDart dart(handle);
+    map_texture_resize(handle, 100, 100, 2.0);
+    REQUIRE(Settled(handle, 1));
+    // After the refresh interval, the map arms the next frame's demand, which
+    // waits for a map update.
+    uint64_t armed = 0;
+    REQUIRE(WaitFor([handle, target, &armed] {
+      std::lock_guard lock(target->mutex);
+      armed = static_cast<uint64_t>(Stats(handle).rendered_frames) + 1;
+      return !target->will_render.empty() &&
+             target->will_render.back() == armed;
+    }));
+    target->log_calls = true;
+    map_texture_resize(handle, 120, 100, 2.0);
+    CHECK(WaitFor([target] {
+      auto calls = target->Calls();
+      return std::find(calls.begin(), calls.end(), "set_target done") !=
+             calls.end();
+    }));
+    target->log_calls = false;
+    auto calls = target->Calls();
+    auto submitted = std::find(calls.begin(), calls.end(), "set_target");
+    auto done = std::find(calls.begin(), calls.end(), "set_target done");
+    REQUIRE(submitted < done);
+    CHECK(std::find(submitted, done, "will_render " + std::to_string(armed)) !=
+          done);
+  }
   map_texture_dispose(handle);
 }
 
@@ -4277,6 +4357,8 @@ int main(int argc, char** argv) {
       {"SurfaceImageOfUnknownFrameIsReportedOnce",
        SurfaceImageOfUnknownFrameIsReportedOnce},
       {"SurfaceTargetTaskFreesQueuedFrame", SurfaceTargetTaskFreesQueuedFrame},
+      {"SurfaceResizeGivesArmedFrameIdDuringReplacement",
+       SurfaceResizeGivesArmedFrameIdDuringReplacement},
       {"SurfaceResetSlotsReleasesImages", SurfaceResetSlotsReleasesImages},
       {"IdleMapRendersNothing", IdleMapRendersNothing},
       {"NoRenderWhilePaused", NoRenderWhilePaused},
