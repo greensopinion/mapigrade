@@ -20,8 +20,10 @@
 #                                <prefix>
 #
 # Without test files run_test_files runs every integration_test/*_test.dart.
-# EXCLUDE, in the environment, lists test files that it doesn't run, by name or
-# path, separated by spaces. With REPEAT=<n> it runs the files n times. With
+# SHARD=<k>/<n> in the environment runs shard k of n: every n-th test file of
+# the files sorted by path, starting with the k-th, so that CI divides the
+# files among n jobs without naming them. With REPEAT=<n> it runs the files n
+# times. With
 # CI_RUNNER=true, flutter_defines contains --dart-define=CI_RUNNER=true, which
 # test_file_command passes to flutter (D355).
 #
@@ -230,14 +232,23 @@ run_bundle() {
 }
 
 run_test_files() {
-  local tests=() bundled=() separate=() test run
+  local tests=() bundled=() separate=() test run index=0 shard=1 shards=1
   if [[ $# -gt 0 ]]; then
     tests=("$@")
   else
     tests=(integration_test/*_test.dart)
   fi
-  for test in "${tests[@]}"; do
-    if [[ " ${EXCLUDE:-} " == *" $test "* || " ${EXCLUDE:-} " == *" $(basename "$test") "* ]]; then
+  if [[ -n ${SHARD:-} ]]; then
+    if [[ ! $SHARD =~ ^([0-9]+)/([0-9]+)$ ]] || ((BASH_REMATCH[1] < 1 || BASH_REMATCH[1] > BASH_REMATCH[2])); then
+      echo "SHARD must be <k>/<n> with 1 <= k <= n, not $SHARD" >&2
+      return 2
+    fi
+    shard=${BASH_REMATCH[1]}
+    shards=${BASH_REMATCH[2]}
+  fi
+  while IFS= read -r test; do
+    index=$((index + 1))
+    if (((index - 1) % shards != shard - 1)); then
       continue
     fi
     if [[ ${BUNDLE:-true} == false || "$(basename "$test")" == engines_test.dart ]]; then
@@ -245,7 +256,7 @@ run_test_files() {
     else
       bundled+=("$test")
     fi
-  done
+  done < <(printf '%s\n' "${tests[@]}" | sort)
   if ((${#bundled[@]} == 1)); then
     separate=("${bundled[@]}" ${separate[@]+"${separate[@]}"})
     bundled=()

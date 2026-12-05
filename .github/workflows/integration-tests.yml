@@ -20,22 +20,15 @@ concurrency:
 
 jobs:
   macos:
-    name: Integration tests on macOS (${{ matrix.shard }})
+    name: Integration tests on macOS (${{ matrix.shard }}/2)
     runs-on: macos-26
     timeout-minutes: 90
-    # The test files run in two shards; the rest shard runs every file that the
-    # other doesn't name, so that a new test file runs without a change here
-    # (design D362 of the faster-ci-runs change).
+    # Each shard runs every second test file, so that the workflow names no test
+    # file (design D362 of the faster-ci-runs change).
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - shard: '1'
-            files: integration_test/map_texture_test.dart integration_test/polyline_layer_test.dart
-            exclude: ''
-          - shard: rest
-            files: ''
-            exclude: integration_test/map_texture_test.dart integration_test/polyline_layer_test.dart
+        shard: [1, 2]
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
@@ -46,10 +39,8 @@ jobs:
         working-directory: packages/test_harness
         env:
           CI_RUNNER: 'true'
-          EXCLUDE: ${{ matrix.exclude }}
-          FILES: ${{ matrix.files }}
-        # FILES is split into its file names.
-        run: ../../scripts/macos_integration_tests.sh $FILES
+          SHARD: ${{ matrix.shard }}/2
+        run: ../../scripts/macos_integration_tests.sh
       # The evidence of a test file that ran a second time is kept also when the
       # second run passed (design D364 of the faster-ci-runs change).
       - name: Upload the evidence of failed test files and second runs

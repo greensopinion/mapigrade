@@ -67,7 +67,7 @@ A shard is a job of a matrix that runs some of a platform's test files. Each sha
 
 The measured times are those of the run of pull request #40 on commit `d56d91f`. In that run, the last check finished 16.3 minutes after the push; on the first run of pull request #37 it was about an hour.
 
-After that run, we shortened the pan of "a pan of 600 Flutter frames keeps rendering" in `map_texture_test.dart` to 60 frames, which took 260 of the file's 477 seconds on the emulator, at about 0.5 s per map render in software, and moved `polyline_layer_test.dart`, `terrain_test.dart` and `feature_query_test.dart` to a second emulator shard.
+After that run, we shortened the pan of "a pan of 600 Flutter frames keeps rendering" in `map_texture_test.dart` to 60 frames: it took 260 of the file's 477 seconds on the emulator, at about 0.5 s per map render in software. We also replaced the named shards with shards by index: with `SHARD=<k>/<n>`, the script runs every n-th test file of the sorted file list, starting with the k-th, and `EXCLUDE` is gone. A workflow that names test files fails or goes out of balance when files are added, renamed or removed. We keep each test file short instead of giving a long file a shard of its own. The emulator runs 3 shards, macOS 2.
 
 We chose the files by the test times of the first run of pull request #37 and revise them when a shard takes more than 5 minutes longer than another shard of its platform.
 
@@ -102,7 +102,7 @@ Alternative: upload only on failure, as today, which loses the evidence of a sta
 
 - [A test file leaves state behind, and a test of a later file in its bundle fails] → The failure names the later file. We find the file that left the state with `BUNDLE=false` and fix it; we don't move the file out of the bundle as a workaround.
 - [A stall in a bundle costs 8 minutes plus a second run of the files that hadn't run] → The same 8 minutes as a stall today; the second runs are per file, as today.
-- [Shard times drift as tests are added to the rest shards] → D362 states when to revise the files of a shard.
+- [Shard times drift as tests are added to the rest shards] → D362 states when to revise the files of a shard. Since the shards by index, we shorten a test file that makes its shard much longer than the others.
 - [Two pull requests that run CI at the same time need 10 macOS jobs, and `ci-ios-simulator-integration-tests` adds more] → Jobs wait in the queue and start as other macOS jobs finish. The goals hold for one pull request at a time.
 - [The Android consumer build behaves differently on Linux] → The emulator job already builds the plugin on `ubuntu-24.04` with the same NDKs; the first run of this change shows whether the release APK build differs.
 

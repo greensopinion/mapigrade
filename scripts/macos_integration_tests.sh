@@ -5,7 +5,7 @@
 #   scripts/macos_integration_tests.sh [test-file]...
 #
 # Without arguments it runs every integration_test/*_test.dart.
-# integration_test_runs.sh describes EXCLUDE, BUNDLE, REPEAT, CI_RUNNER, the
+# integration_test_runs.sh describes SHARD, BUNDLE, REPEAT, CI_RUNNER, the
 # bundle, the limits, the second run and the evidence.
 #
 # The script passes one test file to each flutter call, a bundle or a single
