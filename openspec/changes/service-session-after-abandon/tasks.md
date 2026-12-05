@@ -17,5 +17,5 @@ Paths are relative to `packages/mapigrade/`, except `docs/`, `scripts/` and `ope
 ## 3. Finish
 
 - [ ] 3.1 Pass the emulator checks.
-- [ ] 3.2 Update `docs/architecture.md` where it describes the end of a session; search `docs/` and code comments for `mln_render_session_abandon` and "abandon" and verify that no stale statement remains. Commit.
+- [x] 3.2 Update `docs/architecture.md` where it describes the end of a session; search `docs/` and code comments for `mln_render_session_abandon` and "abandon" and verify that no stale statement remains. Commit.
 - [ ] 3.3 Run `openspec validate service-session-after-abandon --strict` and verify that it passes.
