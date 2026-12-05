@@ -5,19 +5,20 @@
 #   scripts/macos_integration_tests.sh [test-file]...
 #
 # Without arguments it runs every integration_test/*_test.dart.
-# integration_test_runs.sh describes REPEAT, CI_RUNNER, the limits, the second
-# run and the evidence.
+# integration_test_runs.sh describes EXCLUDE, BUNDLE, REPEAT, CI_RUNNER, the
+# bundle, the limits, the second run and the evidence.
 #
-# Each test file runs in its own flutter call. In one flutter test call with
-# several files, the tool starts the app of the first file only: its log
-# reader for desktop apps closes when that app exits, and the next start
-# fails with "The log reader stopped unexpectedly, or never started".
+# The script passes one test file to each flutter call, a bundle or a single
+# file. In one flutter test call with several files, the tool starts the app
+# of the first file only: its log reader for desktop apps closes when that app
+# exits, and the next start fails with "The log reader stopped unexpectedly, or
+# never started".
 #
 # engines_test.dart runs with flutter drive. Under flutter test the root
 # library is a generated bootstrap, in which a second engine on macOS finds no
-# entry point. flutter drive writes no JSON results, so the script decides on
-# that file from the exit status alone. For a failed file the script also
-# saves the app's unified log since the file started.
+# entry point. flutter drive prints no JSON events, so the script decides on
+# that file from the exit status alone. For a call with a failed file the
+# script also saves the app's unified log since the call started.
 set -uo pipefail
 
 # shellcheck source=scripts/integration_test_runs.sh
@@ -34,7 +35,7 @@ start_file() {
 
 test_file_command() {
   if writes_results "$1"; then
-    flutter test -v "$1" -d macos --file-reporter "json:$2" \
+    flutter test -v "$1" -d macos --reporter json \
       ${flutter_defines[@]+"${flutter_defines[@]}"}
   else
     flutter drive -v -d macos --driver=test_driver/integration_test.dart \

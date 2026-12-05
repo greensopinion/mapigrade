@@ -1,66 +1,83 @@
 # shellcheck shell=bash
-# Runs the test harness's integration test files, one flutter call per file,
-# for the platform scripts emulator_integration_tests.sh,
-# macos_integration_tests.sh and ios_simulator_integration_tests.sh (design
-# D353 of the ci-apple-integration-tests change). Source it from a platform
-# script, which defines these functions and then calls run_test_files with the
-# test files as arguments:
+# Runs the test harness's integration test files for the platform scripts
+# emulator_integration_tests.sh, macos_integration_tests.sh and
+# ios_simulator_integration_tests.sh (design D353 of the
+# ci-apple-integration-tests change, D360 to D364 of the faster-ci-runs
+# change). Source it from a platform script, which defines these functions and
+# then calls run_test_files with the test files as arguments:
 #
 #   prepare_device               waits until the device can run a test file
-#   start_file                   is called before each run of a file
-#   test_file_command <file> <results>
-#                                runs flutter for <file>; writes JSON results
-#                                to <results> if writes_results is true for it
-#   writes_results <file>        whether the command of <file> writes JSON
-#                                results and prints each test result as it
-#                                finishes (flutter test does, flutter drive
+#   start_file                   is called before each flutter call
+#   test_file_command <file>     runs flutter for <file>; if writes_results is
+#                                true for it, with the JSON reporter on
+#                                standard output
+#   writes_results <file>        whether the command of <file> prints JSON
+#                                events (flutter test does, flutter drive
 #                                doesn't)
 #   save_platform_evidence <prefix>
-#                                saves the device's logs of a failed run in
+#                                saves the device's logs of a call in
 #                                $evidence_dir with file names that start with
 #                                <prefix>
 #
 # Without test files run_test_files runs every integration_test/*_test.dart.
-# With REPEAT=<n> in the environment it runs the files n times. With
-# CI_RUNNER=true in the environment, flutter_defines contains
-# --dart-define=CI_RUNNER=true, which test_file_command passes to flutter (D355).
+# EXCLUDE, in the environment, lists test files that it doesn't run, by name or
+# path, separated by spaces. With REPEAT=<n> it runs the files n times. With
+# CI_RUNNER=true, flutter_defines contains --dart-define=CI_RUNNER=true, which
+# test_file_command passes to flutter (D355).
 #
-# A run that has reported no test result after 8 minutes, the first build
-# included, is stopped, and so is a run after 25 minutes. A file in which no
-# test finished, including one that failed to load, runs once more; a file in
-# which a test failed doesn't, and neither does a file whose command writes no
-# results. A build that fails because a dependency repository answered with
-# HTTP 429 runs again after a wait, at most three times in the whole run. For
-# a failed file the script saves the JSON results, the tool's verbose log and
-# the device's logs in build/integration-test-evidence/. It runs every file
-# and returns 1 if one of them failed.
+# The files run in one flutter call, as a bundle: the script writes
+# integration_test/bundle.g.dart, which runs each file's tests in a group named
+# after the file, so the app builds and starts once (D360). engines_test.dart
+# runs in its own call, and so does each file with BUNDLE=false.
+#
+# A call in which no test has finished for 8 minutes, the first build
+# included, is stopped, and so is a call after 45 minutes (D361). After a call
+# that failed, a file with a failed test, or with a test that hadn't finished
+# while another test of the file had passed, failed. A file in which no test
+# passed or failed, as after a crash of the app in an earlier file, runs again
+# in its own call, once; a file whose command prints no JSON events doesn't. A build that fails because a dependency repository
+# answered with HTTP 429 runs again after a wait, at most three times in the
+# whole run.
+#
+# The output of each call is in build/integration-test-runs/. For a call with a
+# failed file or a file that runs again, the script saves that output, its
+# JSON events and the device's logs in build/integration-test-evidence/
+# (D364). It runs every file and returns 1 if one of them failed.
 
+runs_dir=build/integration-test-runs
 evidence_dir=build/integration-test-evidence
+bundle_file=integration_test/bundle.g.dart
+results_tool="$(dirname "${BASH_SOURCE[0]}")/integration_test_results.py"
 
 flutter_defines=()
 if [[ ${CI_RUNNER:-} == true ]]; then
   flutter_defines+=(--dart-define=CI_RUNNER=true)
 fi
 
-# Runs one test file, writes its results as JSON to $2 and the tool's verbose
-# log to $3, and prints the test output without the verbose lines. Returns the
-# exit status of flutter, or 1 if the run was stopped.
+# Runs one flutter call for $1, writes its output to $2, and prints the output
+# as people read it. Returns the exit status of flutter, or 1 if the call was
+# stopped.
 run_file() {
   start_file
-  rm -f "$2"
-  test_file_command "$1" "$2" > "$3" 2>&1 &
-  local flutter_pid=$! waited=0 stopped=
+  test_file_command "$1" > "$2" 2>&1 &
+  local flutter_pid=$! waited=0 idle=0 finished=0 count stopped=
   # The subshell's stderr is discarded, where it reports that tail was
   # stopped.
-  (tail -n +1 -f "$3" | grep --line-buffered -vE '^\[[ +0-9]*( ms)?\]') \
-    2> /dev/null &
+  (tail -n +1 -f "$2" | python3 -I -u "$results_tool" show) 2> /dev/null &
   local tail_pid=$!
   while kill -0 "$flutter_pid" 2> /dev/null; do
-    if ((waited >= 1500)); then
-      echo "The run took 25 minutes; stopping it" >&2
+    if writes_results "$1"; then
+      count=$(finished_tests "$2")
+      if ((count > finished)); then
+        finished=$count
+        idle=0
+      fi
+    fi
+    if ((waited >= 2700)); then
+      echo "The call took 45 minutes; stopping it" >&2
       stopped=1
-    elif ((waited >= 480)) && writes_results "$1" && ! reported_a_result "$3"; then
-      echo "No test result in 8 minutes; stopping the run" >&2
+    elif ((idle >= 480)) && writes_results "$1"; then
+      echo "No test finished in 8 minutes; stopping the call" >&2
       stopped=1
     fi
     if [[ -n $stopped ]]; then
@@ -69,6 +86,7 @@ run_file() {
     fi
     sleep 5
     waited=$((waited + 5))
+    idle=$((idle + 5))
   done
   wait "$flutter_pid"
   local status=$?
@@ -78,7 +96,13 @@ run_file() {
   return $status
 }
 
-# The waits, in minutes, before the runs that follow an HTTP 429 response. The
+# The number of tests, set-up and loading included, that the output $1 reports
+# as finished.
+finished_tests() {
+  grep -c '"type":"testDone"' "$1" 2> /dev/null
+}
+
+# The waits, in minutes, before the calls that follow an HTTP 429 response. The
 # script uses each wait once, so a rate limit adds at most 7 minutes to the
 # whole run.
 rate_limit_waits=(1 2 4)
@@ -92,7 +116,7 @@ run_file_retrying_rate_limit() {
   while true; do
     run_file "$@" && return 0
     status=$?
-    if ((${#rate_limit_waits[@]} == 0)) || ! rate_limited "$3"; then
+    if ((${#rate_limit_waits[@]} == 0)) || ! rate_limited "$2"; then
       return $status
     fi
     echo "A dependency repository answered with HTTP 429; running $1 again in ${rate_limit_waits[0]} min" >&2
@@ -101,7 +125,7 @@ run_file_retrying_rate_limit() {
   done
 }
 
-# Whether the verbose log $1 reports an HTTP 429 response to a download.
+# Whether the output $1 reports an HTTP 429 response to a download.
 rate_limited() {
   grep -q 'Received status code 429' "$1" 2> /dev/null
 }
@@ -113,77 +137,136 @@ kill_tree() {
   kill "$1" 2> /dev/null
 }
 
-# Whether the verbose log $1 reports a test result, in the GitHub Actions
-# format or the compact one. The tool prints each result as the app reports
-# it, but writes the JSON results only when the run ends.
-reported_a_result() {
-  grep -qE '^(::group::|[0-9]+:[0-9]+ \+[0-9]+)' "$1" 2> /dev/null
-}
-
-# Whether the JSON results in $1 report a finished test. The test runner
-# reports a file that it failed to load as a failed "loading <file>" test,
-# which doesn't count.
-ran_a_test() {
-  [[ -f $1 ]] || return 1
-  awk '
-    /"type":"testStart"/ && /"name":"loading / {
-      match($0, /"test":[{]"id":[0-9]+/)
-      loading[substr($0, RSTART + 13, RLENGTH - 13)] = 1
-    }
-    /"type":"testDone"/ && /"hidden":false/ {
-      match($0, /"testID":[0-9]+/)
-      if (!(substr($0, RSTART + 9, RLENGTH - 9) in loading)) found = 1
-    }
-    END { exit !found }
-  ' "$1"
-}
-
-# Saves the JSON results ($2), the tool's verbose log ($3) and the device's
-# logs of a failed run in $evidence_dir with the prefix $1.
+# Saves the output ($2) of a call, its JSON events and the device's logs in
+# $evidence_dir with the prefix $1.
 save_evidence() {
-  cp "$2" "$evidence_dir/$1.json" 2> /dev/null
-  cp "$3" "$evidence_dir/$1-flutter.txt" 2> /dev/null
+  cp "$2" "$evidence_dir/$1-flutter.txt" 2> /dev/null
+  grep '^{' "$2" > "$evidence_dir/$1.json" 2> /dev/null
   save_platform_evidence "$1"
 }
 
+# Writes $bundle_file, which runs the tests of each test file in $@ in a group
+# named after the file.
+write_bundle() {
+  local file index=0
+  {
+    echo "// Generated by scripts/integration_test_runs.sh for one flutter call."
+    echo "import 'package:flutter_test/flutter_test.dart';"
+    echo
+    for file in "$@"; do
+      echo "import '$(basename "$file")' as file$index;"
+      index=$((index + 1))
+    done
+    echo
+    echo "void main() {"
+    index=0
+    for file in "$@"; do
+      echo "  group('$(basename "$file")', file$index.main);"
+      index=$((index + 1))
+    done
+    echo "}"
+  } > "$bundle_file"
+}
+
+failures=0
+failed=()
+
+# Records that test file $1 failed in run $2.
+record_failure() {
+  echo "FAIL: $1, run $2" >&2
+  failures=$((failures + 1))
+  failed+=("$1, run $2")
+}
+
+# Runs test file $1 in its own call, for run $2. A call in which no test
+# passed or failed runs once more, unless $3 is "second", which marks the second call.
+run_single() {
+  local test=$1 run=$2 name output
+  name="$(basename "$test" .dart)-$run${3:+-second}"
+  output="$runs_dir/$name.txt"
+  echo "== $test, run $run${3:+ (second run)}"
+  run_file_retrying_rate_limit "$test" "$output" && return 0
+  if [[ -z ${3:-} ]] && writes_results "$test" \
+    && [[ "$(python3 -I "$results_tool" sort "$output" "$test")" == rerun* ]]; then
+    echo "NO TEST PASSED OR FAILED: $test, run $run; running it again" >&2
+    save_evidence "$name-no-tests" "$output"
+    prepare_device
+    run_single "$test" "$run" second
+    return
+  fi
+  save_evidence "$name" "$output"
+  record_failure "$test" "$run"
+}
+
+# Runs the test files $2... as a bundle in one call, for run $1, and sorts the
+# files of a failed call by their outcome (D361).
+run_bundle() {
+  local run=$1
+  shift
+  local output="$runs_dir/bundle-$run.txt" outcome test sorted status
+  echo "== bundle of $# files, run $run:" "$@"
+  write_bundle "$@"
+  run_file_retrying_rate_limit "$bundle_file" "$output"
+  status=$?
+  rm -f "$bundle_file"
+  ((status == 0)) && return 0
+  save_evidence "bundle-$run" "$output"
+  sorted=$(python3 -I "$results_tool" sort "$output" "$@")
+  if ! grep -qvE '^passed ' <<< "$sorted"; then
+    echo "The bundle's call failed, but no test file in it failed" >&2
+    record_failure "the bundle" "$run"
+    return
+  fi
+  while read -r outcome test; do
+    case $outcome in
+      failed) record_failure "$test" "$run" ;;
+      rerun)
+        echo "NO TEST PASSED OR FAILED: $test in the bundle, run $run; running it on its own" >&2
+        prepare_device
+        run_single "$test" "$run" second
+        ;;
+    esac
+  done <<< "$sorted"
+}
+
 run_test_files() {
-  local tests
+  local tests=() bundled=() separate=() test run
   if [[ $# -gt 0 ]]; then
     tests=("$@")
   else
     tests=(integration_test/*_test.dart)
   fi
+  for test in "${tests[@]}"; do
+    if [[ " ${EXCLUDE:-} " == *" $test "* || " ${EXCLUDE:-} " == *" $(basename "$test") "* ]]; then
+      continue
+    fi
+    if [[ ${BUNDLE:-true} == false || "$(basename "$test")" == engines_test.dart ]]; then
+      separate+=("$test")
+    else
+      bundled+=("$test")
+    fi
+  done
+  if ((${#bundled[@]} == 1)); then
+    separate=("${bundled[@]}" ${separate[@]+"${separate[@]}"})
+    bundled=()
+  fi
+  local total=$((${#bundled[@]} + ${#separate[@]}))
+  if ((total == 0)); then
+    echo "No test files to run" >&2
+    return 1
+  fi
   prepare_device
-  mkdir -p "$evidence_dir"
-  local status=0 failures=0 failed=() run test name results verbose
+  rm -rf "$runs_dir" "$evidence_dir"
+  mkdir -p "$runs_dir" "$evidence_dir"
   for run in $(seq 1 "${REPEAT:-1}"); do
-    for test in "${tests[@]}"; do
-      name="$(basename "$test" .dart)-$run"
-      results="$evidence_dir/$name-results.json"
-      verbose="$evidence_dir/$name-verbose.txt"
-      echo "== $test, run $run"
-      if run_file_retrying_rate_limit "$test" "$results" "$verbose"; then
-        continue
-      fi
-      # A run in which no test finished never reached the tests: the tool
-      # didn't connect to the app, or the app didn't start them. It runs once
-      # more. A run in which a test failed doesn't.
-      if writes_results "$test" && ! ran_a_test "$results"; then
-        echo "NO TESTS RAN: $test, run $run; running it again" >&2
-        save_evidence "$name-no-tests" "$results" "$verbose"
-        prepare_device
-        if run_file_retrying_rate_limit "$test" "$results" "$verbose"; then
-          continue
-        fi
-      fi
-      echo "FAIL: $test, run $run" >&2
-      save_evidence "$name" "$results" "$verbose"
-      status=1
-      failures=$((failures + 1))
-      failed+=("$test, run $run")
+    if ((${#bundled[@]} > 0)); then
+      run_bundle "$run" "${bundled[@]}"
+    fi
+    for test in ${separate[@]+"${separate[@]}"}; do
+      run_single "$test" "$run"
     done
   done
-  echo "$failures of $((${REPEAT:-1} * ${#tests[@]})) test file runs failed"
+  echo "$failures of $((${REPEAT:-1} * total)) test file runs failed"
   if ((failures > 0)); then
     printf '  %s\n' "${failed[@]}"
     if [[ -n ${GITHUB_STEP_SUMMARY:-} ]]; then
@@ -192,6 +275,7 @@ run_test_files() {
         printf -- '- %s\n' "${failed[@]}"
       } >> "$GITHUB_STEP_SUMMARY"
     fi
+    return 1
   fi
-  return $status
+  return 0
 }
