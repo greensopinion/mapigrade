@@ -26,6 +26,7 @@ overlay.h          100.0      100.0      99.5
 overlay_state.h    100.0      100.0     100.0
 projection.h       100.0      100.0     100.0
 render_gate.h      100.0      100.0     100.0
+window_swap.h      excluded  tested by the next commit
 
 map_texture.cpp    excluded  links the FFI; map_texture_tests tests it
 map_texture.h      excluded  declares MapTexture, which links the FFI

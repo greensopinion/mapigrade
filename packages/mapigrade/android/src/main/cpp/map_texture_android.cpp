@@ -45,6 +45,7 @@
 #include "map_texture.h"
 #include "map_texture_api.h"
 #include "render_target.h"
+#include "window_swap.h"
 
 namespace map_texture {
 namespace {
@@ -109,6 +110,7 @@ bool CheckException(JNIEnv* env, const char* what) {
 }
 
 using WindowRef = std::shared_ptr<ANativeWindow>;
+using WindowSurfaces = map_texture::WindowSwap<EGLSurface, WindowRef>;
 
 WindowRef WindowFromSurface(JNIEnv* env, jobject surface) {
   ANativeWindow* window = ANativeWindow_fromSurface(env, surface);
@@ -249,10 +251,10 @@ class AndroidSurfaceTarget : public SurfaceRenderTarget {
   // session queues on the window, so that the image tells which frame it
   // holds.
   void WillRender(uint64_t frame_id) override {
-    if (window_surface_ == EGL_NO_SURFACE || presentation_time_ == nullptr) {
+    if (window_.surface() == EGL_NO_SURFACE || presentation_time_ == nullptr) {
       return;
     }
-    if (!presentation_time_(display_, window_surface_,
+    if (!presentation_time_(display_, window_.surface(),
                             static_cast<int64_t>(frame_id))) {
       Report(EglError("eglPresentationTimeANDROID"));
     }
@@ -263,7 +265,7 @@ class AndroidSurfaceTarget : public SurfaceRenderTarget {
                     mln_render_session* out_session,
                     const AsyncCall& call) override {
     if (!EnsureDisplay()) return MLN_STATUS_NATIVE_ERROR;
-    EGLSurface surface = window_surface_;
+    EGLSurface surface = window_.surface();
     if (surface == EGL_NO_SURFACE) return MLN_STATUS_NATIVE_ERROR;
     if (gpu_device_ == MLN_HANDLE_NULL) {
       mln_open_gl_context_descriptor context{};
@@ -282,14 +284,14 @@ class AndroidSurfaceTarget : public SurfaceRenderTarget {
 
   mln_status SetTarget(mln_render_session session, const TargetSize& size,
                        const AsyncCall& call) override {
-    EGLSurface surface = window_surface_;
+    EGLSurface surface = window_.surface();
     if (surface == EGL_NO_SURFACE) return MLN_STATUS_NATIVE_ERROR;
     mln_render_target target = Target(size, surface);
     return mln_render_session_set_target(session, &target, call.completion,
                                          call.diagnostic);
   }
 
-  bool CanPresent() const override { return window_surface_ != EGL_NO_SURFACE; }
+  bool CanPresent() const override { return window_.surface() != EGL_NO_SURFACE; }
 
   void ReleaseSurfaces() override {
     if (gpu_device_ != MLN_HANDLE_NULL) mln_gpu_device_release(gpu_device_);
@@ -365,14 +367,11 @@ class AndroidSurfaceTarget : public SurfaceRenderTarget {
       return;
     }
     SetNonBlockingSwap(surface);
-    EGLSurface previous = window_surface_;
-    WindowRef previous_window = std::move(window_);
-    window_surface_ = surface;
-    window_ = std::move(window);
+    window_.Begin(surface, std::move(window));
     if (session != MLN_HANDLE_NULL) {
       if (auto owner = owner_.lock()) owner->ReplaceSessionTarget();
     }
-    if (previous != EGL_NO_SURFACE) eglDestroySurface(display_, previous);
+    DestroyRetired(window_.Finish());
   }
 
   // Closes the image kept during a sleep, and with it its reader, once that is
@@ -409,12 +408,13 @@ class AndroidSurfaceTarget : public SurfaceRenderTarget {
     eglMakeCurrent(display_, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
   }
 
-  void DestroyWindowSurface() {
-    if (window_surface_ != EGL_NO_SURFACE) {
-      eglDestroySurface(display_, window_surface_);
-      window_surface_ = EGL_NO_SURFACE;
+  void DestroyWindowSurface() { DestroyRetired(window_.Clear()); }
+
+  // Destroys the surface before `retired` releases its window.
+  void DestroyRetired(const WindowSurfaces::Retired& retired) {
+    if (retired.surface != EGL_NO_SURFACE) {
+      eglDestroySurface(display_, retired.surface);
     }
-    window_.reset();
   }
 
   bool EnsureDisplay() {
@@ -488,8 +488,7 @@ class AndroidSurfaceTarget : public SurfaceRenderTarget {
   // Map thread.
   EGLDisplay display_ = EGL_NO_DISPLAY;
   EGLConfig config_ = nullptr;
-  WindowRef window_;
-  EGLSurface window_surface_ = EGL_NO_SURFACE;
+  WindowSurfaces window_;
   // The share group's root, which the GPU device wraps; current only while
   // the map thread sets a window surface's swap interval.
   EGLContext context_ = EGL_NO_CONTEXT;
