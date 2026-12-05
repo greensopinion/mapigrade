@@ -3879,6 +3879,25 @@ void SurfaceMapSleepsAndWakesWithItsWindow() {
   map_texture_dispose(handle);
 }
 
+using SessionEndCalls = std::vector<std::string>;
+
+// A sleep detaches the session, and disposes it once the detach has
+// completed.
+void SleepDetachesAndDisposesSession() {
+  WakeAtEnd wake_at_end;
+  int64_t handle = CreateMap();
+  SurfaceDart dart(handle);
+  map_texture_resize(handle, 100, 100, 2.0);
+  REQUIRE(Settled(handle, 1));
+
+  map_texture_set_asleep_for_testing(1);
+  CHECK(WaitFor([handle] { return Stats(handle).sleeps == 1; }));
+  CHECK((ffi_wrappers::SessionEndCalls() ==
+         SessionEndCalls{"detach", "dispose"}));
+  CHECK(RenderErrors().empty());
+  map_texture_dispose(handle);
+}
+
 void SleepThenImmediateWakeEndsAttached() {
   WakeAtEnd wake_at_end;
   int64_t handle = CreateBufferMap();
@@ -4544,6 +4563,7 @@ int main(int argc, char** argv) {
        BufferMapSleepReleasesSessionAndBuffers},
       {"SurfaceMapSleepsAndWakesWithItsWindow",
        SurfaceMapSleepsAndWakesWithItsWindow},
+      {"SleepDetachesAndDisposesSession", SleepDetachesAndDisposesSession},
       {"SleepThenImmediateWakeEndsAttached", SleepThenImmediateWakeEndsAttached},
       {"FeatureStateAndQueriesSurviveSleep", FeatureStateAndQueriesSurviveSleep},
       {"OverlaysSurviveSleep", OverlaysSurviveSleep},

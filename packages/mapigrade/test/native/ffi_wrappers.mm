@@ -22,6 +22,10 @@ std::vector<uint32_t> event_types;
 std::vector<uint32_t> demand_flags;
 mln_status service_failure = MLN_STATUS_OK;
 int service_failures_left = 0;
+std::vector<std::string> session_end_calls;
+mln_status detach_status = MLN_STATUS_OK;
+mln_status detach_completion_status = MLN_STATUS_OK;
+bool fail_service_after_detach = false;
 std::vector<std::string> frame_log;
 std::optional<mln_gpu_sync_kind> producer_sync_kind;
 std::function<void(mln_acquired_frame)> release_hook;
@@ -102,12 +106,36 @@ void Reset() {
   event_types.clear();
   demand_flags.clear();
   service_failures_left = 0;
+  session_end_calls.clear();
+  detach_status = MLN_STATUS_OK;
+  detach_completion_status = MLN_STATUS_OK;
+  fail_service_after_detach = false;
   frame_log.clear();
   producer_sync_kind.reset();
   release_hook = nullptr;
   rendered_projections.clear();
   partial_frames_left = 0;
   partial_frames_reported = 0;
+}
+
+std::vector<std::string> SessionEndCalls() {
+  std::lock_guard lock(mutex);
+  return session_end_calls;
+}
+
+void SetDetachStatus(mln_status status) {
+  std::lock_guard lock(mutex);
+  detach_status = status;
+}
+
+void SetDetachCompletionStatus(mln_status status) {
+  std::lock_guard lock(mutex);
+  detach_completion_status = status;
+}
+
+void FailServiceAfterDetach(bool fail) {
+  std::lock_guard lock(mutex);
+  fail_service_after_detach = fail;
 }
 
 void FailServiceCalls(mln_status status, int count) {
@@ -305,10 +333,76 @@ mln_status test_mln_render_session_demand_frame(
   return mln_render_session_demand_frame(session, demand, out_diagnostic);
 }
 
+// A detach's completion, which completes with the status that the test set.
+struct DetachCompletion {
+  mln_completion inner;
+  mln_status status;
+};
+
+mln_status test_mln_render_session_detach(mln_render_session session,
+                                          const mln_completion* completion,
+                                          mln_diagnostic* out_diagnostic) {
+  mln_status completion_status = MLN_STATUS_OK;
+  {
+    std::lock_guard lock(mutex);
+    session_end_calls.push_back("detach");
+    if (detach_status != MLN_STATUS_OK) return detach_status;
+    completion_status = detach_completion_status;
+    if (fail_service_after_detach) {
+      service_failure = MLN_STATUS_NATIVE_ERROR;
+      service_failures_left = 1;
+    }
+  }
+  if (completion_status == MLN_STATUS_OK) {
+    return mln_render_session_detach(session, completion, out_diagnostic);
+  }
+  auto* wrapped = new DetachCompletion{*completion, completion_status};
+  mln_completion altered = *completion;
+  altered.user_data = wrapped;
+  altered.callback = [](void* user_data, const mln_completion_result* result) {
+    auto* wrapped = static_cast<DetachCompletion*>(user_data);
+    mln_completion_result passed = *result;
+    passed.status = wrapped->status;
+    wrapped->inner.callback(wrapped->inner.user_data, &passed);
+  };
+  altered.release_user_data = [](void* user_data) {
+    auto* wrapped = static_cast<DetachCompletion*>(user_data);
+    wrapped->inner.release_user_data(wrapped->inner.user_data);
+    delete wrapped;
+  };
+  mln_status status =
+      mln_render_session_detach(session, &altered, out_diagnostic);
+  // The caller releases its own completion's user data.
+  if (status != MLN_STATUS_OK) delete wrapped;
+  return status;
+}
+
+mln_status test_mln_render_session_abandon(mln_render_session session,
+                                           mln_render_abandon_result* out_result,
+                                           mln_diagnostic* out_diagnostic) {
+  {
+    std::lock_guard lock(mutex);
+    session_end_calls.push_back("abandon");
+  }
+  return mln_render_session_abandon(session, out_result, out_diagnostic);
+}
+
+mln_status test_mln_render_session_dispose(mln_render_session session,
+                                           mln_diagnostic* out_diagnostic) {
+  {
+    std::lock_guard lock(mutex);
+    session_end_calls.push_back("dispose");
+  }
+  return mln_render_session_dispose(session, out_diagnostic);
+}
+
 mln_status test_mln_render_session_service_driver_work(
     mln_render_session session, mln_diagnostic* out_diagnostic) {
   {
     std::lock_guard lock(mutex);
+    if (!session_end_calls.empty() && session_end_calls.back() == "abandon") {
+      session_end_calls.push_back("service");
+    }
     if (service_failures_left > 0) {
       --service_failures_left;
       return service_failure;

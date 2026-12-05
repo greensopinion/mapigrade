@@ -6,8 +6,8 @@ Paths are relative to `packages/mapigrade/`, except `docs/`, `scripts/` and `ope
 
 ## 1. Test support (design D335)
 
-- [ ] 1.1 Add wrappers for `mln_render_session_detach`, `mln_render_session_abandon` and `mln_render_session_dispose` to `test/native/ffi_redirect.h` and `ffi_wrappers.mm` that record their names in `Calls()`, make the detach wrapper return a failure status that a test sets or replace the status that the detach completes with, and make the wrapper of `mln_render_session_service_driver_work` record its calls while a test asks for it; verify that the core checks pass with no test changed, and commit.
-- [ ] 1.2 Add a characterization test to `test/native/map_texture_tests.mm`: a sleep whose detach completes calls `detach` and `dispose`, and no `abandon`; verify that it passes against the unchanged core, and commit.
+- [x] 1.1 Add wrappers for `mln_render_session_detach`, `mln_render_session_abandon` and `mln_render_session_dispose` to `test/native/ffi_redirect.h` and `ffi_wrappers.mm` that record their names in `Calls()`, make the detach wrapper return a failure status that a test sets or replace the status that the detach completes with, and make the wrapper of `mln_render_session_service_driver_work` record its calls while a test asks for it; verify that the core checks pass with no test changed, and commit.
+- [x] 1.2 Add a characterization test to `test/native/map_texture_tests.mm`: a sleep whose detach completes calls `detach` and `dispose`, and no `abandon`; verify that it passes against the unchanged core, and commit.
 
 ## 2. Core (designs D333, D334)
 
