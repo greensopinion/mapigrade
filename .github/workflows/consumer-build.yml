@@ -27,6 +27,30 @@ on:
       - scripts/merge_notices.py
       - scripts/emulator_integration_tests.sh
       - .github/workflows/consumer-build.yml
+  # A pull request can restore a cache that a run on main saved, but not one
+  # that another pull request's run saved, so runs on main keep the Gradle
+  # dependency cache below available to every pull request.
+  push:
+    branches: [main]
+    paths:
+      - packages/mapigrade/android/**
+      - packages/mapigrade/darwin/**
+      - packages/mapigrade/src/**
+      - packages/mapigrade/hook/**
+      - packages/mapigrade/lib/**
+      - packages/mapigrade/pubspec.yaml
+      - packages/mapigrade/maplibre_ffi.lock
+      - packages/mapigrade/.pubignore
+      - packages/flutter_mapigrade/lib/**
+      - packages/flutter_mapigrade/pubspec.yaml
+      - packages/flutter_mapigrade/.pubignore
+      - packages/test_harness/**
+      - scripts/consumer_build.sh
+      - scripts/fetch_ffi_release.sh
+      - scripts/copy_ffi_notices.sh
+      - scripts/merge_notices.py
+      - scripts/emulator_integration_tests.sh
+      - .github/workflows/consumer-build.yml
   workflow_dispatch:
 
 permissions:
@@ -61,8 +85,34 @@ jobs:
             sleep 10
           done
           exit 1
+      # Maven Central answers runners with HTTP 429 at times, and Gradle doesn't
+      # retry it. With the dependencies of an earlier run restored, Gradle
+      # requests only those that changed since.
+      - name: Restore Gradle's dependency cache
+        id: gradle-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper/dists
+          key: gradle-${{ runner.os }}-${{ hashFiles('pubspec.lock', 'packages/mapigrade/android/build.gradle.kts', 'packages/mapigrade/maplibre_ffi.lock', 'packages/test_harness/android/**/*.kts', 'packages/test_harness/android/gradle/wrapper/gradle-wrapper.properties', '.github/workflows/consumer-build.yml') }}
+          restore-keys: gradle-${{ runner.os }}-
       - name: Build the consumer application
         run: scripts/consumer_build.sh "$RUNNER_TEMP/consumer" android ios macos
+      # A Gradle daemon process that is still running holds the cache's lock file.
+      - name: Stop Gradle
+        if: steps.gradle-cache.outputs.cache-hit != 'true'
+        run: |
+          pkill -f GradleDaemon || true
+          rm -f ~/.gradle/caches/modules-2/modules-2.lock ~/.gradle/caches/modules-2/gc.properties
+      - name: Save Gradle's dependency cache
+        if: steps.gradle-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper/dists
+          key: ${{ steps.gradle-cache.outputs.cache-primary-key }}
       # The package has no native library on web (design D164 of the
       # web-build-compatibility change).
       - name: Build the consumer application for web
@@ -114,6 +164,18 @@ jobs:
             sleep 10
           done
           exit 1
+      # Maven Central answers runners with HTTP 429 at times, and Gradle doesn't
+      # retry it. With the dependencies of an earlier run restored, Gradle
+      # requests only those that changed since.
+      - name: Restore Gradle's dependency cache
+        id: gradle-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper/dists
+          key: gradle-${{ runner.os }}-${{ hashFiles('pubspec.lock', 'packages/mapigrade/android/build.gradle.kts', 'packages/mapigrade/maplibre_ffi.lock', 'packages/test_harness/android/**/*.kts', 'packages/test_harness/android/gradle/wrapper/gradle-wrapper.properties', '.github/workflows/consumer-build.yml') }}
+          restore-keys: gradle-${{ runner.os }}-
       # The checkout has no local FFI build, so the test harness uses the FFI
       # release from Maven Central.
       - name: Run the integration tests
@@ -126,6 +188,22 @@ jobs:
           emulator-options: -no-window -no-snapshot -noaudio -no-boot-anim -gpu swiftshader_indirect
           working-directory: packages/test_harness
           script: ../../scripts/emulator_integration_tests.sh
+      # A Gradle daemon process that is still running holds the cache's lock file.
+      - name: Stop Gradle
+        if: always() && steps.gradle-cache.outputs.cache-hit != 'true' && hashFiles('packages/test_harness/build/app/outputs/flutter-apk/app-debug.apk') != ''
+        run: |
+          pkill -f GradleDaemon || true
+          rm -f ~/.gradle/caches/modules-2/modules-2.lock ~/.gradle/caches/modules-2/gc.properties
+      # A test that fails doesn't make the cache incomplete, but a build that
+      # fails does, so the cache is saved when the build wrote its APK.
+      - name: Save Gradle's dependency cache
+        if: always() && steps.gradle-cache.outputs.cache-hit != 'true' && hashFiles('packages/test_harness/build/app/outputs/flutter-apk/app-debug.apk') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper/dists
+          key: ${{ steps.gradle-cache.outputs.cache-primary-key }}
       - name: Upload the logcat of failed test files
         if: failure()
         uses: actions/upload-artifact@v4
