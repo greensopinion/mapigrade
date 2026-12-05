@@ -5088,7 +5088,7 @@ limitations under the License.
 
 ## BSD 2-Clause "Simplified" License (BSD-2-Clause)
 
-Used by: mln-rs-builtins 0.0.21, mln-rs-engine 0.0.21, mln-rs-gfx 0.0.21, mln-rs-gl 0.0.21, mln-rs-glsl 0.0.21, mln-rs-location-puck 0.0.21, mln-rs-style 0.0.21, mln-rs-vulkan 0.0.21, mln-rs-wire 0.0.21, mln-rs-wire-derive 0.0.21
+Used by: mln-rs-builtins 0.0.23, mln-rs-engine 0.0.23, mln-rs-gfx 0.0.23, mln-rs-gl 0.0.23, mln-rs-glsl 0.0.23, mln-rs-location-puck 0.0.23, mln-rs-plugin 0.0.23, mln-rs-style 0.0.23, mln-rs-vulkan 0.0.23, mln-rs-wire 0.0.23, mln-rs-wire-derive 0.0.23
 
 ```
 BSD 2-Clause License
@@ -5123,7 +5123,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ## BSD 2-Clause "Simplified" License (BSD-2-Clause)
 
-Used by: mln-rs-c 0.0.21
+Used by: mln-rs-c 0.0.23
 
 ```
 BSD 2-Clause License
@@ -5155,7 +5155,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ## BSD 2-Clause "Simplified" License (BSD-2-Clause)
 
-Used by: mln-rs-runtime 0.0.21
+Used by: mln-rs-runtime 0.0.23
 
 ```
 Copyright (c) <year> <owner> 
@@ -5260,7 +5260,7 @@ DEALINGS IN THE SOFTWARE.
 
 ## ISC License (ISC)
 
-Used by: mln-rs-geometry 0.0.21, mln-rs-style 0.0.21
+Used by: mln-rs-style 0.0.23
 
 ```
 Copyright (c) 2016, Mapbox
@@ -5324,7 +5324,7 @@ THIS SOFTWARE.
 
 ## ISC License (ISC)
 
-Used by: mln-rs-builtins 0.0.21
+Used by: mln-rs-builtins 0.0.23
 
 ```
 ISC License
@@ -5339,7 +5339,7 @@ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH RE
 
 ## MIT License (MIT)
 
-Used by: libsqlite3-sys 0.40.0, rusqlite 0.42.0
+Used by: libsqlite3-sys 0.38.2, rusqlite 0.40.2
 
 ```
 Copyright (c) 2014 The rusqlite developers
@@ -6101,7 +6101,7 @@ SOFTWARE.
 
 ## Unicode License v3 (Unicode-3.0)
 
-Used by: mln-rs-engine 0.0.21
+Used by: mln-rs-engine 0.0.23
 
 ```
 The Unicode tables in src/text (arabic_tables.rs, bidi_mirroring.rs) are
