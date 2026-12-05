@@ -1,16 +1,17 @@
 # The test harness's integration tests on macOS and on the iOS simulator, on
-# every pull request and every push to main that changes a file that isn't a
-# Markdown file (designs D352 to D357 of the ci-apple-integration-tests
-# change, D365 to D368 of the ci-ios-simulator-integration-tests change). The
-# Android emulator integration tests run in consumer-build.yml.
+# every pull request and every push to main that changes a file that is
+# neither a Markdown file nor an SVG, PNG or JPEG image (designs D352 to D357
+# of the ci-apple-integration-tests change, D365 to D368 of the
+# ci-ios-simulator-integration-tests change). The Android emulator integration
+# tests run in consumer-build.yml.
 name: Integration tests
 
 on:
   pull_request:
-    paths-ignore: ['**/*.md']
+    paths-ignore: ['**/*.md', '**/*.svg', '**/*.png', '**/*.jpg']
   push:
     branches: [main]
-    paths-ignore: ['**/*.md']
+    paths-ignore: ['**/*.md', '**/*.svg', '**/*.png', '**/*.jpg']
 
 permissions:
   contents: read
