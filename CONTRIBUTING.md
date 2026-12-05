@@ -86,7 +86,9 @@ flutter test
 
 # Integration tests for the spec scenarios (about 40 s each, needs network access)
 cd ../test_harness
-flutter test integration_test -d macos
+# On macOS, use the script, which runs each test file in its own flutter call: one flutter test
+# call starts the app of its first file only, and engines_test.dart needs flutter drive.
+../../scripts/macos_integration_tests.sh
 flutter test integration_test -d <simulator id>
 # On an iPhone, use flutter drive in profile mode, one test file per run: flutter test can't
 # start the app over a wireless connection, and since Xcode 27.2 a debug build doesn't start on
