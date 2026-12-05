@@ -76,6 +76,24 @@ std::vector<uint32_t> DemandFlags();
 // `status` without calling the FFI, until Reset().
 void FailServiceCalls(mln_status status, int count);
 
+// The calls that end a render session since the last Reset(), in order:
+// "detach", "abandon", "dispose", and "service" for the first
+// mln_render_session_service_driver_work call after an abandon.
+std::vector<std::string> SessionEndCalls();
+
+// Makes the next mln_render_session_detach calls return `status` without
+// calling the FFI, as a failed session refuses a detach, until set back to
+// MLN_STATUS_OK.
+void SetDetachStatus(mln_status status);
+
+// Makes the next detaches complete with `status` in place of their own
+// status, until set back to MLN_STATUS_OK.
+void SetDetachCompletionStatus(mln_status status);
+
+// While set, the service call that follows a detach fails as
+// FailServiceCalls() makes it, so the detach doesn't complete.
+void FailServiceAfterDetach(bool fail);
+
 // The steps of the frame path since the last Reset(), in order:
 // "producer_sync" for each producer sync that the core read, "release" for
 // each frame that it released, and the steps that the test adds with Note().
