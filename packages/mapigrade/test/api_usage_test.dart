@@ -2,9 +2,12 @@
 // spec for mapigrade: this file imports the main library with the libraries
 // an application uses with it, without a prefix or `hide`, and refers to
 // every exported name. An ambiguous import fails compilation, which fails the
-// test.
+// test. `LatLng` reaches this file through both `mapigrade` and `latlong2`
+// (design D369 of the export-latlng change).
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+// Imported with mapigrade to check that `LatLng` isn't ambiguous.
+// ignore: unnecessary_import
 import 'package:latlong2/latlong.dart';
 import 'package:mapigrade/mapigrade.dart';
 

@@ -52,11 +52,14 @@ const expectedNames = {
   'MapigradeMarker',
   'MarkerAlignment',
   'StyleSource',
+  'LatLng',
 };
 
 const allowedPrefix = 'Mapigrade';
 
-/// Libraries whose exported names the main library doesn't export.
+/// Libraries whose exported names the main library doesn't use for its own
+/// declarations. It may re-export a declaration of one of them (design D370
+/// of the export-latlng change).
 const otherLibraries = [
   'package:latlong2/latlong.dart',
   'package:flutter/widgets.dart',
@@ -145,8 +148,11 @@ void main() {
     for (final uri in otherLibraries) {
       final result = await context.currentSession.getLibraryByUri(uri);
       final other = exportsOf((result as LibraryElementResult).element);
-      for (final name in exportsOf(library).keys) {
-        if (other.containsKey(name)) {
+      for (final MapEntry(key: name, value: element) in exportsOf(
+        library,
+      ).entries) {
+        final otherElement = other[name];
+        if (otherElement != null && otherElement != element) {
           violations.add('$name is also exported by $uri');
         }
       }
@@ -175,6 +181,12 @@ void main() {
     for (final MapEntry(key: name, :value) in exportsOf(library).entries) {
       // Applications can't extend or implement an enum.
       if (value is EnumElement) continue;
+      // A re-exported class of another package keeps that package's
+      // modifiers (design D371 of the export-latlng change).
+      if (value.library?.uri.toString().startsWith('package:mapigrade/') !=
+          true) {
+        continue;
+      }
       if (value is! ClassElement) {
         violations.add('$name is not a class');
         continue;

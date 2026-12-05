@@ -8,6 +8,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_mapigrade/flutter_mapigrade.dart';
 import 'package:flutter_test/flutter_test.dart';
+// Imported with mapigrade to check that `LatLng` isn't ambiguous.
+// ignore: unnecessary_import
 import 'package:latlong2/latlong.dart';
 // The scenario imports both libraries; the unused second import is the test.
 // ignore: unnecessary_import

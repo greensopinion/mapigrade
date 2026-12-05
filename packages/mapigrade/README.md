@@ -25,7 +25,6 @@ Applications must not import `package:mapigrade/src/integration.dart` or `packag
 `MapigradeMap` fills the space its parent gives it. It takes a style URL or a style JSON string, and an initial camera:
 
 ```dart
-import 'package:latlong2/latlong.dart';
 import 'package:mapigrade/mapigrade.dart';
 
 MapigradeMap(
