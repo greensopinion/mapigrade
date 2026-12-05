@@ -30,6 +30,17 @@ TEST(PublishedImageIsDisplayed) {
   CHECK(slots.Displayed(2).image == 10);
 }
 
+TEST(PublishReturnsReplacedImageAfterDeferredImages) {
+  Slots slots;
+  slots.Publish(2, 10);
+  slots.Publish(3, 20);
+  CHECK(slots.Freed(3, /*can_close=*/false) == 0);
+  CHECK((slots.Publish(2, 11) == Handles{20, 10}));
+  CHECK(slots.Displayed(2).image == 11);
+  // Each image was returned to close once.
+  CHECK(slots.TakeAll() == Handles{11});
+}
+
 TEST(SlotWithoutImageDisplaysNothing) {
   Slots slots;
   Slots::Display display = slots.Displayed(1);
