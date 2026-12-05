@@ -1,25 +1,15 @@
-## Unreleased
+## 0.2.0
 
-- `package:mapigrade/mapigrade.dart` exports `LatLng`, the coordinate type of the API, from `latlong2`. An app no longer needs a `latlong2` dependency or the import of `package:latlong2/latlong.dart` to use the package; an app that has them compiles as before, but the analyzer reports `unnecessary_import` in a file that imports both and uses only `LatLng` from `latlong2`; remove the `latlong2` import there. If your app also imports another library that declares its own `LatLng`, hide one of the two, for example `import 'package:mapigrade/mapigrade.dart' hide LatLng;`.
-- Uses MapLibre Native FFI release 0.202612.2, an official MapLibre release, in place of the build of FFI commit `f466a5b` that this repository hosted. Android builds download the FFI's runtime AAR from Maven Central, and iOS and macOS builds download `MaplibreNativeC.xcframework.zip` from the FFI's GitHub release.
-- A pinch, a twist and a two-finger pan or tilt start once the fingers have moved more than 8 logical pixels, and the camera follows the fingers from there. Before, they started after about 2 logical pixels.
-- `MapigradeController.attribution` lists the attribution that the sources of the loaded style require, as `MapigradeAttribution` entries with a text and a link, and notifies its listeners when it changes. Show it on or next to the map, as the OpenStreetMap licence and most tile providers require.
-- A map releases its renderer and display buffers while the app is shown but the map isn't, for example under a pushed page or in an `IndexedStack` child that isn't shown. When the map is shown again, it displays its last frame until it has rendered a new one with its tiles and overlays loaded, or for at most 2 s; labels then fade in. A map under a dialog or another route that isn't opaque keeps rendering.
-- Fixed: on Android, resizing a map several times in quick succession, for example during a layout animation, reported `MapigradeRenderException: eglCreateWindowSurface failed`, in 0.2.0-beta.6. The map displayed frames of the last size.
-- Fixed: when the app was shown again, a map displayed frames without its overlays, such as polylines, and without the tiles it hadn't loaded yet, until it had loaded them again, in 0.2.0-beta.6. The map now stays empty until it has loaded them, for at most 2 s.
-- iOS and macOS apps no longer need `STRIP_STYLE = non-global`.
-- **BREAKING**: macOS release builds fail if the app sets `ARCHS = arm64`. Remove it from `macos/Runner/Configs/AppInfo.xcconfig`.
-- **BREAKING**: `flutter build ios --simulator` fails. Use `flutter run` or `flutter test` on a simulator instead. You can remove `EXCLUDED_ARCHS[sdk=iphonesimulator*] = x86_64`.
-- **BREAKING**: `MapigradeMap` takes its style as `style`, a `StyleSource`, instead of `styleUrl` or `styleJson`. Replace `styleUrl: url` with `style: StyleSource.url(url)`, and `styleJson: json` with `style: StyleSource.json(json)`.
-- **BREAKING**: `MapigradeController.queryRenderedFeatures`, `MapigradeController.queryRenderedFeaturesInRect` and the methods of `MapigradeController.style` complete their `Future` with an `ArgumentError` for an invalid argument, such as a negative radius, instead of throwing it. If you catch the `ArgumentError` with `try`/`catch` around a call that you don't `await`, `await` the call or handle the error on its `Future`.
-- **BREAKING**: invalid arguments throw in release and profile builds too, where only debug builds failed an assertion before:
-  - `HttpHeaderRule` throws an `ArgumentError` for an invalid header name, for a value with a control character other than horizontal tab, and for a header that MapLibre or the platform manages, such as `Host` or `User-Agent`. Before, the map widget reported the managed header as a `MapigradeCreateException`. The message names the header and doesn't contain its value. If you handled that `MapigradeCreateException`, handle the `ArgumentError` where you create the rule instead.
-  - `MapigradePolyline` throws an `ArgumentError` that names the argument for a negative width, for invalid `dashes`, for invalid `gradientStops` or empty `gradientColors`, and for `gradientColors` given together with `dashes`.
-  - `MapigradePolylineLayer` throws a `StateError` when it isn't below a map widget. Before, a release build drew nothing.
-  - `MapigradeMarkers` throws an `ArgumentError` that names the marker's index for a marker whose `altitude` isn't finite, and a `StateError` when it isn't below a `MapigradeMap`. `MapigradeMarker` stays `const`.
-  - Giving a `MapigradeController` or a `MapigradeCameraController` to a second map widget while another map widget has it makes the second widget throw a `StateError` in the next frame. Moving a controller from one map widget to another in one rebuild doesn't throw.
-
-  Pass valid arguments, and give each controller to one map widget at a time.
+- First stable release. `MapigradeMap` is a map widget with MapLibre's camera and its touch, trackpad, mouse and keyboard gestures. With it:
+  - `MapigradeCameraController` moves the camera.
+  - `MapigradeMarkers` places widgets at coordinates.
+  - `MapigradePolylineLayer` draws polylines among the style's layers.
+  - `MapigradeController` queries features, sets feature state, changes the loaded style, and lists the attribution that the style's sources require.
+- `package:mapigrade/mapigrade.dart` exports `LatLng`, the coordinate type of the API, from `latlong2`, so an app needs no `latlong2` dependency. If your app also imports another library that declares a `LatLng`, hide one of the two, for example `import 'package:mapigrade/mapigrade.dart' hide LatLng;`.
+- A style with a `terrain` property draws 3D terrain.
+- A map stops rendering and releases its renderer while it isn't shown: while the app is hidden, under an opaque route, or in an `IndexedStack` child that isn't shown. When it is shown again, it shows its last frame, or nothing after the app was hidden, until it has loaded its tiles again, for at most 2 s.
+- Supports Android from API level 29 (apps build from API level 24), iOS 15.0 and macOS 14.3. Apps build for web, but the package draws no map there. `flutter build ios --simulator` fails; use `flutter run` or `flutter test` on a simulator.
+- Uses MapLibre Native FFI release 0.202612.2, which draws the map with mln-rs.
 
 ## 0.2.0-beta.6
 
