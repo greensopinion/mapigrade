@@ -21,6 +21,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:test_harness/second_engine.dart' as second_engine;
 
+import 'threads.dart';
+
 /// The entry point of the second engine on macOS, which looks it up in the
 /// root library.
 @pragma('vm:entry-point')
@@ -190,22 +192,24 @@ void main() {
     expect((await secondEngine.start())['event'], 'started');
     await secondEngine.destroy();
     await Future<void>.delayed(const Duration(seconds: 1));
-    final before = processThreadCount();
+    final before = ThreadCensus();
 
     final report = await secondEngine.start(createMap: true);
     expect(report['event'], 'mapCreated', reason: '$report');
-    final during = processThreadCount();
+    final during = ThreadCensus();
     await secondEngine.destroy();
     await Future<void>.delayed(const Duration(seconds: 2));
-    final after = processThreadCount();
+    final after = ThreadCensus();
     debugPrint(
-      'ENGINES threads: before $before, with the second engine '
-      '$during, after it was destroyed $after',
+      'ENGINES threads: before ${before.count}, with the second engine '
+      '${during.count}, after it was destroyed ${after.count}; '
+      'without pools ${before.counted} -> ${after.counted}; '
+      '${after.changesSince(before)}',
     );
     // Threads of the process that the map doesn't own come and go; on an
     // iPhone the count drifted by up to 2 between runs. A leaked map leaves
     // about 12.
-    expect(after, lessThanOrEqualTo(before + 4));
+    expect(after.counted, lessThanOrEqualTo(before.counted + 4));
 
     // The maps of the first engine keep rendering.
     final frame = waitFor<FrameCamera>(
@@ -231,17 +235,19 @@ void main() {
     expect((await secondEngine.start())['event'], 'started');
     await secondEngine.destroy();
     await Future<void>.delayed(const Duration(seconds: 1));
-    final before = processThreadCount();
+    final before = ThreadCensus();
 
     final report = await secondEngine.start(createMap: true, disposeMap: true);
     expect(report['event'], 'mapDisposed', reason: '$report');
     await secondEngine.destroy();
     await Future<void>.delayed(const Duration(seconds: 2));
-    final after = processThreadCount();
+    final after = ThreadCensus();
     debugPrint(
-      'ENGINES dispose then destroy threads: before $before, after $after',
+      'ENGINES dispose then destroy threads: before ${before.count}, '
+      'after ${after.count}; without pools ${before.counted} -> '
+      '${after.counted}; ${after.changesSince(before)}',
     );
-    expect(after, lessThanOrEqualTo(before + 1));
+    expect(after.counted, lessThanOrEqualTo(before.counted + 1));
 
     // The maps of the first engine keep rendering.
     final frame = waitFor<FrameCamera>(
