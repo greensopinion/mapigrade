@@ -7,7 +7,7 @@
 #
 # Without arguments it runs every integration_test/*_test.dart. DEVICE=<id>
 # selects another device than emulator-5554. integration_test_runs.sh describes
-# EXCLUDE, BUNDLE, REPEAT, CI_RUNNER, the bundle, the limits, the second run and
+# SHARD, BUNDLE, REPEAT, CI_RUNNER, the bundle, the limits, the second run and
 # the evidence.
 #
 # The script first waits until the device shows no lock screen. Each flutter
