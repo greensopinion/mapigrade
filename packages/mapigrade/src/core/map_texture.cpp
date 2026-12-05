@@ -1354,9 +1354,7 @@ void MapTexture::ServiceUntil(const std::function<bool()>& done) {
 // A failed session refuses the detach, so it is abandoned instead.
 void MapTexture::DetachSession() {
   if (session_ == MLN_HANDLE_NULL) return;
-  ReleaseKeptPartialFrame();
-  // A detach is refused while a frame is acquired.
-  ReleaseHeldFrames(true);
+  ReleaseSessionFrames();
   auto detached = std::make_shared<Waiter>();
   mln_completion detach_done = Waiter::For(detached);
   if (mln_render_session_detach(session_, &detach_done, nullptr) ==
@@ -1368,6 +1366,16 @@ void MapTexture::DetachSession() {
     abandoned.size = sizeof(abandoned);
     mln_render_session_abandon(session_, &abandoned, nullptr);
   }
+  DisposeSession();
+}
+
+// A detach is refused while a frame is acquired.
+void MapTexture::ReleaseSessionFrames() {
+  ReleaseKeptPartialFrame();
+  ReleaseHeldFrames(true);
+}
+
+void MapTexture::DisposeSession() {
   mln_render_session_dispose(session_, nullptr);
   session_ = MLN_HANDLE_NULL;
   if (demand_.outstanding && !demand_.stale && demand_.slot >= 0) {
