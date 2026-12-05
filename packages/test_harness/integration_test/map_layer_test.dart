@@ -17,6 +17,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:latlong2/latlong.dart';
 
+import 'threads.dart';
 import 'view_size.dart';
 
 final redStyle = jsonEncode({
@@ -397,7 +398,7 @@ void main() {
     await cycle();
     expect(waitForReleasesForTesting(), isTrue);
     await Future<void>.delayed(const Duration(milliseconds: 500));
-    final threadsBefore = processThreadCount();
+    final threadsBefore = ThreadCensus();
     final footprintBefore = memoryFootprintForTesting();
     final footprints = <int>[];
     for (var i = 0; i < 50; i++) {
@@ -409,18 +410,20 @@ void main() {
     // flutter_map.
     expect(waitForReleasesForTesting(), isTrue);
     await Future<void>.delayed(const Duration(seconds: 3));
-    final threadsAfter = processThreadCount();
+    final threadsAfter = ThreadCensus();
     final footprintAfter = memoryFootprintForTesting();
     String mib(int bytes) => (bytes / (1024 * 1024)).toStringAsFixed(1);
     debugPrint(
-      'LAYER_LIFECYCLE threads $threadsBefore -> $threadsAfter; '
+      'LAYER_LIFECYCLE threads ${threadsBefore.count} -> '
+      '${threadsAfter.count}, without pools ${threadsBefore.counted} -> '
+      '${threadsAfter.counted} (${threadsAfter.changesSince(threadsBefore)}); '
       'footprint ${mib(footprintBefore)} MiB -> ${mib(footprintAfter)} MiB; '
       'after cycles 10/20/30/40/50: '
       '${[
         for (final i in [9, 19, 29, 39, 49]) mib(footprints[i]),
       ]}',
     );
-    expect(threadsAfter, lessThanOrEqualTo(threadsBefore));
+    expect(threadsAfter.counted, lessThanOrEqualTo(threadsBefore.counted));
     expect(footprintAfter - footprintBefore, lessThan(100 * 1024 * 1024));
   });
 

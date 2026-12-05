@@ -15,6 +15,7 @@ import 'package:test_harness/main.dart' as app;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
+import 'threads.dart';
 import 'view_size.dart';
 
 const demoStyleUrl = 'https://demotiles.maplibre.org/style.json';
@@ -434,38 +435,25 @@ void main() {
     await cycle();
     expect(waitForReleasesForTesting(), isTrue);
     await Future<void>.delayed(const Duration(milliseconds: 500));
-    final before = processThreadCount();
-    final namesBefore = _threadNames();
+    final before = ThreadCensus();
     final footprintBefore = memoryFootprintForTesting();
     for (var i = 0; i < 50; i++) {
       await cycle();
     }
     expect(waitForReleasesForTesting(), isTrue);
     await Future<void>.delayed(const Duration(milliseconds: 500));
-    final after = processThreadCount();
+    final after = ThreadCensus();
     String mib(int bytes) => (bytes / (1024 * 1024)).toStringAsFixed(0);
     debugPrint(
-      'thread count: before $before, after 50 cycles $after; '
+      'thread count: before ${before.count}, after 50 cycles ${after.count}, '
+      'without pools ${before.counted} -> ${after.counted} '
+      '(${after.changesSince(before)}); '
       'memory footprint ${mib(footprintBefore)} MiB before, '
       '${mib(memoryFootprintForTesting())} MiB after',
     );
-    // A thread leaked by each cycle adds 50 threads. The Dart VM and Android
-    // start and stop threads of their own pools as needed, so the count may
-    // grow by a few: DartWorker and binder threads don't count, and two other
-    // threads are allowed.
-    var poolThreadsAdded = 0;
-    if (after > before) {
-      final namesAfter = _threadNames();
-      final added = _subtract(namesAfter, namesBefore);
-      poolThreadsAdded = added
-          .where((name) => name == 'DartWorker' || name.startsWith('binder:'))
-          .length;
-      debugPrint(
-        'threads added: $added; '
-        'removed: ${_subtract(namesBefore, namesAfter)}',
-      );
-    }
-    if (after - poolThreadsAdded > before + 2) {
+    // A thread leaked by each cycle adds 50 threads. Two other threads are
+    // allowed.
+    if (after.counted > before.counted + 2) {
       // Time for `sample <pid>` on the host to record every thread's stack.
       debugPrint('THREAD_COUNT_EXCEEDED pid=$pid');
       for (var second = 5; second <= 15; second += 5) {
@@ -473,7 +461,7 @@ void main() {
         debugPrint('thread count $second s later: ${processThreadCount()}');
       }
     }
-    expect(after - poolThreadsAdded, lessThanOrEqualTo(before + 2));
+    expect(after.counted, lessThanOrEqualTo(before.counted + 2));
   });
 
   testWidgets('dispose while rendering', (tester) async {
@@ -1827,32 +1815,3 @@ class _SelectingViewState extends State<_SelectingView> {
   }
 }
 
-/// The names of the process's threads, from /proc/self/task/*/comm, on Android
-/// only; empty elsewhere.
-List<String> _threadNames() {
-  if (Platform.isMacOS || Platform.isIOS) {
-    return [
-      for (final name in processThreadNamesForTesting())
-        name.isEmpty ? '(unnamed)' : name,
-    ]..sort();
-  }
-  if (!Platform.isAndroid) return const [];
-  final names = <String>[];
-  for (final task in Directory('/proc/self/task').listSync()) {
-    try {
-      names.add(File('${task.path}/comm').readAsStringSync().trim());
-    } on FileSystemException {
-      // The thread exited while the directory was listed.
-    }
-  }
-  return names..sort();
-}
-
-/// The elements of [a] that [b] doesn't have, counting repeated names.
-List<String> _subtract(List<String> a, List<String> b) {
-  final rest = [...b];
-  return [
-    for (final name in a)
-      if (!rest.remove(name)) name,
-  ];
-}

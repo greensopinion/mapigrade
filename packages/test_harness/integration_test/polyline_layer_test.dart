@@ -453,30 +453,36 @@ typedef _Sample<T> = ({
 
 /// Calls [tick] with the elapsed time in each Flutter frame, which may change
 /// the camera, and reads [measure] from a capture of every frame, until
-/// [finished] returns true for the elapsed time and the samples so far.
+/// [finished] returns true for the elapsed time and the samples so far. With
+/// [oneCaptureAtATime], a frame is captured only if the capture of an earlier
+/// frame has completed.
 Future<List<_Sample<T>>> _record<T>(
   _Map map, {
   required Future<T> Function(_Shot shot, fm.MapCamera? camera) measure,
   required bool Function(Duration elapsed, List<_Sample<T>> samples) finished,
   void Function(Duration elapsed)? tick,
+  bool oneCaptureAtATime = false,
 }) async {
   final samples = <_Sample<T>>[];
   final captures = <Future<void>>[];
   final done = Completer<void>();
   Duration? first;
   var index = 0;
+  var capturing = false;
   void frame(Duration timestamp) {
     first ??= timestamp;
     final elapsed = timestamp - first!;
     tick?.call(elapsed);
     SchedulerBinding.instance.addPostFrameCallback((_) {
-      if (done.isCompleted) return;
+      if (done.isCompleted || (oneCaptureAtATime && capturing)) return;
+      capturing = true;
       final i = index++;
       final frameId = map.displayedFrameId;
       final camera = map.displayedCamera;
       captures.add(
         map.capture(1).then((shot) async {
           final captureFrameId = map.displayedFrameId;
+          capturing = false;
           final value = await measure(shot, camera);
           samples.add((
             index: i,
@@ -1712,9 +1718,12 @@ void main() {
           final east = _panOffset(elapsed.inMicroseconds / 1e6);
           map.mapController.move(LatLng(0, east / _pxPerDegree), _zoom);
         },
-        // On the emulator, few captures complete before the next map frame is
-        // displayed, and how few varies from run to run, so the pan continues
-        // until enough of them have, for at most 30 seconds.
+        // A capture can be checked only if no other map frame is displayed
+        // before it completes. Captures started in every Flutter frame wait
+        // for each other, so that on the emulator almost none could be. How
+        // many can varies from run to run, so the pan continues until enough
+        // have been checked, for at most 30 seconds.
+        oneCaptureAtATime: true,
         finished: (elapsed, samples) =>
             elapsed >= const Duration(seconds: 30) ||
             (elapsed >= const Duration(seconds: 2) &&
