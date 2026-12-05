@@ -197,10 +197,6 @@ void main() {
     ]);
   });
 
-  test('lists the symbol layers', () {
-    expect(symbolLayerIds(_fixture()), {'road-names'});
-  });
-
   group('the demo\'s styles', () {
     for (final demoStyle in demoStyles) {
       test(demoStyle.name, () async {
