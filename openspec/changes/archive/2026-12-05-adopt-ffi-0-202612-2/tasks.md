@@ -19,6 +19,7 @@
 - [x] 3.2 Run the integration tests on the iPhone 13 with `flutter drive`; same procedure; verify that every test passes, and close the app afterwards
 - [x] 3.3 Run the integration tests on an Android emulator and on the Pixel, in parallel, with the release pin's libraries (no `mapigrade.ffiDir`); same procedure; verify that every test passes, and close the app afterwards
 - [ ] 3.4 Check the gesture changes by hand in the demo on one touch device: a two-finger press that doesn't move doesn't change the camera, a pinch, a twist and a two-finger tilt work after the slop, a second finger added during a drag keeps panning, and a map in a scrollable still gives a one-finger vertical drag to the scrollable
+  - 2026-12-05: skipped by the user. The gesture integration tests, which send synthetic pointers, pass on macOS, the iPhone 13 and the Pixel 4a (5G).
 - [x] 3.5 Check `asset://`: a style from a package's asset key and a `pmtiles://asset://` source load on macOS and Android; verify with the existing tests or the demo, and name which
 - [x] 3.6 If 3.1 to 3.5 changed a behavior that a requirement states, add the delta spec, remove `skip_specs: true`, and verify with `openspec validate adopt-ffi-0-202612-2 --strict`
 
