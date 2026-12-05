@@ -32,6 +32,7 @@
 #include "projection.h"
 #include "render_gate.h"
 #include "render_target.h"
+#include "target_replacement.h"
 
 namespace map_texture {
 
@@ -174,8 +175,10 @@ class MapTexture : public std::enable_shared_from_this<MapTexture> {
   // Map thread, while the map has a session. Replaces the session's target
   // with the one that the render target's SetTarget() makes at the map's
   // size, and returns after the replacement has completed. Reports a refused
-  // or failed replacement as a render error.
-  void ReplaceSessionTarget();
+  // or failed replacement as a render error. A replacement that the session
+  // accepted and that didn't complete successfully ends the session (design
+  // D329 of the report-failed-target-replacement change).
+  TargetReplacement ReplaceSessionTarget();
 
   // Asks the map thread to stop and returns without waiting for it. No events
   // are delivered after this returns. The release thread waits for the map
@@ -330,6 +333,9 @@ class MapTexture : public std::enable_shared_from_this<MapTexture> {
   // Map thread: detaches the session without releasing the target's buffers
   // or surfaces, so that a new session can be attached.
   void DetachSession();
+  // Map thread: ends a session whose pending work can't complete, which a
+  // detach would wait for.
+  void AbandonSession();
   // Map thread, before the session ends: releases the frames acquired from it.
   void ReleaseSessionFrames();
   // Map thread, after a detach or an abandon: disposes the session and ends

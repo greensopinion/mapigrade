@@ -33,3 +33,4 @@ map_texture_api.cpp excluded links the FFI; map_texture_tests tests it
 map_texture_api.h  excluded  declares the C ABI and has no code
 mln.h              excluded  includes the FFI header and has no code
 render_target.h    excluded  declares the render target interfaces and has no code
+target_replacement.h excluded declares an enum and has no code
