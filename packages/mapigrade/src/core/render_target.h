@@ -83,8 +83,8 @@ class RenderTarget {
                             mln_render_session* out_session,
                             const AsyncCall& call) = 0;
 
-  // Map thread. Starts the replacement of the session's target after a
-  // resize that keeps the scale factor, ordered with the session's other
+  // Map thread, from MapTexture::ReplaceSessionTarget(). Starts the
+  // replacement of the session's target, ordered with the session's other
   // driver work.
   virtual mln_status SetTarget(mln_render_session session,
                                const TargetSize& size,
