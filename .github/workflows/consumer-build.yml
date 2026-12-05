@@ -20,6 +20,7 @@ on:
       - packages/flutter_mapigrade/lib/**
       - packages/flutter_mapigrade/pubspec.yaml
       - packages/flutter_mapigrade/.pubignore
+      - packages/test_harness/**
       - scripts/consumer_build.sh
       - scripts/fetch_ffi_release.sh
       - scripts/copy_ffi_notices.sh
