@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 
-import '../flyover/flyover_screen.dart';
 import '../inspect/inspect_screen.dart';
 import '../pitch/pitch_screen.dart';
 import '../polylines/polyline_screen.dart';
 import '../terrain/terrain_screen.dart';
+import 'flyover_scene.dart';
 import 'pitched_polylines_scene.dart';
 import 'screenshot.dart';
 
@@ -36,7 +36,7 @@ class ScreenshotHost extends StatelessWidget {
           Scene.pitchAndMarkers => PitchScreen(screenshot: screenshot),
           Scene.terrain => TerrainScreen(screenshot: screenshot),
           Scene.polylines => PitchedPolylinesScene(screenshot),
-          Scene.flyover => FlyoverScreen(screenshot: screenshot),
+          Scene.flyover => FlyoverScene(screenshot),
           Scene.layerPolylines => PolylineScreen(screenshot: screenshot),
           Scene.inspect => InspectScreen(screenshot: screenshot),
         },

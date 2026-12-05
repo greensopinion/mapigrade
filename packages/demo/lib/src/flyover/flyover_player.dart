@@ -1,7 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
-import 'package:flutter_map/flutter_map.dart';
-import 'package:latlong2/latlong.dart';
+import 'package:mapigrade/mapigrade.dart';
 
 import 'flyover.dart';
 
@@ -18,16 +17,29 @@ enum FlyoverPhase {
   playing,
 }
 
-/// Plays a [Flyover] on a [MapController]: on each tick it moves the camera
-/// to the flyover's camera at the time since the start (design D118). Stop
-/// it on any input on the map (design D119); the camera stays where it is.
+/// Plays a [Flyover] on a map: on each tick it moves the camera to the
+/// flyover's camera at the time since the start (design D118). Stop it on any
+/// input on the map (design D119); the camera stays where it is.
 class FlyoverPlayer extends ChangeNotifier {
-  FlyoverPlayer({required TickerProvider vsync, required this.controller}) {
+  /// [jumpTo] moves the map's camera at once, as
+  /// `MapigradeCameraController.jumpTo` does, and completes when the map has
+  /// moved it.
+  FlyoverPlayer({required TickerProvider vsync, required this.jumpTo}) {
     _ticker = vsync.createTicker(_tick);
   }
 
-  final MapController controller;
+  final Future<void> Function(MapigradeCamera camera) jumpTo;
   late final Ticker _ticker;
+
+  /// Whether a [jumpTo] hasn't completed. A tick then sends none, so that
+  /// commands don't queue up in the map (design D388 of
+  /// flyover-terrain-pitch); the camera at a time doesn't depend on which
+  /// ticks sent one.
+  bool _inFlight = false;
+
+  /// Increases when the player stops or waits, so that a [jumpTo] sent
+  /// before doesn't clear [_inFlight] for one sent after.
+  int _generation = 0;
   Flyover? _flyover;
   FlyoverPhase _phase = FlyoverPhase.stopped;
 
@@ -81,6 +93,8 @@ class FlyoverPlayer extends ChangeNotifier {
   void stop() {
     if (!isActive) return;
     _ticker.stop();
+    _generation++;
+    _inFlight = false;
     _flyover = null;
     _phase = FlyoverPhase.stopped;
     _stage = null;
@@ -102,10 +116,7 @@ class FlyoverPlayer extends ChangeNotifier {
       t = Duration.zero;
       notifyListeners();
     }
-    final camera = flyover.cameraAt(t);
-    // Its source is MapEventSource.mapController, so it doesn't stop the
-    // flyover.
-    controller.moveAndRotate(camera.center, camera.zoom, camera.rotation);
+    if (!_inFlight) _send(flyover.cameraAt(t));
     rider.value = flyover.riderAt(t);
     final stage = flyover.segmentAt(t).stage;
     if (stage != _stage) {
@@ -120,11 +131,25 @@ class FlyoverPlayer extends ChangeNotifier {
   void _wait(Flyover flyover) {
     _ticker.stop();
     _phase = FlyoverPhase.waiting;
-    final camera = flyover.cameraAt(Duration.zero);
-    controller.moveAndRotate(camera.center, camera.zoom, camera.rotation);
+    // Sent whether or not a jump is in flight: it is the last camera until
+    // [start], and the map applies commands in their order.
+    _generation++;
+    _send(flyover.cameraAt(Duration.zero));
     rider.value = null;
     _stage = flyover.segmentAt(Duration.zero).stage;
     notifyListeners();
+  }
+
+  /// Sends [camera]. A change that it causes has the source
+  /// `CameraChangeSource.command`, so it doesn't stop the flyover.
+  void _send(MapigradeCamera camera) {
+    _inFlight = true;
+    final generation = _generation;
+    void done() {
+      if (generation == _generation) _inFlight = false;
+    }
+
+    jumpTo(camera).then((_) => done(), onError: (Object _) => done());
   }
 
   @override

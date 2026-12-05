@@ -1,12 +1,10 @@
-import 'dart:convert';
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 import 'package:mapigrade/mapigrade.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../common/panel.dart';
 import '../common/styles.dart';
+import '../common/terrain_style.dart';
 import '../screenshot/screenshot.dart';
 
 /// The camera above downtown Vancouver, looking north across Burrard Inlet
@@ -24,57 +22,12 @@ const _summits = [
   ('Mount Seymour', LatLng(49.3667, -122.9433)),
 ];
 
-const _terrainSource = 'terrain';
-const _hillshadeLayer = 'terrain-hillshade';
 const _initialExaggeration = 1.3;
 
 final _attributions = [
   ...attributionEntriesOf(colorfulStyle),
-  ('© Mapterhorn', 'https://mapterhorn.com/attribution'),
+  mapterhornAttribution,
 ];
-
-/// Fetches the VersaTiles Colorful style and returns it as JSON with
-/// Mapterhorn's terrain and a hillshade of the terrain below the style's
-/// buildings.
-Future<String> fetchTerrainStyle() async {
-  final client = HttpClient();
-  try {
-    final request = await client.getUrl(Uri.parse(colorfulStyle.url));
-    final response = await request.close();
-    if (response.statusCode != HttpStatus.ok) {
-      throw HttpException('HTTP ${response.statusCode}', uri: request.uri);
-    }
-    final style = jsonDecode(
-      await response.transform(utf8.decoder).join(),
-    ) as Map<String, dynamic>;
-    (style['sources'] as Map<String, dynamic>)[_terrainSource] = {
-      'type': 'raster-dem',
-      'url': 'https://tiles.mapterhorn.com/tilejson.json',
-    };
-    final layers = style['layers'] as List<dynamic>;
-    final building = layers.indexWhere(
-      (layer) => ((layer as Map<String, dynamic>)['id'] as String).startsWith(
-        'building',
-      ),
-    );
-    layers.insert(building < 0 ? layers.length : building, {
-      'id': _hillshadeLayer,
-      'type': 'hillshade',
-      'source': _terrainSource,
-      'paint': {
-        'hillshade-exaggeration': 0.3,
-        'hillshade-shadow-color': '#473b24',
-      },
-    });
-    style['terrain'] = {
-      'source': _terrainSource,
-      'exaggeration': _initialExaggeration,
-    };
-    return jsonEncode(style);
-  } finally {
-    client.close();
-  }
-}
 
 /// The "Terrain" showcase: a `MapigradeMap` that draws terrain, with pins on
 /// summits, the coordinate of a tap, and controls that change the terrain
@@ -101,7 +54,7 @@ class _TerrainScreenState extends State<TerrainScreen> {
   void initState() {
     super.initState();
 
-    fetchTerrainStyle().then(
+    fetchTerrainStyle(colorfulStyle, exaggeration: _initialExaggeration).then(
       (style) {
         if (mounted) setState(() => _style = style);
       },
@@ -131,14 +84,14 @@ class _TerrainScreenState extends State<TerrainScreen> {
 
   void _setExaggeration() => _styleCall(
     _controller.style.setRootProperty('terrain', {
-      'source': _terrainSource,
+      'source': terrainSource,
       'exaggeration': _exaggeration,
     }),
   );
 
   void _setHillshade() => _styleCall(
     _controller.style.setLayerProperty(
-      _hillshadeLayer,
+      hillshadeLayer,
       'visibility',
       _hillshade ? 'visible' : 'none',
     ),
