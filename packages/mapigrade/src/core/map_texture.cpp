@@ -1369,6 +1369,18 @@ void MapTexture::DetachSession() {
   DisposeSession();
 }
 
+void MapTexture::AbandonSession() {
+  if (session_ == MLN_HANDLE_NULL) return;
+  ReleaseSessionFrames();
+  mln_render_abandon_result abandoned{};
+  abandoned.size = sizeof(abandoned);
+  mln_render_session_abandon(session_, &abandoned, nullptr);
+  // A session abandoned on the thread that services it uses the target's
+  // graphics objects until its next service call.
+  mln_render_session_service_driver_work(session_, nullptr);
+  DisposeSession();
+}
+
 // A detach is refused while a frame is acquired.
 void MapTexture::ReleaseSessionFrames() {
   ReleaseKeptPartialFrame();
@@ -1980,18 +1992,28 @@ void MapTexture::ApplyResize(const Viewport& viewport) {
   }
 }
 
-void MapTexture::ReplaceSessionTarget() {
+TargetReplacement MapTexture::ReplaceSessionTarget() {
   auto replaced = std::make_shared<Waiter>();
   if (SubmitOrReport("set_target", Waiter::For(replaced), [&](AsyncCall call) {
         return target_->SetTarget(session_, size_, call);
       }) != MLN_STATUS_OK) {
-    return;
+    return TargetReplacement::kRefused;
   }
   ServiceUntil([&] { return replaced->Done(); });
-  if (replaced->status != MLN_STATUS_OK) {
+  if (!replaced->Done()) {
+    // The session may use either target, and a detach is ordered after the
+    // pending replacement.
+    Emit(MAP_TEXTURE_EVENT_RENDER_ERROR, "set_target didn't complete");
+    AbandonSession();
+  } else if (replaced->status != MLN_STATUS_OK) {
     Emit(MAP_TEXTURE_EVENT_RENDER_ERROR,
          ("set_target failed: " + replaced->diagnostic).c_str());
+    DetachSession();
+  } else {
+    return TargetReplacement::kCompleted;
   }
+  attach_pending_ = true;
+  return TargetReplacement::kSessionEnded;
 }
 
 void MapTexture::EndDemands() {
