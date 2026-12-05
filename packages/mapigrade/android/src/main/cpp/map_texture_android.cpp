@@ -32,13 +32,11 @@
 #include <unistd.h>
 
 #include <atomic>
-#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <memory>
 #include <mutex>
 #include <string>
-#include <thread>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -265,7 +263,6 @@ class AndroidSurfaceTarget : public SurfaceRenderTarget {
   // session queues on the window, so that the image tells which frame it
   // holds.
   void WillRender(uint64_t frame_id) override {
-    next_frame_id_ = frame_id;
     if (window_surface_ == EGL_NO_SURFACE || presentation_time_ == nullptr) {
       return;
     }
@@ -373,8 +370,8 @@ class AndroidSurfaceTarget : public SurfaceRenderTarget {
     }
     if (auto owner = owner_.lock()) {
       owner->RunTargetTask(
-          [this, window](mln_render_session session, const TargetSize& size) {
-            ReplaceWindow(window, session, size);
+          [this, window](mln_render_session session, const TargetSize&) {
+            ReplaceWindow(window, session);
           },
           /*wait=*/false);
     }
@@ -382,9 +379,8 @@ class AndroidSurfaceTarget : public SurfaceRenderTarget {
 
   // Map thread. Creates the window surface on `window` and makes the session
   // present through it. The previous window surface is destroyed after the
-  // switch, and its window released.
-  void ReplaceWindow(WindowRef window, mln_render_session session,
-                     const TargetSize& size) {
+  // replacement has completed, and its window released.
+  void ReplaceWindow(WindowRef window, mln_render_session session) {
     if (!EnsureDisplay()) return;
     EGLSurface surface =
         eglCreateWindowSurface(display_, config_, window.get(), nullptr);
@@ -398,56 +394,9 @@ class AndroidSurfaceTarget : public SurfaceRenderTarget {
     window_surface_ = surface;
     window_ = std::move(window);
     if (session != MLN_HANDLE_NULL) {
-      SwitchSession(session, size, surface);
+      if (auto owner = owner_.lock()) owner->ReplaceSessionTarget();
     }
     if (previous != EGL_NO_SURFACE) eglDestroySurface(display_, previous);
-  }
-
-  // Map thread. Makes the session present through `surface`. The replacement
-  // is an ordered operation, and the caller destroys the previous surface
-  // after this returns, so this services the session until the replacement
-  // has run.
-  void SwitchSession(mln_render_session session, const TargetSize& size,
-                     EGLSurface surface) {
-    mln_render_target target = Target(size, surface);
-    auto done = std::make_shared<std::atomic<int32_t>>(1);
-    auto* holder = new std::shared_ptr<std::atomic<int32_t>>(done);
-    mln_completion completion{};
-    completion.size = sizeof(completion);
-    completion.callback = [](void* user_data,
-                             const mln_completion_result* result) {
-      (*static_cast<std::shared_ptr<std::atomic<int32_t>>*>(user_data))
-          ->store(result->status <= 0 ? result->status - 1000 : result->status);
-    };
-    completion.user_data = holder;
-    completion.release_user_data = [](void* user_data) {
-      delete static_cast<std::shared_ptr<std::atomic<int32_t>>*>(user_data);
-    };
-    mln_diagnostic diagnostic{};
-    diagnostic.size = sizeof(diagnostic);
-    mln_status status = mln_render_session_set_target(session, &target,
-                                                      &completion, &diagnostic);
-    if (status != MLN_STATUS_OK) {
-      delete holder;
-      Report("mln_render_session_set_target failed with status " +
-             std::to_string(static_cast<int>(status)) + ": " +
-             diagnostic.message);
-      return;
-    }
-    // 1 while pending; the completion stores its status minus 1000.
-    for (int i = 0; i < 2000 && done->load() == 1; ++i) {
-      // The service call can render an armed demand's frame, so it gets the
-      // id that the map thread gave the next frame.
-      if (next_frame_id_ != 0) WillRender(next_frame_id_);
-      mln_status service =
-          mln_render_session_service_driver_work(session, nullptr);
-      if (service != MLN_STATUS_OK && service != MLN_STATUS_BUSY) break;
-      if (done->load() != 1) break;
-      std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    }
-    if (done->load() != MLN_STATUS_OK - 1000) {
-      Report("the surface replacement didn't complete");
-    }
   }
 
   // Closes the images of slots that the map thread freed.
@@ -593,9 +542,6 @@ class AndroidSurfaceTarget : public SurfaceRenderTarget {
   // Made at the first attachment.
   mln_gpu_device gpu_device_ = MLN_HANDLE_NULL;
   PresentationTimeFn presentation_time_ = nullptr;
-  // The id of the next frame, from the last WillRender, for service calls
-  // during a window replacement.
-  uint64_t next_frame_id_ = 0;
 };
 
 }  // namespace
