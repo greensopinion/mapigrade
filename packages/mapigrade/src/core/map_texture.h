@@ -171,6 +171,12 @@ class MapTexture : public std::enable_shared_from_this<MapTexture> {
   // render target.
   void ReportRenderError(const std::string& message);
 
+  // Map thread, while the map has a session. Replaces the session's target
+  // with the one that the render target's SetTarget() makes at the map's
+  // size, and returns after the replacement has completed. Reports a refused
+  // or failed replacement as a render error.
+  void ReplaceSessionTarget();
+
   // Asks the map thread to stop and returns without waiting for it. No events
   // are delivered after this returns. The release thread waits for the map
   // thread to destroy the session, map and runtime and to stop; the textures
