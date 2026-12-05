@@ -14,31 +14,44 @@ Check that `main` can be released:
 
 ## Prepare the release
 
-On `main`:
-
 1. Choose the version. While the version is below 1.0.0, increase the minor version for a change that breaks the API of either package and the patch version for everything else.
-2. Run `scripts/set_version.sh <version>` at the repository root. It sets the `version` in both `pubspec.yaml` files and `flutter_mapigrade`'s constraint on `mapigrade` to the range from that version.
-3. In `packages/mapigrade/CHANGELOG.md` and `packages/flutter_mapigrade/CHANGELOG.md`, rename `## Unreleased` to the version, and replace `<release>` with the FFI release that the lock pins. Keep only what a user of the package needs to know: changes to the API, to its behavior, to supported platforms and versions, and to the FFI version. Leave out internal changes. When a package has no such change, give it the entry "No changes; released with `<other package>` <version>."
-4. Commit and push.
+2. Make a branch `release/<version>` from `main`.
+3. Run `scripts/set_version.sh <version>` at the repository root. It sets the `version` in both `pubspec.yaml` files and `flutter_mapigrade`'s constraint on `mapigrade` to the range from that version.
+4. In `packages/mapigrade/CHANGELOG.md` and `packages/flutter_mapigrade/CHANGELOG.md`, rename `## Unreleased` to the version, and replace `<release>` with the FFI release that the lock pins. Keep only what a user of the package needs to know: changes to the API, to its behavior, to supported platforms and versions, and to the FFI version. Leave out internal changes, and details that the API documentation states. When a package has no such change, give it the entry "No changes; released with `<other package>` <version>."
+
+   When prereleases of the version came before it, such as 0.2.0-beta.1 to 0.2.0-beta.6 before 0.2.0, replace `## Unreleased` with one entry that describes the change from the previous stable release, or the package if it has none. Leave the prerelease entries below it unchanged. Leave out fixes of defects that only a prerelease had, and describe a change to a feature that a prerelease added as part of that feature.
+5. Commit the release as the last commit of the branch, with the message `release <version>`. When you add a commit later, rebase so that the release commit stays last.
+6. Push the branch and open a pull request to `main`. The `Tests` and `consumer-build` workflows must pass on it.
 
 ## Check the packages
 
-Run pana on both packages in a clean clone of `main`, so that it checks only committed files:
+Before you merge the pull request, run pana on `mapigrade` in a clean clone of the release branch, so that it checks only committed files:
 
 ```sh
-git clone https://github.com/greensopinion/mapigrade.git /tmp/mapigrade-release
+git clone --branch release/<version> https://github.com/greensopinion/mapigrade.git /tmp/mapigrade-release
 cd /tmp/mapigrade-release
 flutter pub get
 dart pub global activate pana
 dart pub global run pana packages/mapigrade
-dart pub global run pana packages/flutter_mapigrade
 ```
 
-Fix what pana reports before publishing.
+pana resolves `flutter_mapigrade`'s dependency on `mapigrade` from pub.dev, so it can check `flutter_mapigrade` only after the new version of `mapigrade` is published (see Publish).
+
+When the release changes code in `packages/mapigrade/darwin/` or `packages/mapigrade/src/`, also build the example for iOS in release mode in that clone (`flutter build ios --no-codesign` in `packages/mapigrade/example`): a macOS build doesn't find code that the iOS SDK can't compile, as in 0.2.0-beta.4.
+
+Fix what pana and the build report on the release branch before you merge.
 
 ## Publish
 
-`flutter pub publish` resolves `mapigrade` from pub.dev, so publish `mapigrade` first. From the clean clone:
+After the pull request is merged, publish from a clean clone of `main`. `flutter pub publish` resolves `mapigrade` from pub.dev, so publish `mapigrade` first:
+
+```sh
+git clone https://github.com/greensopinion/mapigrade.git /tmp/mapigrade-publish
+cd /tmp/mapigrade-publish
+flutter pub get
+```
+
+Then:
 
 ```sh
 cd packages/mapigrade
@@ -46,15 +59,16 @@ flutter pub publish --dry-run
 flutter pub publish
 ```
 
-When the new version of `mapigrade` is listed on pub.dev:
+When the new version of `mapigrade` is listed on pub.dev, run pana on `flutter_mapigrade`, fix what it reports, and publish it:
 
 ```sh
 cd ../flutter_mapigrade
+dart pub global run pana .
 flutter pub publish --dry-run
 flutter pub publish
 ```
 
-Each dry run must report no warnings. After publishing, check each package's page on pub.dev: the version, the changelog and, after pub.dev finishes its analysis, the score and the platforms. Both packages must list Android, iOS and macOS.
+Each dry run must report no warnings. After publishing, check each package's page on pub.dev: the version, the changelog and, after pub.dev finishes its analysis, the score and the platforms. Both packages must list Android, iOS and macOS. Tag the published commit `v<version>` and push the tag.
 
 Add a `## Unreleased` section at the top of each `CHANGELOG.md` with the first change after the release.
 
