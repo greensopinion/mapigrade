@@ -10,19 +10,19 @@ Defines the Dart API that the package offers to applications: which names the ma
 The repository SHALL publish two packages, each with one public library:
 
 - `package:mapigrade/mapigrade.dart`, for applications that display a MapLibre map without depending on `flutter_map`. It SHALL export exactly these names:
-  - shared with `flutter_mapigrade`: `MapigradeController`, `MapigradeException`, `MapigradeLoadException`, `MapigradeRenderException`, `MapigradeCreateException`, `MapigradeQueryException`, `MapigradeStyle`, `MapigradeStyleException`, `MapigradeStyleFailure`, `HttpHeaderRule`, `MapigradeMetrics`, `MapigradeMetricsSnapshot`, `QueriedFeature`, `MapigradePolyline`, `MapigradePolylineLayer`, `OverlayPlacement` and `StyleSource`;
+  - shared with `flutter_mapigrade`: `MapigradeController`, `MapigradeAttribution`, `MapigradeException`, `MapigradeLoadException`, `MapigradeRenderException`, `MapigradeCreateException`, `MapigradeQueryException`, `MapigradeStyle`, `MapigradeStyleException`, `MapigradeStyleFailure`, `HttpHeaderRule`, `MapigradeMetrics`, `MapigradeMetricsSnapshot`, `QueriedFeature`, `MapigradePolyline`, `MapigradePolylineLayer`, `OverlayPlacement` and `StyleSource`;
   - for `MapigradeMap`: `MapigradeMap`, `Mapigrade`, `MapigradeCameraController`, `MapigradeCamera`, `CameraChange`, `CameraChangeSource`, `CameraTransitionOutcome`, `CameraLimits`, `GeoBounds`, `MapigradeGestures`, `MapigradeTap`, `MapigradeFrame`, `MapigradeMarkers`, `MapigradeMarker` and `MarkerAlignment`.
-- `package:flutter_mapigrade/flutter_mapigrade.dart`, for applications that display the map in a `flutter_map` map. It SHALL export exactly `MapigradeLayer` and `LayerAlignment`, and the sixteen names that `mapigrade` shares with it, which it re-exports from `mapigrade`.
+- `package:flutter_mapigrade/flutter_mapigrade.dart`, for applications that display the map in a `flutter_map` map. It SHALL export exactly `MapigradeLayer` and `LayerAlignment`, and the eighteen names that `mapigrade` shares with it, which it re-exports from `mapigrade`.
 
 Every export directive of either library SHALL list the names it exports. Neither package SHALL contain another library outside `lib/src/`.
 
 #### Scenario: Export namespace
 - **WHEN** the API test of `mapigrade` resolves its main library
-- **THEN** the names the library exports are exactly the thirty-one names above, and each export directive lists the names it exports
+- **THEN** the names the library exports are exactly the thirty-three names above, and each export directive lists the names it exports
 
 #### Scenario: Export namespace of flutter_mapigrade
 - **WHEN** the API test of `flutter_mapigrade` resolves its main library
-- **THEN** the names the library exports are exactly the eighteen names above, and each of the sixteen shared names is the declaration that `mapigrade` exports
+- **THEN** the names the library exports are exactly the twenty names above, and each of the eighteen shared names is the declaration that `mapigrade` exports
 
 #### Scenario: Declaration added to an exported file
 - **WHEN** a developer adds a top-level declaration to a source file that a main library exports from, without adding its name to that export's list
@@ -82,7 +82,7 @@ Each package SHALL provide what its test harness and tests need, and the main li
 - **THEN** it imports `package:mapigrade/src/testing.dart` or `package:flutter_mapigrade/src/testing.dart`, and no other library under `src/` of either package
 
 ### Requirement: Example uses the public library only
-Each package SHALL include an example app that imports only the package's main library and runs on each supported platform. `packages/flutter_mapigrade/example/` SHALL display the map as the base layer of a `flutter_map` map with a marker above it. `packages/mapigrade/example/` SHALL display a `MapigradeMap` with a pitched initial camera and a `MapigradeMarker`, and SHALL NOT depend on `flutter_map`.
+Each package SHALL include an example app that imports only the package's main library and runs on each supported platform. `packages/flutter_mapigrade/example/` SHALL display the map as the base layer of a `flutter_map` map with a marker above it, and SHALL show the style's attribution from `MapigradeController.attribution` with `flutter_map`'s `RichAttributionWidget`, each entry with a link opening that link. `packages/mapigrade/example/` SHALL display a `MapigradeMap` with a pitched initial camera and a `MapigradeMarker`, and SHALL NOT depend on `flutter_map`.
 
 #### Scenario: Example imports
 - **WHEN** the examples' Dart files are inspected
@@ -91,6 +91,10 @@ Each package SHALL include an example app that imports only the package's main l
 #### Scenario: Example runs
 - **WHEN** each example is built and run on macOS, on the iOS simulator and on the Android emulator
 - **THEN** on each platform the map appears below the marker, and the marker is at the coordinate it is placed at
+
+#### Scenario: Example shows the attribution
+- **WHEN** the `flutter_mapigrade` example has loaded its style
+- **THEN** its attribution shows the entries of the style's sources
 
 ### Requirement: Integration library for flutter_mapigrade
 `mapigrade` SHALL provide what `flutter_mapigrade` needs and `mapigrade`'s main library doesn't export, such as the map controller that the internal layer widget drives and attaching a `MapigradeController` to a map, through one library under `lib/src/`. That library SHALL NOT be API: the naming rule doesn't apply to it, it MAY change in any version, and `mapigrade`'s README SHALL state that applications must not import it. `flutter_mapigrade` SHALL import `mapigrade`'s internals only through that library, and SHALL depend on `mapigrade` with the range from its own version to the next patch version, such as `>=0.2.0 <0.2.1`, which allows no other release of `mapigrade`. Both packages SHALL always have the same version.
