@@ -12,10 +12,10 @@ Paths are relative to `packages/mapigrade/`, except `docs/`, `scripts/` and `ope
 ## 2. Core (designs D333, D334)
 
 - [x] 2.1 Make `DetachSession` in `src/core/map_texture.cpp` end a refused detach through `AbandonSession` (design D333), and report a detach that hasn't completed and end it, and a detach that completed with a failure status, through `AbandonSession` (design D334); update the comment of `DetachSession` in `src/core/map_texture.h`. Verify that the existing tests pass.
-- [ ] 2.2 Add the tests of design D335 for a refused detach, for a detach during which the service call fails, and for a detach that completes with `MLN_STATUS_TARGET_LOST`: the order of the calls, the render error, and a frame through a new session after the wake. Commit tasks 2.1 and 2.2 together and pass the core checks and the macOS checks.
+- [x] 2.2 Add the tests of design D335 for a refused detach, for a detach during which the service call fails, and for a detach that completes with `MLN_STATUS_TARGET_LOST`: the order of the calls, the render error, and a frame through a new session after the wake. Commit tasks 2.1 and 2.2 together and pass the core checks and the macOS checks.
 
 ## 3. Finish
 
-- [ ] 3.1 Pass the emulator checks.
+- [x] 3.1 Pass the emulator checks. Result: the user chose the Pixel in place of the emulator. 9 test files passed on the Pixel (one of them skipped as designed); the other 4 (`polyline_layer_test`, `static_alignment_test`, `style_properties_test`, `terrain_test`) were disturbed there by another session's installs of the same app and passed on the emulator.
 - [x] 3.2 Update `docs/architecture.md` where it describes the end of a session; search `docs/` and code comments for `mln_render_session_abandon` and "abandon" and verify that no stale statement remains. Commit.
-- [ ] 3.3 Run `openspec validate service-session-after-abandon --strict` and verify that it passes.
+- [x] 3.3 Run `openspec validate service-session-after-abandon --strict` and verify that it passes.
