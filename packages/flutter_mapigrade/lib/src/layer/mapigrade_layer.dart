@@ -53,6 +53,8 @@ final class MapigradeLayer extends StatelessWidget {
   final StyleSource style;
 
   /// How the layer aligns the map with the overlays while the camera moves.
+  /// The layer throws an [ArgumentError] when it is built with a
+  /// [LayerAlignment.prediction] whose lead isn't greater than 0.
   final LayerAlignment alignment;
 
   /// HTTP header rules, read when the layer creates its map. To change them,
@@ -92,14 +94,19 @@ final class MapigradeLayer extends StatelessWidget {
   final MapigradeController? controller;
 
   @override
-  Widget build(BuildContext context) => MapTextureLayer(
-    style: style,
-    alignment: alignment,
-    httpHeaders: httpHeaders,
-    onStyleLoaded: onStyleLoaded,
-    onError: onError,
-    metrics: metrics,
-    controller: controller,
-    children: children,
-  );
+  Widget build(BuildContext context) {
+    if (alignment.lead case final lead? when !(lead > 0)) {
+      throw ArgumentError.value(lead, 'lead', 'must be greater than 0');
+    }
+    return MapTextureLayer(
+      style: style,
+      alignment: alignment,
+      httpHeaders: httpHeaders,
+      onStyleLoaded: onStyleLoaded,
+      onError: onError,
+      metrics: metrics,
+      controller: controller,
+      children: children,
+    );
+  }
 }

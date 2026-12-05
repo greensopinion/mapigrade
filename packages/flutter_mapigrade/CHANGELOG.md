@@ -10,6 +10,14 @@
 - **BREAKING**: `flutter build ios --simulator` fails. Use `flutter run` or `flutter test` on a simulator instead. You can remove `EXCLUDED_ARCHS[sdk=iphonesimulator*] = x86_64`.
 - **BREAKING**: `MapigradeLayer` takes its style as `style`, a `StyleSource`, instead of `styleUrl` or `styleJson`. Replace `styleUrl: url` with `style: StyleSource.url(url)`, and `styleJson: json` with `style: StyleSource.json(json)`.
 - **BREAKING**: `MapigradeController.queryRenderedFeatures`, `MapigradeController.queryRenderedFeaturesInRect` and the methods of `MapigradeController.style` complete their `Future` with an `ArgumentError` for an invalid argument, such as a negative radius, instead of throwing it. If you catch the `ArgumentError` with `try`/`catch` around a call that you don't `await`, `await` the call or handle the error on its `Future`.
+- **BREAKING**: invalid arguments throw in release and profile builds too, where only debug builds failed an assertion before:
+  - `HttpHeaderRule` throws an `ArgumentError` for an invalid header name, for a value with a control character other than horizontal tab, and for a header that MapLibre or the platform manages, such as `Host` or `User-Agent`. Before, the map widget reported the managed header as a `MapigradeCreateException`. The message names the header and doesn't contain its value. If you handled that `MapigradeCreateException`, handle the `ArgumentError` where you create the rule instead.
+  - `MapigradePolyline` throws an `ArgumentError` that names the argument for a negative width, for invalid `dashes`, for invalid `gradientStops` or empty `gradientColors`, and for `gradientColors` given together with `dashes`.
+  - `MapigradePolylineLayer` throws a `StateError` when it isn't below a `MapigradeLayer`. Before, a release build drew nothing.
+  - Giving a `MapigradeController` to a second `MapigradeLayer` while another layer has it makes the second layer throw a `StateError` in the next frame. Moving a controller from one layer to another in one rebuild doesn't throw.
+  - `MapigradeLayer` throws an `ArgumentError` for a `LayerAlignment.prediction` whose `lead` isn't greater than 0. `LayerAlignment.prediction` stays `const`.
+
+  Pass valid arguments, and give each controller to one layer at a time.
 
 ## 0.2.0-beta.6
 

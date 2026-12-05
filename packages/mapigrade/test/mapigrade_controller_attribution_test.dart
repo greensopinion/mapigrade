@@ -23,7 +23,7 @@ void main() {
   });
 
   void attach(Object owner, FakeMapController map) {
-    bindControllerWithWorld(controller, owner, (_) => null);
+    bindControllerWithWorld(controller, owner, (_) => null, onConflict: (_) {});
     setControllerMap(controller, owner, map);
   }
 

@@ -115,6 +115,14 @@ Future<MapTextureController> _createController({
 const _sentCameraCount = 32;
 
 class _MapTextureLayerState extends State<MapTextureLayer> {
+  // The error of a controller that another widget still had at the end of the
+  // frame in which this widget claimed it (design D350 of api-conventions).
+  StateError? _claimError;
+
+  void _onClaimConflict(StateError error) {
+    if (mounted) setState(() => _claimError = error);
+  }
+
   MapTextureController? _controller;
   bool _creating = false;
   bool _createFailed = false;
@@ -135,7 +143,12 @@ class _MapTextureLayerState extends State<MapTextureLayer> {
   void initState() {
     super.initState();
     if (widget.controller case final controller?) {
-      bindController(controller, this, _displayedCamera);
+      bindController(
+        controller,
+        this,
+        _displayedCamera,
+        onConflict: _onClaimConflict,
+      );
     }
   }
 
@@ -214,11 +227,17 @@ class _MapTextureLayerState extends State<MapTextureLayer> {
       _predictor = CameraPredictor();
     }
     if (!identical(widget.controller, oldWidget.controller)) {
+      _claimError = null;
       if (oldWidget.controller case final old?) {
         releaseController(old, this);
       }
       if (widget.controller case final controller?) {
-        bindController(controller, this, _displayedCamera);
+        bindController(
+          controller,
+          this,
+          _displayedCamera,
+          onConflict: _onClaimConflict,
+        );
         if (_controller case final map?) {
           setControllerMap(controller, this, map);
         }
@@ -272,6 +291,28 @@ class _MapTextureLayerState extends State<MapTextureLayer> {
   }
 
   @override
+  void deactivate() {
+    if (widget.controller case final controller?) {
+      deactivateController(controller, this);
+    }
+    super.deactivate();
+  }
+
+  @override
+  void activate() {
+    super.activate();
+    if (widget.controller case final controller?) {
+      bindController(
+        controller,
+        this,
+        _displayedCamera,
+        onConflict: _onClaimConflict,
+      );
+      if (_controller case final map?) setControllerMap(controller, this, map);
+    }
+  }
+
+  @override
   void dispose() {
     if (widget.controller case final controller?) {
       releaseController(controller, this);
@@ -291,6 +332,7 @@ class _MapTextureLayerState extends State<MapTextureLayer> {
 
   @override
   Widget build(BuildContext context) {
+    if (_claimError case final error?) throw error;
     final controller = _controller;
     if (controller == null) {
       if (_createFailed) {

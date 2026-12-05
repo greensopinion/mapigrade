@@ -592,12 +592,12 @@ void main() {
       expect(fake.log, ['set_source 1 0', 'set_source 1 1']);
     });
 
-    testWidgets('fails an assertion outside a MapigradeLayer', (tester) async {
+    testWidgets('throws a StateError outside a MapigradeLayer', (tester) async {
       await tester.pumpWidget(MapigradePolylineLayer(polylines: [_polyline()]));
       expect(
         tester.takeException(),
-        isA<AssertionError>().having(
-          (e) => '${e.message}',
+        isA<StateError>().having(
+          (e) => e.message,
           'message',
           contains('must be below a map widget'),
         ),

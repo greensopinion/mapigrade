@@ -6,7 +6,11 @@ library;
 export 'camera_projection.dart';
 export 'map/mapigrade.dart' show Mapigrade;
 export 'mapigrade_controller.dart'
-    show bindController, releaseController, setControllerMap;
+    show
+        bindController,
+        deactivateController,
+        releaseController,
+        setControllerMap;
 export 'mapigrade_metrics.dart' show bindMetrics, releaseMetrics;
 export 'overlay_host.dart'
     show OverlayChildIndex, OverlayHost, OverlayHostScope;

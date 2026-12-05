@@ -235,32 +235,6 @@ void main() {
         expect(accessKeys(request), ['k1'], reason: request.path);
       }
     });
-
-    testWidgets('a header that MapLibre manages reports a creation failure '
-        'that names it and doesn\'t contain its value', (tester) async {
-      const secret = 'secret-host-value';
-      final failed = Completer<MapigradeException>();
-      await tester.pumpWidget(
-        appWith(
-          MapigradeLayer(
-            style: StyleSource.url('http://127.0.0.1:1/style.json'),
-            httpHeaders: [
-              HttpHeaderRule(url: '**', headers: {'Host': secret}),
-            ],
-            onError: (e) {
-              if (!failed.isCompleted) failed.complete(e);
-            },
-          ),
-        ),
-      );
-      final exception = await failed.future.timeout(
-        const Duration(seconds: 20),
-      );
-      expect(exception, isA<MapigradeCreateException>());
-      expect(exception.message, contains('Host'));
-      expect(exception.message, isNot(contains(secret)));
-      expect(exception.toString(), isNot(contains(secret)));
-    });
   });
 
   group('Flutter assets', () {

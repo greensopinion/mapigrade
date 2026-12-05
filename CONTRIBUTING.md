@@ -92,7 +92,7 @@ cd ../test_harness
 flutter test integration_test -d <simulator id>
 # On an iPhone, use flutter drive in profile mode, one test file per run: flutter test can't
 # start the app over a wireless connection, and since Xcode 27.2 a debug build doesn't start on
-# the iPhone. Profile builds have no asserts, so "Polyline layer outside a map layer" fails.
+# the iPhone.
 # Keep the iPhone unlocked with the screen on during the run.
 flutter drive --profile -d <iPhone id> --driver=test_driver/integration_test.dart \
   --target=integration_test/map_texture_test.dart

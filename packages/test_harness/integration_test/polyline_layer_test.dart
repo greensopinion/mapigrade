@@ -720,7 +720,7 @@ void main() {
         ),
       );
       final exception = tester.takeException();
-      expect(exception, isA<AssertionError>());
+      expect(exception, isA<StateError>());
       expect('$exception', contains('must be below a map widget'));
     });
 

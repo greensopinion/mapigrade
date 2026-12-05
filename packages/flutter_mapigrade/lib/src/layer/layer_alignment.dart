@@ -6,10 +6,10 @@ final class LayerAlignment {
   /// Extrapolates the `FlutterMap` camera [lead] display refresh intervals
   /// ahead. The default. With a lead of 1, the map trails the overlays by up
   /// to about one frame in steady pans, and runs ahead briefly after an
-  /// abrupt stop.
+  /// abrupt stop. [lead] must be greater than 0; `MapigradeLayer` throws an
+  /// [ArgumentError] for a lead that isn't.
   const LayerAlignment.prediction({double this.lead = 1})
-    : assert(lead > 0, 'the lead must be greater than 0'),
-      _kind = _Kind.prediction;
+    : _kind = _Kind.prediction;
 
   const LayerAlignment._(this._kind) : lead = null;
 

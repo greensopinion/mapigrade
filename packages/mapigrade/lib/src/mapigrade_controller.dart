@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 
 import 'texture/map_texture_controller.dart';
 import 'camera_projection.dart';
+import 'controller_claim.dart';
 import 'mapigrade_attribution.dart';
 import 'mapigrade_exception.dart';
 import 'queried_feature.dart';
@@ -47,7 +48,10 @@ final class MapigradeController {
   ValueListenable<List<MapigradeAttribution>> get attribution => _attribution;
   final _attribution = _AttributionNotifier();
 
-  Object? _owner;
+  final _claims = ControllerClaim(
+    'a MapigradeController can be given to one map widget at a time',
+  );
+  Object? get _owner => _claims.owner;
   MapTextureController? _map;
   // The normalized Web Mercator point at a logical position on the displayed
   // map frame, or null where the frame draws no ground.
@@ -549,37 +553,47 @@ String _featureIdOf(Object? id) => switch (id) {
 
 /// Attaches [controller] to the state [owner] of a map widget, which gives
 /// queries the camera of its displayed map frame with [displayedCamera].
-/// Fails an assertion if another widget has it.
+/// Calls [onConflict] after the frame if the state of another widget still
+/// has it then (design D350 of api-conventions).
 void bindController(
   MapigradeController controller,
   Object owner,
-  ViewCamera Function() displayedCamera,
-) {
-  assert(
-    controller._owner == null || identical(controller._owner, owner),
-    'a MapigradeController can be given to one map widget at a time',
-  );
-  controller._owner = owner;
+  ViewCamera Function() displayedCamera, {
+  required void Function(StateError error) onConflict,
+}) {
+  _claim(controller, owner, onConflict);
   controller._worldOf = (position) =>
       worldPosition(displayedCamera(), position);
 }
 
 /// Attaches [controller] to the state [owner] of a map widget whose displayed
 /// frame converts a logical position to a normalized Web Mercator point with
-/// [worldOf], which returns null where the frame draws no ground. Fails an
-/// assertion if another widget has it.
+/// [worldOf], which returns null where the frame draws no ground. Calls
+/// [onConflict] as [bindController] does.
 void bindControllerWithWorld(
   MapigradeController controller,
   Object owner,
-  Offset? Function(Offset position) worldOf,
-) {
-  assert(
-    controller._owner == null || identical(controller._owner, owner),
-    'a MapigradeController can be given to one map widget at a time',
-  );
-  controller._owner = owner;
+  Offset? Function(Offset position) worldOf, {
+  required void Function(StateError error) onConflict,
+}) {
+  _claim(controller, owner, onConflict);
   controller._worldOf = worldOf;
 }
+
+void _claim(
+  MapigradeController controller,
+  Object owner,
+  void Function(StateError error) onConflict,
+) {
+  if (controller._claims.claim(owner, onConflict) != null) {
+    controller._setMap(null);
+  }
+}
+
+/// Tells [controller] that the state [owner] is deactivated, so that another
+/// widget may take it until [owner] binds it again.
+void deactivateController(MapigradeController controller, Object owner) =>
+    controller._claims.deactivate(owner);
 
 /// Gives [controller] the map of its widget state [owner], once it has one.
 void setControllerMap(
@@ -592,8 +606,7 @@ void setControllerMap(
 
 /// Detaches [controller] from [owner], if [owner] has it.
 void releaseController(MapigradeController controller, Object owner) {
-  if (!identical(controller._owner, owner)) return;
-  controller._owner = null;
+  if (!controller._claims.release(owner)) return;
   controller._setMap(null);
   controller._worldOf = null;
 }

@@ -163,6 +163,14 @@ class _ControllerSink implements GestureSink {
 
 /// The state of a [MapigradeMap].
 class MapigradeMapState extends State<MapigradeMap> {
+  // The error of a controller that another widget still had at the end of the
+  // frame in which this widget claimed it (design D350 of api-conventions).
+  StateError? _claimError;
+
+  void _onClaimConflict(StateError error) {
+    if (mounted) setState(() => _claimError = error);
+  }
+
   MapTextureController? _map;
   bool _creating = false;
   bool _createFailed = false;
@@ -189,10 +197,20 @@ class MapigradeMapState extends State<MapigradeMap> {
   void initState() {
     super.initState();
     if (widget.controller case final controller?) {
-      bindControllerWithWorld(controller, this, _worldOf);
+      bindControllerWithWorld(
+        controller,
+        this,
+        _worldOf,
+        onConflict: _onClaimConflict,
+      );
     }
     if (widget.cameraController case final controller?) {
-      bindCameraController(controller, this, widget.initialCamera);
+      bindCameraController(
+        controller,
+        this,
+        widget.initialCamera,
+        onConflict: _onClaimConflict,
+      );
     }
   }
 
@@ -291,10 +309,19 @@ class MapigradeMapState extends State<MapigradeMap> {
     if (map != null && widget.limits != oldWidget.limits) {
       map.setLimits(nativeLimits(_limits));
     }
+    if (!identical(widget.controller, oldWidget.controller) ||
+        !identical(widget.cameraController, oldWidget.cameraController)) {
+      _claimError = null;
+    }
     if (!identical(widget.controller, oldWidget.controller)) {
       if (oldWidget.controller case final old?) releaseController(old, this);
       if (widget.controller case final controller?) {
-        bindControllerWithWorld(controller, this, _worldOf);
+        bindControllerWithWorld(
+          controller,
+          this,
+          _worldOf,
+          onConflict: _onClaimConflict,
+        );
         if (map != null) setControllerMap(controller, this, map);
       }
     }
@@ -303,7 +330,12 @@ class MapigradeMapState extends State<MapigradeMap> {
         releaseCameraController(old, this);
       }
       if (widget.cameraController case final controller?) {
-        bindCameraController(controller, this, widget.initialCamera);
+        bindCameraController(
+          controller,
+          this,
+          widget.initialCamera,
+          onConflict: _onClaimConflict,
+        );
         if (map != null) setCameraControllerMap(controller, this, map);
       }
     }
@@ -350,6 +382,40 @@ class MapigradeMapState extends State<MapigradeMap> {
   }
 
   @override
+  void deactivate() {
+    if (widget.controller case final controller?) {
+      deactivateController(controller, this);
+    }
+    if (widget.cameraController case final controller?) {
+      deactivateCameraController(controller, this);
+    }
+    super.deactivate();
+  }
+
+  @override
+  void activate() {
+    super.activate();
+    if (widget.controller case final controller?) {
+      bindControllerWithWorld(
+        controller,
+        this,
+        _worldOf,
+        onConflict: _onClaimConflict,
+      );
+      if (_map case final map?) setControllerMap(controller, this, map);
+    }
+    if (widget.cameraController case final controller?) {
+      bindCameraController(
+        controller,
+        this,
+        widget.initialCamera,
+        onConflict: _onClaimConflict,
+      );
+      if (_map case final map?) setCameraControllerMap(controller, this, map);
+    }
+  }
+
+  @override
   void dispose() {
     if (widget.controller case final controller?) {
       releaseController(controller, this);
@@ -387,6 +453,7 @@ class MapigradeMapState extends State<MapigradeMap> {
 
   @override
   Widget build(BuildContext context) {
+    if (_claimError case final error?) throw error;
     final map = _map;
     final chosen = map == null ? null : _chooseFrame(map);
     final children = Positioned.fill(

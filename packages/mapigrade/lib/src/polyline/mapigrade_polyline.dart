@@ -6,12 +6,13 @@ import 'package:latlong2/latlong.dart';
 /// A line through [points] that `MapigradePolylineLayer` draws in the map.
 @immutable
 final class MapigradePolyline {
-  /// In debug builds, asserts that the widths aren't negative; that [dashes]
-  /// has an even number of entries, none negative and not all zero; that
-  /// [gradientStops] is given only with [gradientColors], has one entry for
-  /// each color, and doesn't decrease from 0 to 1; and that [gradientColors]
-  /// and [dashes] aren't both given, because MapLibre can't draw a gradient
-  /// on a dashed line.
+  /// Throws an [ArgumentError] that names the argument when a width is
+  /// negative; when [dashes] has an odd number of entries, a negative entry,
+  /// or only zeros; when [gradientStops] is given without [gradientColors],
+  /// doesn't have one entry for each color, or decreases or leaves the range
+  /// from 0 to 1; when [gradientColors] is empty; and when [gradientColors]
+  /// and [dashes] are both given, because MapLibre can't draw a gradient on a
+  /// dashed line.
   MapigradePolyline({
     required this.points,
     this.strokeWidth = 1.0,
@@ -25,19 +26,31 @@ final class MapigradePolyline {
     this.gradientColors,
     this.gradientStops,
   }) {
-    assert(strokeWidth >= 0, 'strokeWidth must not be negative');
-    assert(borderStrokeWidth >= 0, 'borderStrokeWidth must not be negative');
-    assert(_validDashes(dashes), _dashesMessage);
-    assert(
-      gradientColors == null || dashes == null,
-      'gradientColors and dashes must not both be given: MapLibre can not '
-      'draw a gradient on a dashed line',
-    );
-    assert(
-      _validGradient(gradientColors, gradientStops),
-      'gradientStops must only be given with gradientColors, have one entry '
-      'for each color, and not decrease, from 0 to 1',
-    );
+    if (!(strokeWidth >= 0)) {
+      throw ArgumentError.value(
+        strokeWidth,
+        'strokeWidth',
+        'must not be negative',
+      );
+    }
+    if (!(borderStrokeWidth >= 0)) {
+      throw ArgumentError.value(
+        borderStrokeWidth,
+        'borderStrokeWidth',
+        'must not be negative',
+      );
+    }
+    if (!_validDashes(dashes)) {
+      throw ArgumentError.value(dashes, 'dashes', _dashesMessage);
+    }
+    if (gradientColors != null && dashes != null) {
+      throw ArgumentError(
+        'gradientColors and dashes must not both be given: MapLibre can not '
+            'draw a gradient on a dashed line',
+        'gradientColors',
+      );
+    }
+    _checkGradient(gradientColors, gradientStops);
   }
 
   /// The coordinates of the line, in order. The line takes the shorter way
@@ -128,7 +141,7 @@ final class MapigradePolyline {
 }
 
 const _dashesMessage =
-    'dashes must have an even number of entries, none negative, '
+    'must have an even number of entries, none negative, '
     'and at least one above zero';
 
 bool _validDashes(List<double>? dashes) =>
@@ -137,14 +150,36 @@ bool _validDashes(List<double>? dashes) =>
         dashes.every((d) => d >= 0) &&
         dashes.any((d) => d > 0));
 
-bool _validGradient(List<Color>? colors, List<double>? stops) {
-  if (colors == null) return stops == null;
-  if (colors.isEmpty) return false;
-  if (stops == null) return true;
-  if (stops.length != colors.length) return false;
-  for (var i = 0; i < stops.length; i++) {
-    if (!(stops[i] >= 0 && stops[i] <= 1)) return false;
-    if (i > 0 && stops[i] < stops[i - 1]) return false;
+void _checkGradient(List<Color>? colors, List<double>? stops) {
+  if (colors == null) {
+    if (stops != null) {
+      throw ArgumentError.value(
+        stops,
+        'gradientStops',
+        'must only be given with gradientColors',
+      );
+    }
+    return;
   }
-  return true;
+  if (colors.isEmpty) {
+    throw ArgumentError.value(colors, 'gradientColors', 'must not be empty');
+  }
+  if (stops == null) return;
+  if (stops.length != colors.length) {
+    throw ArgumentError.value(
+      stops,
+      'gradientStops',
+      'must have one entry for each of gradientColors',
+    );
+  }
+  for (var i = 0; i < stops.length; i++) {
+    if (!(stops[i] >= 0 && stops[i] <= 1) ||
+        (i > 0 && stops[i] < stops[i - 1])) {
+      throw ArgumentError.value(
+        stops,
+        'gradientStops',
+        'must not decrease, from 0 to 1',
+      );
+    }
+  }
 }

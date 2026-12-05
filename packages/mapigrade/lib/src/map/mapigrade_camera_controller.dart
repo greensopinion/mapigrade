@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/painting.dart';
 import 'package:latlong2/latlong.dart';
 
+import '../controller_claim.dart';
 import '../texture/map_texture_controller.dart';
 import 'camera.dart';
 
@@ -14,7 +15,7 @@ const double defaultFieldOfView = 36.86989764584402;
 ///
 /// A controller is attached to the map it was given to while that map is in
 /// the tree, and to at most one map at a time; giving it to a second map
-/// while it is attached fails an assertion in debug builds. A camera command
+/// while it is attached makes that map throw a [StateError]. A camera command
 /// on a controller that is not attached, or whose map isn't created yet or
 /// couldn't be created, completes with a [StateError], and [camera] throws
 /// one.
@@ -22,7 +23,10 @@ final class MapigradeCameraController {
   /// A controller to give to one `MapigradeMap`.
   MapigradeCameraController();
 
-  Object? _owner;
+  final _claims = ControllerClaim(
+    'a MapigradeCameraController can be given to one MapigradeMap at a time',
+  );
+  Object? get _owner => _claims.owner;
   MapTextureController? _map;
   StreamSubscription<MapEvent>? _events;
   MapigradeCamera? _initial;
@@ -202,11 +206,12 @@ final class MapigradeCameraController {
     _rests.add(_displayed!);
   }
 
-  void _detach() {
+  // Detaches from the map of the owner that had the controller; pending
+  // commands complete with CameraTransitionOutcome.cancelled.
+  void _reset() {
     _events?.cancel();
     _events = null;
     _map = null;
-    _owner = null;
     _displayed = null;
     _settledGeneration = null;
     _inputActive = false;
@@ -284,19 +289,26 @@ MapigradeCamera frameCameraOf(FrameCamera frame) {
 }
 
 /// Attaches [controller] to the state [owner] of a `MapigradeMap` with the
-/// initial camera [initial]. Fails an assertion if another map has it.
+/// initial camera [initial]. Calls [onConflict] after the frame if another
+/// map still has it then (design D350 of api-conventions).
 void bindCameraController(
   MapigradeCameraController controller,
   Object owner,
-  MapigradeCamera initial,
-) {
-  assert(
-    controller._owner == null || identical(controller._owner, owner),
-    'a MapigradeCameraController can be given to one MapigradeMap at a time',
-  );
-  controller._owner = owner;
+  MapigradeCamera initial, {
+  required void Function(StateError error) onConflict,
+}) {
+  if (controller._claims.claim(owner, onConflict) != null) {
+    controller._reset();
+  }
   controller._initial = initial;
 }
+
+/// Tells [controller] that the state [owner] is deactivated, so that another
+/// map may take it until [owner] binds it again.
+void deactivateCameraController(
+  MapigradeCameraController controller,
+  Object owner,
+) => controller._claims.deactivate(owner);
 
 /// Gives [controller] the map of [owner], once it has one.
 void setCameraControllerMap(
@@ -352,5 +364,5 @@ void releaseCameraController(
   MapigradeCameraController controller,
   Object owner,
 ) {
-  if (identical(controller._owner, owner)) controller._detach();
+  if (controller._claims.release(owner)) controller._reset();
 }
