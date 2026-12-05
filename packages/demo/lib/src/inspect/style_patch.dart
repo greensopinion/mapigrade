@@ -30,15 +30,11 @@ const _featureSourceTypes = {'vector', 'geojson'};
 /// A style with highlight layers, and the IDs of its own layers that draw
 /// features, topmost first (design D193).
 class HighlightStyle {
-  HighlightStyle(this.json, this.layerIds, this.symbolLayerIds);
+  HighlightStyle(this.json, this.layerIds);
 
   /// The style as JSON for `MapigradeLayer.styleJson`.
   final String json;
   final List<String> layerIds;
-
-  /// The layers of [layerIds] that are symbol layers, whose features MapLibre
-  /// Native returns without feature state.
-  final Set<String> symbolLayerIds;
 }
 
 /// Fetches the style at [url] and adds highlight layers to it. Throws a
@@ -66,7 +62,6 @@ Future<HighlightStyle> fetchHighlightStyle(Uri url) async {
     return HighlightStyle(
       jsonEncode(addHighlightLayers(style, url)),
       featureLayerIds(style),
-      symbolLayerIds(style),
     );
   } finally {
     client.close();
@@ -130,12 +125,6 @@ List<String> featureLayerIds(Map<String, Object?> style) => [
   for (final layer in _featureLayers(style).toList().reversed)
     layer['id']! as String,
 ];
-
-/// The IDs of the symbol layers among [featureLayerIds].
-Set<String> symbolLayerIds(Map<String, Object?> style) => {
-  for (final layer in _featureLayers(style))
-    if (layer['type'] == 'symbol') layer['id']! as String,
-};
 
 Iterable<Map<String, Object?>> _featureLayers(
   Map<String, Object?> style,

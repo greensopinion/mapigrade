@@ -1,6 +1,8 @@
 # MapLibre Native: queried symbol features have no feature state
 
-This document describes a defect in MapLibre Native (github.com/maplibre/maplibre-native) that affects Mapigrade. It is the input for an upstream fix, which is separate from the OpenSpec change `add-demo-showcases`; that change found the defect and works around it in the demo. Related defects in the same project are described in [maplibre-query-result-order.md](maplibre-query-result-order.md) and [maplibre-feature-state-coalescing.md](maplibre-feature-state-coalescing.md).
+> **Not a defect of the FFI that Mapigrade pins.** Since 0.2.0-beta.1, Mapigrade pins MapLibre Native FFI builds that render with mln-rs, not with MapLibre Native's C++ core. On 2026-12-05, with FFI release 0.202612.2 (mln-rs `91a4796`), the integration test "a label's query returns its feature state" in `packages/test_harness/integration_test/feature_query_test.dart` passed on macOS, the iPhone 13 and the Pixel 4a (5G), so mln-rs handles the feature state of symbol features in query results correctly. This document describes the defect in the C++ core.
+
+This document describes a defect in MapLibre Native (github.com/maplibre/maplibre-native) that affected Mapigrade while it pinned FFI releases that render with the C++ core. It is the input for an upstream fix, which is separate from the OpenSpec change `add-demo-showcases`; that change found the defect and works around it in the demo. Related defects in the same project are described in [maplibre-query-result-order.md](maplibre-query-result-order.md) and [maplibre-feature-state-coalescing.md](maplibre-feature-state-coalescing.md).
 
 ## Summary
 
@@ -19,7 +21,7 @@ The demo's "Inspect features" screen sets `selected: true` on the feature that t
 
 ## Where the defect is
 
-Mapigrade uses MapLibre Native through MapLibre Native FFI (github.com/maplibre/maplibre-native-ffi, checked out at `/Users/dgreen/git/maplibre-native-ffi`), which vendors MapLibre Native in `third_party/maplibre-native/` at commit `254d0a872407c15e9ea4211691af0abeb7e18f16`. In that commit, the namespace and the source directory are `mln` (`src/mln/...`).
+Mapigrade used MapLibre Native through MapLibre Native FFI (github.com/maplibre/maplibre-native-ffi, checked out at `/Users/dgreen/git/maplibre-native-ffi`), which vendors MapLibre Native in `third_party/maplibre-native/` at commit `254d0a872407c15e9ea4211691af0abeb7e18f16`. In that commit, the namespace and the source directory are `mln` (`src/mln/...`).
 
 In `src/mln/geometry/feature_index.cpp`, `FeatureIndex::addFeature` looks up the state when it gets a `SourceFeatureState`:
 
@@ -64,9 +66,3 @@ Before choosing, check how MapLibre GL JS attaches state to symbol features (`sr
 
 - In `test/api/query.test.cpp`, with the fixture `test/fixtures/api/query_style.json`, which has symbol layers: set feature state on a feature of a symbol layer, render, query its position with that layer's ID, and assert that `Feature::state` has the state. Without the fix, the test fails. Add the same assertion for a fill or circle layer to show that both paths agree.
 - A query test in `metrics/integration/query-tests/feature-state/` with a symbol layer, a `setFeatureState` operation and a `wait`, whose `expected.json` contains the state.
-
-## What Mapigrade does until the fix is released
-
-- The demo's inspect screen states, for a feature of a symbol layer, that MapLibre Native doesn't return feature state for labels and icons, in place of the empty state (design D194 of `add-demo-showcases`).
-- The `feature-query` spec (requirement "Query results") states that each `QueriedFeature` has its feature state. We plan a separate Mapigrade change that states this limitation in the spec and in the doc comment of `QueriedFeature.state`, together with the corrections for the other two defects.
-- Mapigrade gets the fix when we pin an FFI release that vendors a MapLibre Native commit with the fix, in `packages/mapigrade/maplibre_ffi.lock`.

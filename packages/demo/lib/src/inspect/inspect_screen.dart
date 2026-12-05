@@ -73,8 +73,9 @@ class _InspectScreenState extends State<InspectScreen> {
     });
   }
 
-  /// Queries each of the style's own layers, because MapLibre Native doesn't
-  /// return the features of several layers in style order (design D193).
+  /// Queries each of the style's own layers, because query results don't name
+  /// the style layer that drew a feature, and the panel shows it (design D357
+  /// of the feature-query-defect-tests change).
   Future<void> _onTap(TapPosition tap, LatLng point) async {
     final position = tap.relative;
     final style = _shown;
@@ -103,14 +104,11 @@ class _InspectScreenState extends State<InspectScreen> {
     _select(_hits.firstOrNull);
   }
 
-  /// Deselects with `selected: false` rather than removing the state, because
-  /// MapLibre Native drops one of a removal and a change in one source layer
-  /// that reach the same render (design D193).
   void _select(Selection? selection) {
     final previous = _selected?.feature;
-    if (previous != null) _setSelected(previous, false);
+    if (previous != null) _deselect(previous);
     final feature = selection?.feature;
-    if (feature != null) _setSelected(feature, true);
+    if (feature != null) _setSelected(feature);
     setState(() => _selected = selection);
     if (selection != null) _readBack(selection);
   }
@@ -165,14 +163,28 @@ class _InspectScreenState extends State<InspectScreen> {
     }
   }
 
-  void _setSelected(QueriedFeature feature, bool selected) {
+  void _setSelected(QueriedFeature feature) {
     if (feature.id == null) return;
     try {
       _layerController.setFeatureState(
         sourceId: feature.sourceId,
         sourceLayerId: feature.sourceLayerId,
         id: feature.id,
-        state: {'selected': selected},
+        state: {'selected': true},
+      );
+    } on ArgumentError catch (e) {
+      _showMessage('${e.message}');
+    }
+  }
+
+  void _deselect(QueriedFeature feature) {
+    if (feature.id == null) return;
+    try {
+      _layerController.removeFeatureState(
+        sourceId: feature.sourceId,
+        sourceLayerId: feature.sourceLayerId,
+        id: feature.id,
+        key: 'selected',
       );
     } on ArgumentError catch (e) {
       _showMessage('${e.message}');
@@ -243,9 +255,6 @@ class _InspectScreenState extends State<InspectScreen> {
                 // The screenshot shows the selection without the other hits,
                 // so that the panel leaves the map visible.
                 hits: widget.screenshot == null ? _hits : const [],
-                symbolLayerIds: shown == null
-                    ? const {}
-                    : _styles[shown]!.symbolLayerIds,
                 onSelect: _select,
               ),
             ],

@@ -13,7 +13,6 @@ class FeatureDetails extends StatelessWidget {
     super.key,
     required this.selection,
     this.hits = const [],
-    this.symbolLayerIds = const {},
     this.onSelect,
   });
 
@@ -21,10 +20,6 @@ class FeatureDetails extends StatelessWidget {
 
   /// Every feature at the tap, topmost style layer first.
   final List<Selection> hits;
-
-  /// The style layers whose features MapLibre Native returns without feature
-  /// state.
-  final Set<String> symbolLayerIds;
   final ValueChanged<Selection>? onSelect;
 
   @override
@@ -65,11 +60,7 @@ class FeatureDetails extends StatelessWidget {
             row('Geometry', describeGeometry(feature.geometry)),
             row(
               'State',
-              symbolLayerIds.contains(selection.layerId)
-                  ? 'not returned for labels and icons'
-                  : feature.state.isEmpty
-                  ? 'none'
-                  : jsonEncode(feature.state),
+              feature.state.isEmpty ? 'none' : jsonEncode(feature.state),
             ),
           ],
         ),
