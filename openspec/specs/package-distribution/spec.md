@@ -181,3 +181,10 @@ One script SHALL switch `mapigrade` to a release pin, given the release's tag, o
 #### Scenario: Missing asset
 - **WHEN** a developer runs the script for a hosted build tag whose prerelease has no `ffi-build.json`, or an asset that doesn't match `SHA256SUMS`
 - **THEN** the script fails, names the asset, and no file in the checkout changes
+
+### Requirement: Package screenshots
+Each of `mapigrade` and `flutter_mapigrade` SHALL contain its three README screenshots in `screenshots/`, and its `pubspec.yaml` SHALL list them under `screenshots`, each with a description of what the image shows, so that pub.dev shows them on the package page.
+
+#### Scenario: Publish check
+- **WHEN** `dart pub publish --dry-run` runs in either package
+- **THEN** it reports no problem with the screenshots, and the archive contains the three files that the pubspec lists
