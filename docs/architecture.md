@@ -185,8 +185,8 @@ Android uses the same core, C ABI and Dart API. The core has two kinds of render
  MapTextureController.create / resize
    createImageTexture; a new ImageReader per size
    (MapSurface, JNI)
-   ANativeWindow ─────────────── ordered queue ─────►  create the EGL window surface, or switch the
-                                                       session to it (mln_render_session_set_opengl_surface_target)
+   ANativeWindow ─────────────── ordered queue ─────►  create the EGL window surface, and replace the
+                                                       session's target with it (ReplaceSessionTarget)
  setCamera, loadStyleUrl ───► camera slot, queue ──►   loop as on macOS and iOS; render at most once
                                                        per display refresh interval, into a free slot:
                                                          set the frame id as presentation time,
@@ -208,9 +208,9 @@ Android uses the same core, C ABI and Dart API. The core has two kinds of render
  onTrimMemory(≥ BACKGROUND), onLowMemory ───────────►  release cached renderer resources
 ```
 
-`MapTextureController.create` and `resize` run on Android's main thread, because Dart's UI thread is merged with it. The surface target calls `MapSurface` through JNI there: it creates the image texture and, for each physical size, an `ImageReader`, whose `Surface` goes to the map thread as an `ANativeWindow` (designs D130 and D136 of the android-layer-children-alignment change). The map thread never calls into Java and never waits for the main thread. The main thread waits for the map thread only when the maps go to sleep and at dispose; to keep these waits short, each window surface has swap interval 0, so that `eglSwapBuffers` never waits for a buffer (design D53 of the android-texture-vertical-slice change).
+`MapTextureController.create` and `resize` run on Android's main thread, because Dart's UI thread is merged with it. The surface target calls `MapSurface` through JNI there: it creates the image texture and, for each physical size, an `ImageReader`, whose `Surface` goes to the map thread as an `ANativeWindow` (designs D130 and D136 of the android-layer-children-alignment change). The map thread never calls into Java and never waits for the main thread. For a new window, the map thread creates an EGL window surface and calls `MapTexture::ReplaceSessionTarget`, which a resize on every platform also calls: it services the session until the replacement has completed, and gives the target the next frame's id before a service call only while a frame demand is armed. The map thread destroys the previous window surface after that (designs D321 and D322 of the android-target-cleanup change). The main thread waits for the map thread only when the maps go to sleep and at dispose; to keep these waits short, each window surface has swap interval 0, so that `eglSwapBuffers` never waits for a buffer (design D53 of the android-texture-vertical-slice change).
 
-Each `ImageReader` has a listener on a thread of its own, which passes each image to the native target (`MapTexture::OnFrameImage`). The target keeps a global reference to the image of each display slot. It gives an image to Flutter with `pushImage`, and closes it when its slot becomes free, under the `BufferState` lock, so the three are ordered (design D135).
+Each `ImageReader` has a listener on a thread of its own, which passes each image to the native target (`MapTexture::OnFrameImage`). The target keeps a global reference to the image of each display slot in `ImageSlots` (`src/core/image_slots.h`), together with the images that the map thread freed, which another thread closes because the map thread makes no JNI calls, and the image that a sleep keeps; `ImageSlots` returns the images to close, and the target makes the JNI calls (design D323). It gives an image to Flutter with `pushImage`, and closes it when its slot becomes free, under the `BufferState` lock, so the three are ordered (design D135).
 
 The plugin class registers activity lifecycle callbacks. When the Flutter activity of the plugin's engine stops, the engine's maps go to sleep, and when it starts again, they wake (see Sleep). The map and its style stay in place; the renderer's loaded tiles don't.
 
