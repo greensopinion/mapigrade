@@ -1968,17 +1968,21 @@ void MapTexture::ApplyResize(const Viewport& viewport) {
   } else {
     // The previous textures are released already, so the replacement must
     // run before the session renders again.
-    auto replaced = std::make_shared<Waiter>();
-    if (SubmitOrReport("set_target", Waiter::For(replaced), [&](AsyncCall call) {
-          return target_->SetTarget(session_, size_, call);
-        }) != MLN_STATUS_OK) {
-      return;
-    }
-    ServiceUntil([&] { return replaced->Done(); });
-    if (replaced->status != MLN_STATUS_OK) {
-      Emit(MAP_TEXTURE_EVENT_RENDER_ERROR,
-           ("set_target failed: " + replaced->diagnostic).c_str());
-    }
+    ReplaceSessionTarget();
+  }
+}
+
+void MapTexture::ReplaceSessionTarget() {
+  auto replaced = std::make_shared<Waiter>();
+  if (SubmitOrReport("set_target", Waiter::For(replaced), [&](AsyncCall call) {
+        return target_->SetTarget(session_, size_, call);
+      }) != MLN_STATUS_OK) {
+    return;
+  }
+  ServiceUntil([&] { return replaced->Done(); });
+  if (replaced->status != MLN_STATUS_OK) {
+    Emit(MAP_TEXTURE_EVENT_RENDER_ERROR,
+         ("set_target failed: " + replaced->diagnostic).c_str());
   }
 }
 

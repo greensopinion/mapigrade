@@ -6,7 +6,7 @@ Paths are relative to `packages/mapigrade/`, except `scripts/` and `openspec/`, 
 ## 1. Session target replacement (designs D321, D322)
 
 - [x] 1.1 Add a characterization test to `test/native/map_texture_tests.mm` with `FakeSurfaceTarget`: a resize while a demand is armed gives `WillRender` the next frame's id before the service call that completes the target replacement; verify that it passes against the unchanged core, and commit.
-- [ ] 1.2 Extract `MapTexture::ReplaceSessionTarget` from the resize path in `src/core/map_texture.cpp`, with the resize path calling it; commit and pass the core checks and `flutter test integration_test -d macos` in `packages/test_harness`, with no file under `test/` changed (design D308 of extract-core-units).
+- [x] 1.2 Extract `MapTexture::ReplaceSessionTarget` from the resize path in `src/core/map_texture.cpp`, with the resize path calling it; commit and pass the core checks and `flutter test integration_test -d macos` in `packages/test_harness`, with no file under `test/` changed (design D308 of extract-core-units).
 - [ ] 1.3 Add a test of `ReplaceSessionTarget` called from a target task of `FakeSurfaceTarget`: the replacement completes before the task returns, `WillRender` is called only while a demand is armed, and a refused replacement is reported as a render error; commit and pass the core checks.
 - [ ] 1.4 Make `ReplaceWindow` call `ReplaceSessionTarget` and delete `SwitchSession`, as one commit whose message names the two behavior changes of design D322; pass the core checks and the emulator checks.
 
