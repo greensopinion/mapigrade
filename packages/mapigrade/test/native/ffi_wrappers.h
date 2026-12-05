@@ -72,6 +72,10 @@ std::vector<uint32_t> EventTypes();
 // Reset(), in order.
 std::vector<uint32_t> DemandFlags();
 
+// Makes the next `count` mln_render_session_service_driver_work calls return
+// `status` without calling the FFI, until Reset().
+void FailServiceCalls(mln_status status, int count);
+
 // The steps of the frame path since the last Reset(), in order:
 // "producer_sync" for each producer sync that the core read, "release" for
 // each frame that it released, and the steps that the test adds with Note().

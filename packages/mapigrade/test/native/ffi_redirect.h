@@ -16,6 +16,8 @@
 #define mln_map_set_style_json test_mln_map_set_style_json
 #define mln_runtime_set_event_handler test_mln_runtime_set_event_handler
 #define mln_render_session_demand_frame test_mln_render_session_demand_frame
+#define mln_render_session_service_driver_work \
+  test_mln_render_session_service_driver_work
 #define mln_render_session_drain_frame_results \
   test_mln_render_session_drain_frame_results
 #define mln_acquired_frame_get_producer_sync \

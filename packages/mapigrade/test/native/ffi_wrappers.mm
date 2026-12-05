@@ -20,6 +20,8 @@ std::string last_asset_path = "<null>";
 std::function<mln_status(const std::string&)> feature_state_hook;
 std::vector<uint32_t> event_types;
 std::vector<uint32_t> demand_flags;
+mln_status service_failure = MLN_STATUS_OK;
+int service_failures_left = 0;
 std::vector<std::string> frame_log;
 std::optional<mln_gpu_sync_kind> producer_sync_kind;
 std::function<void(mln_acquired_frame)> release_hook;
@@ -99,12 +101,19 @@ void Reset() {
   feature_state_hook = nullptr;
   event_types.clear();
   demand_flags.clear();
+  service_failures_left = 0;
   frame_log.clear();
   producer_sync_kind.reset();
   release_hook = nullptr;
   rendered_projections.clear();
   partial_frames_left = 0;
   partial_frames_reported = 0;
+}
+
+void FailServiceCalls(mln_status status, int count) {
+  std::lock_guard lock(mutex);
+  service_failure = status;
+  service_failures_left = count;
 }
 
 void ReportPartialFrames(int count, bool needs_repaint) {
@@ -294,6 +303,18 @@ mln_status test_mln_render_session_demand_frame(
     demand_flags.push_back(demand->flags);
   }
   return mln_render_session_demand_frame(session, demand, out_diagnostic);
+}
+
+mln_status test_mln_render_session_service_driver_work(
+    mln_render_session session, mln_diagnostic* out_diagnostic) {
+  {
+    std::lock_guard lock(mutex);
+    if (service_failures_left > 0) {
+      --service_failures_left;
+      return service_failure;
+    }
+  }
+  return mln_render_session_service_driver_work(session, out_diagnostic);
 }
 
 mln_status test_mln_render_session_drain_frame_results(
