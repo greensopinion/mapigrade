@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:latlong2/latlong.dart';
 import 'package:mapigrade/mapigrade.dart';
 import 'package:url_launcher/url_launcher.dart';
 

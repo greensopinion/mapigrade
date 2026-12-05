@@ -12,7 +12,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
-import 'package:latlong2/latlong.dart';
 import 'package:mapigrade/mapigrade.dart';
 import 'package:mapigrade/src/testing.dart';
 import 'package:test_harness/feature_query_style.dart';

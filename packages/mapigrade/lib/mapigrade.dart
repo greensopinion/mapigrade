@@ -3,6 +3,8 @@
 /// that map widgets take and report, and [MapigradePolylineLayer].
 library;
 
+export 'package:latlong2/latlong.dart' show LatLng;
+
 export 'src/http_header_rule.dart' show HttpHeaderRule;
 export 'src/mapigrade_attribution.dart' show MapigradeAttribution;
 export 'src/map/camera.dart'

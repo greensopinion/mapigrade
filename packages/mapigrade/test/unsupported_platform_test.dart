@@ -5,7 +5,6 @@
 // it also passes there.
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:latlong2/latlong.dart';
 import 'package:mapigrade/mapigrade.dart';
 import 'package:mapigrade/src/texture/map_texture_controller.dart';
 import 'package:mapigrade/src/texture/native_library.dart';
