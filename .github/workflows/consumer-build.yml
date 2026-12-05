@@ -175,8 +175,8 @@ jobs:
     name: Integration tests on an x86_64 emulator (${{ matrix.shard }})
     runs-on: ubuntu-24.04
     timeout-minutes: 90
-    # The test files run in two shards; the rest shard runs every file that the
-    # other doesn't name, so that a new test file runs without a change here
+    # The test files run in three shards; the rest shard runs every file that
+    # the others don't name, so that a new test file runs without a change here
     # (design D362 of the faster-ci-runs change).
     strategy:
       fail-fast: false
@@ -185,9 +185,12 @@ jobs:
           - shard: '1'
             files: integration_test/map_texture_test.dart
             exclude: ''
+          - shard: '2'
+            files: integration_test/polyline_layer_test.dart integration_test/terrain_test.dart integration_test/feature_query_test.dart
+            exclude: ''
           - shard: rest
             files: ''
-            exclude: integration_test/map_texture_test.dart
+            exclude: integration_test/map_texture_test.dart integration_test/polyline_layer_test.dart integration_test/terrain_test.dart integration_test/feature_query_test.dart
     steps:
       - uses: actions/checkout@v4
       - name: Enable KVM

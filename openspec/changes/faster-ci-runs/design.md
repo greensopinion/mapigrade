@@ -67,6 +67,8 @@ A shard is a job of a matrix that runs some of a platform's test files. Each sha
 
 The measured times are those of the run of pull request #40 on commit `d56d91f`. In that run, the last check finished 16.3 minutes after the push; on the first run of pull request #37 it was about an hour.
 
+After that run, we shortened the pan of "a pan of 600 Flutter frames keeps rendering" in `map_texture_test.dart` to 60 frames, which took 260 of the file's 477 seconds on the emulator, at about 0.5 s per map render in software, and moved `polyline_layer_test.dart`, `terrain_test.dart` and `feature_query_test.dart` to a second emulator shard.
+
 We chose the files by the test times of the first run of pull request #37 and revise them when a shard takes more than 5 minutes longer than another shard of its platform.
 
 Each shard's check name and evidence artifact name include the shard, for example `Integration tests on macOS (1)`.
