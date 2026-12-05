@@ -9,6 +9,7 @@ namespace {
 
 using Window = std::shared_ptr<int>;
 using Swap = map_texture::WindowSwap<int, Window>;
+using map_texture::TargetReplacement;
 
 Window NewWindow() { return std::make_shared<int>(0); }
 
@@ -67,6 +68,57 @@ TEST(ClearRetiresCurrentPair) {
   CHECK(swap.surface() == 0);
   CHECK(swap.window() == nullptr);
   CHECK(swap.Clear().surface == 0);
+}
+
+// Design D331: after a completed replacement and after one that ended the
+// session, no session uses the previous pair.
+TEST(CompletedAndEndedReplacementsRetirePreviousPair) {
+  for (TargetReplacement replacement :
+       {TargetReplacement::kCompleted, TargetReplacement::kSessionEnded}) {
+    Swap swap;
+    Window first = NewWindow();
+    Window second = NewWindow();
+    swap.Begin(1, first);
+    swap.Finish();
+    swap.Begin(2, second);
+    Swap::Retired retired = swap.Finish(replacement);
+    CHECK(retired.surface == 1);
+    CHECK(retired.window == first);
+    CHECK(swap.surface() == 2);
+    CHECK(swap.window() == second);
+  }
+}
+
+// Design D331: a session that refused the replacement presents through the
+// previous pair, which is current again.
+TEST(RefusedReplacementRetiresNewPair) {
+  Swap swap;
+  Window first = NewWindow();
+  Window second = NewWindow();
+  swap.Begin(1, first);
+  swap.Finish();
+  swap.Begin(2, second);
+  {
+    Swap::Retired retired = swap.Finish(TargetReplacement::kRefused);
+    CHECK(retired.surface == 2);
+    CHECK(retired.window == second);
+    CHECK(second.use_count() == 2);
+  }
+  CHECK(second.use_count() == 1);
+  CHECK(swap.surface() == 1);
+  CHECK(swap.window() == first);
+  // The previous pair isn't retired a second time.
+  CHECK(swap.Finish().surface == 0);
+  CHECK(first.use_count() == 2);
+}
+
+TEST(RefusedFirstReplacementLeavesNoSurface) {
+  Swap swap;
+  swap.Begin(1, NewWindow());
+  Swap::Retired retired = swap.Finish(TargetReplacement::kRefused);
+  CHECK(retired.surface == 1);
+  CHECK(swap.surface() == 0);
+  CHECK(swap.window() == nullptr);
 }
 
 }  // namespace

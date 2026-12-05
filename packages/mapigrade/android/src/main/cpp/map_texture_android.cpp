@@ -356,8 +356,10 @@ class AndroidSurfaceTarget : public SurfaceRenderTarget {
   }
 
   // Map thread. Creates the window surface on `window` and makes the session
-  // present through it. The previous window surface is destroyed after the
-  // replacement has completed, and its window released.
+  // present through it. Afterwards the window surface that no session uses
+  // is destroyed and its window released: the previous one, or the new one
+  // if the session refused the replacement (design D331 of the
+  // report-failed-target-replacement change).
   void ReplaceWindow(WindowRef window, mln_render_session session) {
     if (!EnsureDisplay()) return;
     EGLSurface surface =
@@ -368,10 +370,19 @@ class AndroidSurfaceTarget : public SurfaceRenderTarget {
     }
     SetNonBlockingSwap(surface);
     window_.Begin(surface, std::move(window));
-    if (session != MLN_HANDLE_NULL) {
-      if (auto owner = owner_.lock()) owner->ReplaceSessionTarget();
+    auto owner = owner_.lock();
+    if (session == MLN_HANDLE_NULL || !owner) {
+      DestroyRetired(window_.Finish());
+      return;
     }
-    DestroyRetired(window_.Finish());
+    // ReplaceSessionTarget() reports the failure to Dart.
+    TargetReplacement replacement = owner->ReplaceSessionTarget();
+    if (replacement == TargetReplacement::kRefused) {
+      LOGE("the session refused the window replacement and keeps its window");
+    } else if (replacement == TargetReplacement::kSessionEnded) {
+      LOGE("the window replacement failed and ended the session");
+    }
+    DestroyRetired(window_.Finish(replacement));
   }
 
   // Closes the image kept during a sleep, and with it its reader, once that is
