@@ -11,6 +11,8 @@
 
 #include <utility>
 
+#include "target_replacement.h"
+
 namespace map_texture {
 
 template <typename Surface, typename Window>
@@ -34,6 +36,17 @@ class WindowSwap {
   // Ends a replacement that no session took part in: returns the previous
   // pair.
   Retired Finish() { return std::exchange(previous_, Retired{}); }
+
+  // Ends a replacement of a session's target: returns the pair that no
+  // session uses. After a refused replacement that is the pair given to
+  // Begin(), and the previous pair is current again (design D331).
+  Retired Finish(TargetReplacement replacement) {
+    if (replacement != TargetReplacement::kRefused) return Finish();
+    Retired refused{std::exchange(surface_, previous_.surface),
+                    std::exchange(window_, std::move(previous_.window))};
+    previous_ = Retired{};
+    return refused;
+  }
 
   // Returns the current pair, and leaves none.
   Retired Clear() {
