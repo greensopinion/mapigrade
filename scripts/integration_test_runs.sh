@@ -32,8 +32,10 @@
 # after the file, so the app builds and starts once (D360). engines_test.dart
 # runs in its own call, and so does each file with BUNDLE=false.
 #
-# A call in which no test has finished for 8 minutes, the first build
-# included, is stopped, and so is a call after 45 minutes (D361). After a call
+# A call in which no test has finished for 8 minutes since its build finished
+# or its last test finished is stopped, and so is a call after 45 minutes
+# (D361 of the faster-ci-runs change, D368 of the
+# ci-ios-simulator-integration-tests change). After a call
 # that failed, a file with a failed test, or with a test that hadn't finished
 # while another test of the file had passed, failed. A file in which no test
 # passed or failed, as after a crash of the app in an earlier file, runs again
@@ -69,7 +71,7 @@ run_file() {
   local tail_pid=$!
   while kill -0 "$flutter_pid" 2> /dev/null; do
     if writes_results "$1"; then
-      count=$(finished_tests "$2")
+      count=$(progress_lines "$2")
       if ((count > finished)); then
         finished=$count
         idle=0
@@ -79,7 +81,7 @@ run_file() {
       echo "The call took 45 minutes; stopping it" >&2
       stopped=1
     elif ((idle >= 480)) && writes_results "$1"; then
-      echo "No test finished in 8 minutes; stopping the call" >&2
+      echo "No test finished in 8 minutes after the build or the last test; stopping the call" >&2
       stopped=1
     fi
     if [[ -n $stopped ]]; then
@@ -98,10 +100,12 @@ run_file() {
   return $status
 }
 
-# The number of tests, set-up and loading included, that the output $1 reports
-# as finished.
-finished_tests() {
-  grep -c '"type":"testDone"' "$1" 2> /dev/null
+# The number of lines in the output $1 that report a finished build or a
+# finished test, set-up and loading included. flutter prints "Xcode build
+# done." after an iOS build, and "✓ Built <path>" after an Android or macOS
+# build.
+progress_lines() {
+  grep -cE '"type":"testDone"|Xcode build done\.|✓ Built ' "$1" 2> /dev/null
 }
 
 # The waits, in minutes, before the calls that follow an HTTP 429 response. The

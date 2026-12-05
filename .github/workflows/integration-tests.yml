@@ -1,7 +1,8 @@
-# The test harness's integration tests on macOS, on every pull request and
-# every push to main that changes a file that isn't a Markdown file (designs
-# D352 to D357 of the ci-apple-integration-tests change). The Android emulator
-# integration tests run in consumer-build.yml.
+# The test harness's integration tests on macOS and on the iOS simulator, on
+# every pull request and every push to main that changes a file that isn't a
+# Markdown file (designs D352 to D357 of the ci-apple-integration-tests
+# change, D365 to D368 of the ci-ios-simulator-integration-tests change). The
+# Android emulator integration tests run in consumer-build.yml.
 name: Integration tests
 
 on:
@@ -48,5 +49,56 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: macos-integration-test-evidence-${{ matrix.shard }}
+          path: packages/test_harness/build/integration-test-evidence/
+          if-no-files-found: ignore
+
+  ios-simulator:
+    name: Integration tests on the iOS simulator (${{ matrix.shard }}/2)
+    runs-on: macos-26
+    timeout-minutes: 90
+    # As on macOS, each shard runs every second test file (D362 of the
+    # faster-ci-runs change, D366).
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.47.5
+          channel: stable
+      # A new simulator from the newest iOS runtime of the image, rather than
+      # one of the image's simulators, whose names and state change with image
+      # updates (D365). A runtime for one device model has the same version as
+      # the general runtime, so the query selects runtimes that support the
+      # device type.
+      - name: Create and boot a simulator
+        id: simulator
+        env:
+          DEVICE_TYPE: com.apple.CoreSimulator.SimDeviceType.iPhone-17
+        run: |
+          runtime=$(xcrun simctl list runtimes --json | jq -r --arg type "$DEVICE_TYPE" '
+            [.runtimes[] | select(.platform == "iOS" and .isAvailable
+              and any(.supportedDeviceTypes[]; .identifier == $type))]
+            | sort_by(.version | split(".") | map(tonumber)) | last | .identifier')
+          echo "Runtime: $runtime"
+          id=$(xcrun simctl create ci "$DEVICE_TYPE" "$runtime")
+          xcrun simctl bootstatus "$id" -b
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+      - name: Run the integration tests
+        working-directory: packages/test_harness
+        env:
+          CI_RUNNER: 'true'
+          DEVICE: ${{ steps.simulator.outputs.id }}
+          SHARD: ${{ matrix.shard }}/2
+        run: ../../scripts/ios_simulator_integration_tests.sh
+      # The evidence of a test file that ran a second time is kept also when the
+      # second run passed (D364 of the faster-ci-runs change).
+      - name: Upload the evidence of failed test files and second runs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-simulator-integration-test-evidence-${{ matrix.shard }}
           path: packages/test_harness/build/integration-test-evidence/
           if-no-files-found: ignore
