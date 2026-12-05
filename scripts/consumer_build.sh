@@ -171,7 +171,7 @@ void main() => runApp(
         options: const MapOptions(initialCenter: LatLng(49.25, -123.1)),
         children: [
           if (MapigradeLayer.isSupported)
-            MapigradeLayer(styleUrl: 'https://tiles.openfreemap.org/styles/liberty')
+            MapigradeLayer(style: StyleSource.url('https://tiles.openfreemap.org/styles/liberty'))
           else
             TileLayer(
               urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
