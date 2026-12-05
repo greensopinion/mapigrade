@@ -10,7 +10,7 @@ This file lists the tests to run after a refactoring, the seams that tests use, 
 | `packages/mapigrade/lib/` | `flutter test` in `packages/mapigrade` | |
 | `packages/flutter_mapigrade/lib/` | `flutter test` in `packages/flutter_mapigrade` | |
 | `packages/mapigrade/src/core/` | the C++ core tests in `packages/mapigrade/test/native` (CMake and `ctest`), and `scripts/native_coverage.sh` | `core_tests` builds from the core headers and the FFI headers, without linking the FFI; `map_texture_tests` and `ffi_headless_test` link the FFI |
-| Native code, code on the map thread, the C ABI | `flutter test integration_test -d macos` in `packages/test_harness` | about 40 s per test; needs network access |
+| Native code, code on the map thread, the C ABI | `scripts/macos_integration_tests.sh` in `packages/test_harness` | about 40 s per test; needs network access |
 | iOS and Android code | integration tests on the simulator, the emulator or a device | ask before a device run |
 
 ## Seams
