@@ -10,15 +10,16 @@
 
 ## 3. Workflow
 
-- [ ] 3.1 Add `.github/workflows/integration-tests.yml` with the `macos` and `ios-simulator` jobs, the trigger with `paths-ignore: ['**/*.md']`, the concurrency group, the simulator creation of D354, `CI_RUNNER=true`, and an artifact upload of the evidence of failed files; verify with `actionlint` if it is installed, and by pushing the branch and opening a pull request (ask first)
-- [ ] 3.2 Read the first run of each job. If a job fails because the platform has no Metal device that the FFI can render with, apply D357 and record the result in D357; verify that the workflow comment names the platform and the reason
+- [ ] 3.1 Add `.github/workflows/integration-tests.yml` with the `macos` job, the trigger with `paths-ignore: ['**/*.md']`, the concurrency group, `CI_RUNNER=true`, and an artifact upload of the evidence of failed files; verify with `actionlint` if it is installed, and by pushing the branch and opening a pull request (ask first)
+- [ ] 3.2 Read the first run of the job. If it fails because the platform has no Metal device that the FFI can render with, apply D357 and record the result in D357; verify that the workflow comment names the platform and the reason
+- [x] 3.3 Remove the `ios-simulator` job from the workflow (Non-Goals of design.md); verify that the workflow has the `macos` job only
 
 ## 4. Test results on the runners
 
 - [x] 4.1 Add `onCiRunner` to the integration test helpers of `packages/test_harness` (D355); verify with `flutter analyze --fatal-infos`
 - [ ] 4.2 For each test that fails on a runner, find the cause from the run's evidence. Fix a defect, in a separate pull request if it is large; where the cause is the runner's speed, add a threshold for `onCiRunner` with the measured value and the reason. Record each test and its outcome in this task; verify by the failed test passing on the runner
 - [ ] 4.3 Apply D356 to "state is kept when switching from a dark to a light style"; verify that the macOS run passes it or reports it as skipped with the reason, and that `docs/limitations.md` matches
-- [ ] 4.4 Run the workflow three times on the final commit (rerun of all jobs); verify that every run of both jobs passes
+- [ ] 4.4 Run the workflow three times on the final commit (rerun of all jobs); verify that every run of the job passes. We cancelled the runs of this change's final commit on its pull request; the pull request of `faster-ci-runs`, which is stacked on it, provides these runs
 
 ## 5. Documentation
 

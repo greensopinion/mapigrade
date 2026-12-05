@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
-# Runs the test harness's integration tests on macOS. Run it in
-# packages/test_harness.
+# Runs the test harness's integration tests on macOS, locally and for the macos
+# job of integration-tests.yml. Run it in packages/test_harness.
 #
 #   scripts/macos_integration_tests.sh [test-file]...
 #
 # Without arguments it runs every integration_test/*_test.dart.
+# integration_test_runs.sh describes REPEAT, CI_RUNNER, the limits, the second
+# run and the evidence.
 #
 # Each test file runs in its own flutter call. In one flutter test call with
 # several files, the tool starts the app of the first file only: its log
@@ -13,30 +15,40 @@
 #
 # engines_test.dart runs with flutter drive. Under flutter test the root
 # library is a generated bootstrap, in which a second engine on macOS finds no
-# entry point.
-#
-# The script runs every file and fails if one of them failed.
+# entry point. flutter drive writes no JSON results, so the script decides on
+# that file from the exit status alone. For a failed file the script also
+# saves the app's unified log since the file started.
 set -uo pipefail
 
-if [[ $# -gt 0 ]]; then
-  tests=("$@")
-else
-  tests=(integration_test/*_test.dart)
-fi
+# shellcheck source=scripts/integration_test_runs.sh
+source "$(dirname "$0")/integration_test_runs.sh"
 
-failed=()
-for test in "${tests[@]}"; do
-  echo "== $test"
-  if [[ "$(basename "$test")" == engines_test.dart ]]; then
-    flutter drive -d macos --driver=test_driver/integration_test.dart \
-      --target="$test"
+prepare_device() {
+  :
+}
+
+file_started=
+start_file() {
+  file_started=$(date '+%Y-%m-%d %H:%M:%S')
+}
+
+test_file_command() {
+  if writes_results "$1"; then
+    flutter test -v "$1" -d macos --file-reporter "json:$2" \
+      ${flutter_defines[@]+"${flutter_defines[@]}"}
   else
-    flutter test "$test" -d macos
-  fi || failed+=("$test")
-done
+    flutter drive -v -d macos --driver=test_driver/integration_test.dart \
+      --target="$1" ${flutter_defines[@]+"${flutter_defines[@]}"}
+  fi
+}
 
-echo "${#failed[@]} of ${#tests[@]} test files failed"
-if [[ ${#failed[@]} -gt 0 ]]; then
-  printf '  %s\n' "${failed[@]}"
-  exit 1
-fi
+writes_results() {
+  [[ "$(basename "$1")" != engines_test.dart ]]
+}
+
+save_platform_evidence() {
+  log show --style compact --start "$file_started" \
+    --predicate 'process == "test_harness"' > "$evidence_dir/$1-system.txt" 2>&1
+}
+
+run_test_files "$@"

@@ -1,0 +1,42 @@
+# The test harness's integration tests on macOS, on every pull request and
+# every push to main that changes a file that isn't a Markdown file (designs
+# D352 to D357 of the ci-apple-integration-tests change). The Android emulator
+# integration tests run in consumer-build.yml.
+name: Integration tests
+
+on:
+  pull_request:
+    paths-ignore: ['**/*.md']
+  push:
+    branches: [main]
+    paths-ignore: ['**/*.md']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  macos:
+    name: Integration tests on macOS
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.47.5
+          channel: stable
+      - name: Run the integration tests
+        working-directory: packages/test_harness
+        env:
+          CI_RUNNER: 'true'
+        run: ../../scripts/macos_integration_tests.sh
+      - name: Upload the evidence of failed test files
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-integration-test-evidence
+          path: packages/test_harness/build/integration-test-evidence/

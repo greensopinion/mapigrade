@@ -60,7 +60,7 @@ flutter run --release -d <Android id>     # Android device or emulator, API leve
 
 ## Tests
 
-The `Tests` workflow (`.github/workflows/tests.yml`) runs on every pull request and every push to `main`. It runs `flutter analyze --fatal-infos` at the repository root, which analyzes every package of the workspace; the Dart unit tests of `flutter_mapigrade`, `demo` and `test_harness`; and the C++ core tests on macOS against the pinned FFI release. It checks the coverage of the header-only core units with `scripts/native_coverage.sh`, and writes that coverage and the line coverage of the `flutter_mapigrade` unit tests to the run summary. The `Consumer build` workflow runs the integration tests on an Android x86_64 emulator, only for pull requests that change the package's sources. It also runs on pushes to `main` that change them. Both of its jobs restore Gradle's dependency cache from an earlier run and save it after a build that succeeded, because Maven Central answers the runners' downloads with HTTP 429 at times; a pull request can restore the cache that a run on `main` saved. Run the integration tests on macOS, the iOS simulator and devices locally; CI doesn't run them.
+The `Tests` workflow (`.github/workflows/tests.yml`) runs on every pull request and every push to `main`. It runs `flutter analyze --fatal-infos` at the repository root, which analyzes every package of the workspace; the Dart unit tests of `flutter_mapigrade`, `demo` and `test_harness`; and the C++ core tests on macOS against the pinned FFI release. It checks the coverage of the header-only core units with `scripts/native_coverage.sh`, and writes that coverage and the line coverage of the `flutter_mapigrade` unit tests to the run summary. The `Consumer build` workflow runs the integration tests on an Android x86_64 emulator, only for pull requests that change the package's sources. It also runs on pushes to `main` that change them. Both of its jobs restore Gradle's dependency cache from an earlier run and save it after a build that succeeded, because Maven Central answers the runners' downloads with HTTP 429 at times; a pull request can restore the cache that a run on `main` saved. The `Integration tests` workflow (`.github/workflows/integration-tests.yml`) runs the integration tests on macOS, in one job, on every pull request and every push to `main` that changes a file that isn't a Markdown file. It runs them with `CI_RUNNER=true`, which the scripts below pass to the tests as `--dart-define=CI_RUNNER=true`. A test uses another timing threshold for `onCiRunner` (`integration_test/ci_runner.dart`) only where the threshold fails on a runner because the runner renders more slowly, and states the value measured there. For each failed test file, a job of either workflow uploads the JSON results, the tool's verbose log and the device's logs as an artifact of the run. Run the integration tests on the iOS simulator, on an iPhone and on an Android device locally; CI doesn't run them. For a change to the package, run locally the integration tests that the change affects on those devices.
 
 ```sh
 # C++ unit tests for the core, on the real FFI with headless Metal targets.
@@ -86,10 +86,14 @@ flutter test
 
 # Integration tests for the spec scenarios (about 40 s each, needs network access)
 cd ../test_harness
-# On macOS, use the script, which runs each test file in its own flutter call: one flutter test
-# call starts the app of its first file only, and engines_test.dart needs flutter drive.
-../../scripts/macos_integration_tests.sh
-flutter test integration_test -d <simulator id>
+# On macOS, the iOS simulator and the Android emulator, use the scripts, which run each test file
+# in its own flutter call, stop a file after 25 minutes, and save evidence of a failed file in
+# build/integration-test-evidence/. On macOS one flutter test call starts the app of its first
+# file only, and engines_test.dart needs flutter drive. Without arguments a script runs every
+# test file.
+../../scripts/macos_integration_tests.sh [integration_test/<file>_test.dart]...
+DEVICE=<simulator id> ../../scripts/ios_simulator_integration_tests.sh [integration_test/<file>_test.dart]...
+DEVICE=<emulator id> ../../scripts/emulator_integration_tests.sh [integration_test/<file>_test.dart]...
 # On an iPhone, use flutter drive in profile mode, one test file per run: flutter test can't
 # start the app over a wireless connection, and since Xcode 27.2 a debug build doesn't start on
 # the iPhone.
