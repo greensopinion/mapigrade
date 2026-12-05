@@ -81,15 +81,15 @@ Alternative for `kRefused`: detach the session and attach a new one to the new s
 
 ### D332: `WindowSwap<Surface, Window>` decides which surface is destroyed
 
-Android has no native unit tests, so the table of D331 is not implemented in `ReplaceWindow`. A new header-only core unit, `src/core/window_swap.h`, implements it as a template on the surface and window handle types. It makes no EGL call: each operation returns the surface that the caller destroys, and an empty handle is `Surface{}`, which is `EGL_NO_SURFACE` for `EGLSurface`. It replaces the members `window_surface_` and `window_` of `AndroidSurfaceTarget`. The map thread is its only caller, so it has no lock.
+Android has no native unit tests, so the table of D331 is not implemented in `ReplaceWindow`. A new header-only core unit, `src/core/window_swap.h`, implements it as a template on the surface and window handle types. It makes no EGL call: `Finish` and `Clear` return the surface that the caller destroys together with its window, which the caller releases after it has destroyed the surface, as `ReplaceWindow` does today. An empty handle is `Surface{}`, which is `EGL_NO_SURFACE` for `EGLSurface`. It replaces the members `window_surface_` and `window_` of `AndroidSurfaceTarget`. The map thread is its only caller, so it has no lock.
 
 | Operation | Effect |
 |-----------|--------|
 | `surface()`, `window()` | The current surface and window |
 | `Begin(surface, window)` | The given pair becomes current; the pair that was current is remembered as the previous pair |
-| `Finish(replacement)` → surface to destroy | For `kCompleted` and `kSessionEnded`: releases the previous window and returns the previous surface. For `kRefused`: makes the previous pair current again, releases the new window and returns the new surface |
-| `Finish()` → surface to destroy | Without a replacement, when the map has no session or the owner is gone: as `kCompleted` |
-| `Clear()` → surface to destroy | Releases the current window and returns the current surface; replaces the body of `DestroyWindowSurface` |
+| `Finish(replacement)` → pair to destroy | For `kCompleted` and `kSessionEnded`: returns the previous pair. For `kRefused`: makes the previous pair current again and returns the new pair |
+| `Finish()` → pair to destroy | Without a replacement, when the map has no session or the owner is gone: as `kCompleted` |
+| `Clear()` → pair to destroy | Returns the current pair and leaves none; replaces the body of `DestroyWindowSurface` |
 
 `ReplaceWindow` calls `Begin`, then `ReplaceSessionTarget`, then `Finish`, and makes the `eglCreateWindowSurface`, `eglDestroySurface` and `LOGE` calls. `SetTarget`, `WillRender` and `CanPresent` read `surface()`.
 
