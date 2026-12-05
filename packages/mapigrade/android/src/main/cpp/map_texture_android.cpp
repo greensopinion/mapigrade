@@ -41,6 +41,7 @@
 #include <utility>
 #include <vector>
 
+#include "image_slots.h"
 #include "map_texture.h"
 #include "map_texture_api.h"
 #include "render_target.h"
@@ -191,14 +192,10 @@ class AndroidSurfaceTarget : public SurfaceRenderTarget {
         /*wait=*/true);
     owner->ResetSlots();
     if (env == nullptr || map_surface_ == nullptr) return;
-    CloseDeferredImages(env);
+    CloseImages(env, images_.TakeDeferred());
     if (kind == SleepKind::kKeepNothing) CloseKeptImage(env);
-    jobject kept;
-    {
-      std::lock_guard lock(deferred_mutex_);
-      kept = kept_image_;
-    }
-    env->CallVoidMethod(map_surface_, map_surface_release_readers, kept);
+    env->CallVoidMethod(map_surface_, map_surface_release_readers,
+                        images_.Kept());
     CheckException(env, "MapSurface.releaseReaders");
   }
 
@@ -216,8 +213,7 @@ class AndroidSurfaceTarget : public SurfaceRenderTarget {
     auto owner = owner_.lock();
     if (!owner) return false;
     return owner->OnFrameImage(frame_id, [&](int slot) {
-      CloseDeferredImages(env);
-      images_[slot] = env->NewGlobalRef(image);
+      CloseImages(env, images_.Publish(slot, env->NewGlobalRef(image)));
     });
   }
 
@@ -226,35 +222,25 @@ class AndroidSurfaceTarget : public SurfaceRenderTarget {
   void FrameAvailable(int slot) override {
     JNIEnv* env = Env();
     if (env == nullptr || map_surface_ == nullptr) return;
-    CloseDeferredImages(env);
-    if (images_[slot] == nullptr) return;
-    env->CallVoidMethod(map_surface_, map_surface_push, images_[slot]);
+    auto display = images_.Displayed(slot);
+    CloseImages(env, display.deferred);
+    if (display.image == nullptr) return;
+    env->CallVoidMethod(map_surface_, map_surface_push, display.image);
     CheckException(env, "MapSurface.push");
-    CloseKeptImage(env);
+    if (display.kept != nullptr) CloseImage(env, display.kept);
   }
 
   // Map thread, under the BufferState lock.
-  void KeepImageLocked(int slot) override {
-    std::lock_guard lock(deferred_mutex_);
-    if (kept_image_ != nullptr) deferred_images_.push_back(kept_image_);
-    kept_image_ = images_[slot];
-    images_[slot] = nullptr;
-  }
+  void KeepImageLocked(int slot) override { images_.KeepLocked(slot); }
 
   // Under the BufferState lock, on the main thread, the listener thread or the
   // map thread. The map thread frees a slot with an image when render_update
   // queued a frame on the surface but reported none; it doesn't call into Java,
   // so the image is closed by the next call on another thread.
   void SlotFreed(int slot) override {
-    if (images_[slot] == nullptr) return;
     JNIEnv* env = Env();
-    if (env == nullptr) {
-      std::lock_guard lock(deferred_mutex_);
-      deferred_images_.push_back(images_[slot]);
-      images_[slot] = nullptr;
-      return;
-    }
-    CloseImage(env, slot);
+    jobject image = images_.Freed(slot, env != nullptr);
+    if (image != nullptr) CloseImage(env, image);
   }
 
   // Map thread.
@@ -329,17 +315,7 @@ class AndroidSurfaceTarget : public SurfaceRenderTarget {
     // Stops the listener thread and closes every image.
     env->CallVoidMethod(map_surface_, map_surface_release);
     CheckException(env, "MapSurface.release");
-    for (jobject& image : images_) {
-      if (image != nullptr) env->DeleteGlobalRef(image);
-      image = nullptr;
-    }
-    {
-      std::lock_guard lock(deferred_mutex_);
-      for (jobject image : deferred_images_) env->DeleteGlobalRef(image);
-      deferred_images_.clear();
-      if (kept_image_ != nullptr) env->DeleteGlobalRef(kept_image_);
-      kept_image_ = nullptr;
-    }
+    for (jobject image : images_.TakeAll()) env->DeleteGlobalRef(image);
     env->DeleteGlobalRef(map_surface_);
     map_surface_ = nullptr;
   }
@@ -399,37 +375,22 @@ class AndroidSurfaceTarget : public SurfaceRenderTarget {
     if (previous != EGL_NO_SURFACE) eglDestroySurface(display_, previous);
   }
 
-  // Closes the images of slots that the map thread freed.
-  void CloseDeferredImages(JNIEnv* env) {
-    std::lock_guard lock(deferred_mutex_);
-    for (jobject image : deferred_images_) {
-      env->CallVoidMethod(map_surface_, map_surface_close_image, image);
-      CheckException(env, "MapSurface.closeImage");
-      env->DeleteGlobalRef(image);
-    }
-    deferred_images_.clear();
-  }
-
   // Closes the image kept during a sleep, and with it its reader, once that is
   // no longer current.
   void CloseKeptImage(JNIEnv* env) {
-    jobject image;
-    {
-      std::lock_guard lock(deferred_mutex_);
-      image = std::exchange(kept_image_, nullptr);
-    }
+    jobject image = images_.TakeKept();
     if (image == nullptr || map_surface_ == nullptr) return;
+    CloseImage(env, image);
+  }
+
+  void CloseImages(JNIEnv* env, const std::vector<jobject>& images) {
+    for (jobject image : images) CloseImage(env, image);
+  }
+
+  void CloseImage(JNIEnv* env, jobject image) {
     env->CallVoidMethod(map_surface_, map_surface_close_image, image);
     CheckException(env, "MapSurface.closeImage");
     env->DeleteGlobalRef(image);
-  }
-
-  void CloseImage(JNIEnv* env, int slot) {
-    if (images_[slot] == nullptr) return;
-    env->CallVoidMethod(map_surface_, map_surface_close_image, images_[slot]);
-    CheckException(env, "MapSurface.closeImage");
-    env->DeleteGlobalRef(images_[slot]);
-    images_[slot] = nullptr;
   }
 
   // Map thread, for a new window surface. With swap interval 0 the window
@@ -517,14 +478,7 @@ class AndroidSurfaceTarget : public SurfaceRenderTarget {
 
   // Main thread.
   jobject map_surface_ = nullptr;
-  // The image of each slot, guarded by the BufferState lock (and used on the
-  // main thread after the map thread has stopped).
-  jobject images_[kMaxBufferCount] = {};
-  // Images of slots that the map thread freed, to close on another thread,
-  // and the image a sleep keeps for Flutter to display.
-  std::mutex deferred_mutex_;
-  std::vector<jobject> deferred_images_;
-  jobject kept_image_ = nullptr;
+  ImageSlots<jobject> images_;
   int64_t texture_id_ = 0;
   uint32_t requested_width_ = 0;
   uint32_t requested_height_ = 0;
