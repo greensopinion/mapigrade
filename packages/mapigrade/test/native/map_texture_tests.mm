@@ -182,34 +182,46 @@ class FakeSurfaceTarget : public SurfaceRenderTarget {
     texture_ = NewRenderTexture(size);
     mln_metal_borrowed_texture ring[1];
     mln_render_target target = RingTarget(size, &texture_, 1, ring);
-    if (!log_calls) {
+    if (fail_service_after_set_target) {
+      ffi_wrappers::FailServiceCalls(MLN_STATUS_NATIVE_ERROR, 1);
+    }
+    if (!log_calls && set_target_completion_status == MLN_STATUS_OK) {
       return mln_render_session_set_target(session, &target, call.completion,
                                            call.diagnostic);
     }
-    Log("set_target");
-    // Logs the completion before passing the result on to the core's.
-    struct Logged {
+    if (log_calls) Log("set_target");
+    // Logs the completion, and applies the failure that the test set, before
+    // passing the result on to the core's.
+    struct Wrapped {
       FakeSurfaceTarget* target;
       mln_completion inner;
     };
-    auto* logged = new Logged{this, *call.completion};
+    auto* wrapped = new Wrapped{this, *call.completion};
     mln_completion completion = *call.completion;
-    completion.user_data = logged;
+    completion.user_data = wrapped;
     completion.callback = [](void* user_data,
                              const mln_completion_result* result) {
-      auto* logged = static_cast<Logged*>(user_data);
-      logged->target->Log("set_target done");
-      logged->inner.callback(logged->inner.user_data, result);
+      auto* wrapped = static_cast<Wrapped*>(user_data);
+      FakeSurfaceTarget* target = wrapped->target;
+      if (target->log_calls) target->Log("set_target done");
+      mln_completion_result passed = *result;
+      if (mln_status status = target->set_target_completion_status;
+          status != MLN_STATUS_OK) {
+        static const char message[] = "the test failed the replacement";
+        passed.status = status;
+        passed.diagnostic = {message, sizeof(message) - 1};
+      }
+      wrapped->inner.callback(wrapped->inner.user_data, &passed);
     };
     completion.release_user_data = [](void* user_data) {
-      auto* logged = static_cast<Logged*>(user_data);
-      logged->inner.release_user_data(logged->inner.user_data);
-      delete logged;
+      auto* wrapped = static_cast<Wrapped*>(user_data);
+      wrapped->inner.release_user_data(wrapped->inner.user_data);
+      delete wrapped;
     };
     mln_status status = mln_render_session_set_target(
         session, &target, &completion, call.diagnostic);
     // The caller releases its own completion's user data.
-    if (status != MLN_STATUS_OK) delete logged;
+    if (status != MLN_STATUS_OK) delete wrapped;
     return status;
   }
 
@@ -274,6 +286,11 @@ class FakeSurfaceTarget : public SurfaceRenderTarget {
   // While set, SetTarget returns MLN_STATUS_INVALID_STATE without starting a
   // replacement.
   std::atomic<bool> refuse_set_target{false};
+  // While set, the service call that follows a SetTarget fails, so the
+  // replacement's completion doesn't run.
+  std::atomic<bool> fail_service_after_set_target{false};
+  // While not MLN_STATUS_OK, a replacement completes with this status.
+  std::atomic<mln_status> set_target_completion_status{MLN_STATUS_OK};
   std::vector<std::string> Calls() {
     std::lock_guard lock(mutex);
     return calls;
