@@ -17,4 +17,4 @@ Paths are relative to `packages/mapigrade/`, except `scripts/` and `openspec/`, 
 
 ## 3. Finish
 
-- [ ] 3.1 Update `docs/architecture.md`, "Android", and `docs/refactoring.md`, "Seams", for `ReplaceSessionTarget` and `ImageSlots`; search `docs/` and code comments for `SwitchSession` and the moved method names and verify that no stale reference remains. Commit.
+- [x] 3.1 Update `docs/architecture.md`, "Android", and `docs/refactoring.md`, "Seams", for `ReplaceSessionTarget` and `ImageSlots`; search `docs/` and code comments for `SwitchSession` and the moved method names and verify that no stale reference remains. Commit.
