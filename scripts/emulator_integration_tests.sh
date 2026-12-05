@@ -13,7 +13,9 @@
 # runs in its own flutter test call, which installs the test harness's APK,
 # with a timeout of 25 minutes where the timeout command exists. A file in
 # which no test finished, including one that failed to load, runs once more;
-# a file in which a test failed doesn't. For a failed file the script saves the logcat, the lock screen and
+# a file in which a test failed doesn't. A build that fails because a
+# dependency repository answered with HTTP 429 runs again after a wait, at
+# most three times in the whole run. For a failed file the script saves the logcat, the lock screen and
 # power state, and the JSON results in build/logcat/<file>-<run>*. It runs
 # every file and fails if one of them failed.
 set -uo pipefail
@@ -95,6 +97,34 @@ run_file() {
   return $status
 }
 
+# The waits, in minutes, before the runs that follow an HTTP 429 response. The
+# script uses each wait once, so a rate limit adds at most 7 minutes to the
+# whole run.
+rate_limit_waits=(1 2 4)
+
+# Runs run_file with the same arguments. While the build fails because a
+# dependency repository such as Maven Central answered with HTTP 429 (Too Many
+# Requests), and a wait in rate_limit_waits is left, it waits and runs run_file
+# again. Gradle doesn't retry a 429.
+run_file_retrying_rate_limit() {
+  local status
+  while true; do
+    run_file "$@" && return 0
+    status=$?
+    if ((${#rate_limit_waits[@]} == 0)) || ! rate_limited "$3"; then
+      return $status
+    fi
+    echo "A dependency repository answered with HTTP 429; running $1 again in ${rate_limit_waits[0]} min" >&2
+    sleep $((rate_limit_waits[0] * 60))
+    rate_limit_waits=("${rate_limit_waits[@]:1}")
+  done
+}
+
+# Whether the verbose log $1 reports an HTTP 429 response to a download.
+rate_limited() {
+  grep -q 'Received status code 429' "$1" 2> /dev/null
+}
+
 # Stops process $1 and its descendants.
 kill_tree() {
   local child
@@ -148,7 +178,7 @@ for run in $(seq 1 "${REPEAT:-1}"); do
     results="build/logcat/$name-results.json"
     verbose="build/logcat/$name-verbose.txt"
     echo "== $test, run $run"
-    if run_file "$test" "$results" "$verbose"; then
+    if run_file_retrying_rate_limit "$test" "$results" "$verbose"; then
       continue
     fi
     # A run in which no test finished never reached the tests: the tool
@@ -158,7 +188,7 @@ for run in $(seq 1 "${REPEAT:-1}"); do
       echo "NO TESTS RAN: $test, run $run; running it again" >&2
       save_evidence "$name-no-tests" "$results" "$verbose"
       wait_until_ready
-      if run_file "$test" "$results" "$verbose"; then
+      if run_file_retrying_rate_limit "$test" "$results" "$verbose"; then
         continue
       fi
     fi
