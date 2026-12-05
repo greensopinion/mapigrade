@@ -17,7 +17,7 @@ Paths are relative to `packages/mapigrade/`, except `docs/`, `scripts/` and `ope
 ## 3. `WindowSwap` (design D332)
 
 - [x] 3.1 Move `window_surface_` and `window_` of `AndroidSurfaceTarget` into `src/core/window_swap.h` as `WindowSwap<Surface, Window>` with `surface()`, `window()`, `Begin`, `Finish()` without a replacement, and `Clear`, with today's behavior: the previous surface is always destroyed. `ReplaceWindow` ignores the value that `ReplaceSessionTarget` returns. Commit and pass the core checks and the emulator checks, with no file under `test/` changed (design D308 of extract-core-units).
-- [ ] 3.2 Add `test/native/core/window_swap_test.cpp` with integer handles: the first `Begin` and `Finish` return no surface to destroy; a second `Begin` and `Finish` return the previous surface and release the previous window; `Clear` returns the current surface and leaves no surface or window. Add `window_swap.h` to `coverage_thresholds.txt` at the target; commit and pass the core checks.
+- [x] 3.2 Add `test/native/core/window_swap_test.cpp` with integer handles: the first `Begin` and `Finish` return no surface to destroy; a second `Begin` and `Finish` return the previous surface and release the previous window; `Clear` returns the current surface and leaves no surface or window. Add `window_swap.h` to `coverage_thresholds.txt` at the target; commit and pass the core checks.
 
 ## 4. Android (designs D331, D332)
 
