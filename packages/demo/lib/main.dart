@@ -20,8 +20,8 @@ void main() {
 final _showcases = [
   Showcase(
     'Flyover',
-    'Fly along three stages of the Tour de France Femmes 2026, change the '
-        'style, and watch the frame rates.',
+    'Fly along three stages of the Tour de France Femmes 2026 over 3D '
+        'terrain, change the style, and watch the frame rates.',
     (context) => const FlyoverScreen(),
   ),
   Showcase(

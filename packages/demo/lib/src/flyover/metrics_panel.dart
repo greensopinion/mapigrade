@@ -4,7 +4,7 @@ import 'dart:ui' show FramePhase, FrameTiming;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
-import 'package:flutter_mapigrade/flutter_mapigrade.dart';
+import 'package:mapigrade/mapigrade.dart';
 
 import 'rates.dart';
 

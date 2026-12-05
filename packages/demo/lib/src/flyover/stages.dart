@@ -29,6 +29,7 @@ class Stage {
     required this.startPoint,
     required this.finishPoint,
     required this.route,
+    required this.elevations,
   });
 
   final int number;
@@ -46,6 +47,9 @@ class Stage {
   final LatLng startPoint;
   final LatLng finishPoint;
   final List<LatLng> route;
+
+  /// The elevation in metres above sea level of each point of [route].
+  final List<double> elevations;
 
   /// Whether the stage starts and finishes at the same place.
   bool get isLoop =>
@@ -81,8 +85,9 @@ Stage _stage(Map<String, dynamic> p, List coordinates) => Stage(
   startPoint: _latLng(p['startPoint'] as List),
   finishPoint: _latLng(p['finishPoint'] as List),
   route: [for (final c in coordinates) _latLng(c as List)],
+  elevations: [for (final c in coordinates) ((c as List)[2] as num).toDouble()],
 );
 
-/// A GeoJSON position, `[lon, lat]`.
+/// A GeoJSON position, `[lon, lat]` or `[lon, lat, elevation]`.
 LatLng _latLng(List position) =>
     LatLng((position[1] as num).toDouble(), (position[0] as num).toDouble());

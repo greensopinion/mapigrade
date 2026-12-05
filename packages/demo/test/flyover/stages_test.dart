@@ -1,5 +1,5 @@
-// The scenario "Data file contents" of the demo-app spec, requirement "Stage
-// data".
+// The scenarios "Data file contents" and "Elevations" of the demo-app spec,
+// requirement "Stage data".
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -49,6 +49,18 @@ void main() {
         reason: 'stage ${s.number} finish',
       );
     }
+  });
+
+  test('every route point has an elevation', () {
+    for (final s in stages) {
+      expect(s.elevations.length, s.route.length, reason: 'stage ${s.number}');
+    }
+    expect(stages[0].elevations.first, lessThan(50), reason: 'Nice');
+    expect(
+      stages[1].elevations.reduce((a, b) => a > b ? a : b),
+      greaterThan(1000),
+      reason: 'Mont Ventoux',
+    );
   });
 
   test('only stage 9 starts and finishes at the same place', () {

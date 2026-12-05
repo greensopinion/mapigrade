@@ -6,7 +6,7 @@ The demo isn't published, and there are no built apps to download: build it from
 
 ## What it shows
 
-- **Flyover**: a drone's-eye flight along three stages of the Tour de France Femmes avec Zwift 2026, with route and pin overlays that stay on the map while it moves, and the map's and Flutter's frame rates. The video in the repository's README is a recording of it.
+- **Flyover**: a `MapigradeMap` flies along three stages of the Tour de France Femmes avec Zwift 2026 at a pitch, over terrain and hillshade from Mapterhorn, with the route, the pins and the frame rates. The video in the repository's README is a recording of it.
 - **Inspect features**: tap the map to highlight the feature on top with feature state, and see its style layer, source, ID and properties, and the other features at the tap.
 - **Polylines**: routes through downtown New York drawn in the map below its 3D buildings and labels, or on top.
 - **Pitch and markers**: a `MapigradeMap` of San Francisco Bay, without `flutter_map`, that you tilt and turn by gesture, with upright pins, wind arrows on the ground, taps and long presses.
@@ -41,7 +41,7 @@ On macOS, the environment variable `MAPIGRADE_DEMO_SCREENSHOT=<scene>` starts th
 
 ## Recording mode
 
-On macOS, the environment variable `MAPIGRADE_DEMO_RECORDING_SECONDS=<L>` starts the demo in the recording mode that `tool/record_readme.sh` uses for the video in the repository's README. In this mode the demo opens the flyover without the gallery, the window has no title bar and a content area of 1280 × 720 points, the settings are collapsed, and when the style and the stages have loaded, the demo plays the first L + 1 s of the flyover as a warm-up pass and moves the camera back to the start. When the map is at rest there, the demo writes `ready` to standard output, and it starts the flyover when it reads `go` on standard input. It exits with an error when the map isn't at rest within 30 s, when `go` doesn't arrive within 30 s, or when the map reports a failure.
+On macOS, the environment variable `MAPIGRADE_DEMO_RECORDING_SECONDS=<L>` starts the demo in the recording mode that `tool/record_readme.sh` uses for the video in the repository's README. In this mode the demo opens the flyover without the gallery, the window has no title bar and a content area of 1280 × 720 points on the display with the highest pixel ratio, the settings are collapsed, and when the style and the stages have loaded, the demo plays the first L + 1 s of the flyover as a warm-up pass and moves the camera back to the start. When the map is at rest there, the demo writes `ready` to standard output, and it starts the flyover when it reads `go` on standard input. It exits with an error when the map isn't at rest within 30 s, when `go` doesn't arrive within 30 s, or when the map reports a failure.
 
 To try it, start the binary in the app bundle from a shell, and type `go` after `ready`:
 

@@ -1,4 +1,4 @@
-import 'package:flutter_mapigrade/flutter_mapigrade.dart';
+import 'package:mapigrade/mapigrade.dart';
 
 /// Waits until [metrics] reports no rendered frame for [rest]. Returns false
 /// when that hasn't happened within [timeout].

@@ -2,12 +2,12 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter_mapigrade/flutter_mapigrade.dart';
+import 'package:mapigrade/mapigrade.dart';
 
 import '../common/map_rest.dart';
 
 /// The recording mode, in which `tool/record_readme.sh` records the README
-/// image (designs D144 to D147 of the readme-demo-recording change).
+/// video (designs D144 to D147 of the readme-demo-recording change).
 class Recording {
   Recording._(this.seconds);
 

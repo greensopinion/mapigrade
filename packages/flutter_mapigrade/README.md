@@ -356,7 +356,7 @@ Map data has its own terms. See [Show attribution](#show-attribution).
 ## More
 
 - [Example app](https://github.com/greensopinion/mapigrade/tree/main/packages/flutter_mapigrade/example)
-- [Demo app](https://github.com/greensopinion/mapigrade/tree/main/packages/demo), with a flyover, polylines and feature queries
+- [Demo app](https://github.com/greensopinion/mapigrade/tree/main/packages/demo), with polylines and feature queries
 - [API reference](https://pub.dev/documentation/flutter_mapigrade/latest/flutter_mapigrade/)
 - [CHANGELOG](https://github.com/greensopinion/mapigrade/blob/main/packages/flutter_mapigrade/CHANGELOG.md)
 - [Issue tracker](https://github.com/greensopinion/mapigrade/issues)

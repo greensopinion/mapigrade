@@ -1,10 +1,12 @@
-// The flyover's camera (design D118) and the scenarios "Deterministic camera"
-// and "Stage order" of the demo-app spec, requirement "Flyover".
+// The flyover's camera (design D118, and D383 and D384 of
+// flyover-terrain-pitch) and the scenarios "Deterministic camera", "Stage
+// order", "Pitch during the turns" and "Altitude on a climb" of the demo-app
+// spec, requirement "Flyover".
 import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/painting.dart';
-import 'package:flutter_map/flutter_map.dart';
+import 'package:flutter_map/flutter_map.dart' show Epsg3857;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:mapigrade_demo/src/flyover/flyover.dart';
@@ -12,27 +14,18 @@ import 'package:mapigrade_demo/src/flyover/stages.dart';
 
 const _viewport = Size(1200, 800);
 
-MapCamera _camera({
-  LatLng center = const LatLng(43.7, 7.27),
-  double zoom = 12,
-  double rotation = 0,
-  Size size = _viewport,
-}) => MapCamera(
-  crs: const Epsg3857(),
-  center: center,
-  zoom: zoom,
-  rotation: rotation,
-  nonRotatedSize: size,
-);
-
-MapCamera _view(FlyoverCamera c) =>
-    _camera(center: c.center, zoom: c.zoom, rotation: c.rotation);
-
-/// Where the rider is on screen: below the center by the look-ahead.
-const _riderOnScreen = Offset(600, 400 + 800 * lookAhead);
-
-/// How far the rider may drift from [_riderOnScreen], in pixels.
+/// How far the rider may drift from the camera's center, in pixels at
+/// [followZoom].
 const _maxDrift = 800 * maxDrift;
+
+/// [p] in pixels at [followZoom].
+Offset _px(LatLng p) => const Epsg3857().latLngToOffset(p, followZoom);
+
+/// The direction up the screen of [camera], in the pixels of [_px].
+Offset _up(FlyoverCamera camera) {
+  final radians = camera.bearing! * math.pi / 180;
+  return Offset(math.sin(radians), -math.cos(radians));
+}
 
 /// The distance in metres from [p] to the polyline [route].
 double _distanceToRoute(LatLng p, List<LatLng> route) {
@@ -61,7 +54,7 @@ double _turn(double a, double b) {
 
 void main() {
   final stages = parseStages(File(stagesAsset).readAsStringSync());
-  final flyover = Flyover.build(stages, _camera());
+  final flyover = Flyover.build(stages, viewport: _viewport);
   const distance = Distance();
 
   Iterable<(int, Segment)> indexed() => flyover.segments.indexed;
@@ -73,11 +66,7 @@ void main() {
   ];
 
   test('the same time and viewport give the same camera', () {
-    // Built again from another camera position in the same viewport.
-    final again = Flyover.build(
-      stages,
-      _camera(center: const LatLng(47.3, 5.0), zoom: 5, rotation: 45),
-    );
+    final again = Flyover.build(stages, viewport: _viewport);
     for (var ms = 0; ms <= flyover.duration.inMilliseconds; ms += 250) {
       final t = Duration(milliseconds: ms);
       expect(again.cameraAt(t), flyover.cameraAt(t), reason: '$t');
@@ -93,21 +82,24 @@ void main() {
 
     final first = flyover.cameraAt(Duration.zero);
     expect(
-      distance.distance(first.center, stages.first.startPoint),
+      distance.distance(first.center!, stages.first.startPoint),
       lessThan(1),
     );
-    expect(first.zoom, streetZoom);
-    expect(first.rotation, 0);
+    expect(first.zoom, streetZoom - 1);
+    expect(first.bearing, 0);
+    expect(first.pitch, 0);
+    expect(first.padding, EdgeInsets.zero);
 
     final last = flyover.cameraAt(flyover.duration);
     expect(flyover.segments.last.kind, SegmentKind.holdAtFinish);
     expect(flyover.segments.last.stage, 4);
     expect(
-      distance.distance(last.center, stages.last.finishPoint),
+      distance.distance(last.center!, stages.last.finishPoint),
       lessThan(1),
     );
-    expect(last.zoom, streetZoom);
-    expect(last.rotation, 0);
+    expect(last.zoom, streetZoom - 1);
+    expect(last.bearing, 0);
+    expect(last.pitch, 0);
     expect(
       flyover.cameraAt(flyover.duration + const Duration(seconds: 5)),
       last,
@@ -134,8 +126,9 @@ void main() {
     },
   );
 
-  test('the camera follows each route at z16 with the rider ahead of it', () {
+  test('the camera follows each route at z16, pitched, over the rider', () {
     expect(followZoom, 16);
+    expect(followPitch, 65);
     expect(follows(), hasLength(stages.length));
     for (final (n, i) in follows().indexed) {
       final stage = stages[n];
@@ -157,7 +150,15 @@ void main() {
       for (var ms = 0; ms < s.duration.inMilliseconds; ms += 200) {
         final t = flyover.startOf(i) + Duration(milliseconds: ms);
         final camera = flyover.cameraAt(t);
-        expect(camera.zoom, followZoom);
+        // A camera's zoom is of 512-pixel tiles.
+        expect(camera.zoom, followZoom - 1);
+        expect(camera.pitch, followPitch);
+        // The padding puts the center, and the rider with it, 0.2 of the
+        // height below the middle.
+        expect(
+          camera.padding,
+          const EdgeInsets.only(top: 2 * riderBelowCenter * 800),
+        );
         // The rider moves on chords between samples 16 px (about 28 m)
         // apart, which cut a hairpin's corner by a few metres.
         expect(
@@ -165,14 +166,12 @@ void main() {
           lessThan(10),
           reason: 'stage ${stage.number} at $ms ms',
         );
-        // Below the center, where the drone's smoothing lets it drift.
-        final onScreen = _view(camera).latLngToScreenOffset(rider(t));
+        // At the center, where the drone's smoothing lets it drift.
         expect(
-          (onScreen - _riderOnScreen).distance,
+          (_px(rider(t)) - _px(camera.center!)).distance,
           lessThanOrEqualTo(_maxDrift + 0.5),
           reason: 'stage ${stage.number} at $ms ms',
         );
-        expect(onScreen.dy, greaterThan(_viewport.height / 2));
       }
     }
   });
@@ -183,15 +182,9 @@ void main() {
         final rider = flyover.riderAt(t);
         if (s.kind != SegmentKind.followRoute) {
           expect(rider, isNull, reason: '${s.stage} ${s.kind}');
-          continue;
+        } else {
+          expect(rider, isNotNull, reason: '${s.stage} ${s.kind}');
         }
-        // Near the point below the screen's center by the look-ahead.
-        final onScreen = _view(flyover.cameraAt(t))
-            .latLngToScreenOffset(rider!);
-        expect(
-          (onScreen - _riderOnScreen).distance,
-          lessThanOrEqualTo(_maxDrift + 0.5),
-        );
       }
     }
   });
@@ -202,17 +195,17 @@ void main() {
       var up = 0, samples = 0;
       for (var ms = 0; ms + 500 < s.duration.inMilliseconds; ms += 200) {
         final t = flyover.startOf(i) + Duration(milliseconds: ms);
-        final view = _view(flyover.cameraAt(t));
         final later = flyover.riderAt(t + const Duration(milliseconds: 500))!;
-        // Where the rider will be in 0.5 s, seen from the camera now.
-        final move =
-            view.latLngToScreenOffset(later) -
-            view.latLngToScreenOffset(flyover.riderAt(t)!);
+        // Where the rider will be in 0.5 s, on the ground.
+        final move = _px(later) - _px(flyover.riderAt(t)!);
         if (move.distance < 1) continue;
         samples++;
-        // Within 60° of straight up: the drone rounds tight bends rather
-        // than turning with the road, so the rider briefly moves diagonally.
-        if (-move.dy > move.dx.abs() * math.tan(math.pi / 6)) up++;
+        // Within 60° of the camera's bearing: the drone rounds tight bends
+        // rather than turning with the road, so the rider briefly moves
+        // diagonally.
+        final ahead = _up(flyover.cameraAt(t));
+        final along = move.dx * ahead.dx + move.dy * ahead.dy;
+        if (along > move.distance * math.cos(math.pi / 3)) up++;
       }
       expect(samples, greaterThan(0));
       expect(
@@ -223,14 +216,57 @@ void main() {
     }
   });
 
+  test('the pitch changes gradually in the turns', () {
+    for (final (i, s) in indexed()) {
+      if (s.kind != SegmentKind.turnToRoute &&
+          s.kind != SegmentKind.turnToNorth) {
+        continue;
+      }
+      final toRoute = s.kind == SegmentKind.turnToRoute;
+      expect(flyover.cameraAt(flyover.startOf(i)).pitch, toRoute ? 0 : 65);
+      expect(flyover.cameraAt(end(i)).pitch, toRoute ? 65 : 0);
+      const dt = Duration(milliseconds: 100);
+      for (var t = flyover.startOf(i); t + dt <= end(i); t += dt) {
+        final a = flyover.cameraAt(t).pitch!,
+            b = flyover.cameraAt(t + dt).pitch!;
+        // Monotonic, and at most 7° in 100 ms: the easing's fastest rate is
+        // 3 times the mean rate of 65° in 3 s.
+        expect(toRoute ? b - a : a - b, inInclusiveRange(0, 7), reason: '$t');
+      }
+    }
+  });
+
+  test('the altitude follows the route\'s elevation without a jump', () {
+    for (final (n, i) in follows().indexed) {
+      final stage = stages[n];
+      const dt = Duration(milliseconds: 100);
+      for (var t = flyover.startOf(i); t + dt <= end(i); t += dt) {
+        final a = flyover.cameraAt(t).centerAltitude!;
+        final b = flyover.cameraAt(t + dt).centerAltitude!;
+        // The rider covers at most 85 m in 100 ms.
+        expect((b - a).abs(), lessThan(15), reason: 'stage ${stage.number} $t');
+      }
+    }
+    // On stage 7 the camera ends near the elevation of Mont Ventoux's finish.
+    final ventoux = follows()[1];
+    expect(
+      flyover.cameraAt(end(ventoux)).centerAltitude,
+      closeTo(stages[1].elevations.last, 60),
+    );
+    expect(
+      flyover.cameraAt(flyover.startOf(ventoux)).centerAltitude,
+      closeTo(stages[1].elevations.first, 60),
+    );
+  });
+
   test('the map turns no faster than the maximum turn rate', () {
     for (final i in follows()) {
       final s = flyover.segments[i];
       const dt = Duration(milliseconds: 100);
       for (var t = flyover.startOf(i); t + dt <= end(i); t += dt) {
         final turn = _turn(
-          flyover.cameraAt(t).rotation,
-          flyover.cameraAt(t + dt).rotation,
+          flyover.cameraAt(t).bearing!,
+          flyover.cameraAt(t + dt).bearing!,
         );
         expect(
           turn,
@@ -252,12 +288,9 @@ void main() {
       for (var t = flyover.startOf(i); t + dt <= end(i); t += dt) {
         final a = flyover.cameraAt(t), b = flyover.cameraAt(t + dt);
         // Degrees per second, signed.
-        final turn = ((b.rotation - a.rotation + 180) % 360 - 180) * 10;
-        // Screen pixels per second at the follow zoom.
-        final move =
-            _view(a).latLngToScreenOffset(b.center) -
-            _view(a).latLngToScreenOffset(a.center);
-        final moveRate = move * 10;
+        final turn = ((b.bearing! - a.bearing! + 180) % 360 - 180) * 10;
+        // Pixels per second at the follow zoom.
+        final moveRate = (_px(b.center!) - _px(a.center!)) * 10;
         if (lastTurn != null) {
           maxTurnChange = math.max(maxTurnChange, (turn - lastTurn).abs() * 10);
           maxMoveChange = math.max(
@@ -278,12 +311,13 @@ void main() {
   test('the map is north up before it moves on', () {
     for (final (i, s) in indexed()) {
       if (s.kind == SegmentKind.turnToNorth) {
-        expect(flyover.cameraAt(end(i)).rotation, closeTo(0, 1e-9));
+        expect(flyover.cameraAt(end(i)).bearing, closeTo(0, 1e-9));
       }
       if (s.kind == SegmentKind.toNextStart ||
           s.kind == SegmentKind.holdAtFinish) {
         for (final t in [flyover.startOf(i), mid(i), end(i)]) {
-          expect(flyover.cameraAt(t).rotation, closeTo(0, 1e-9), reason: '$t');
+          expect(flyover.cameraAt(t).bearing, closeTo(0, 1e-9), reason: '$t');
+          expect(flyover.cameraAt(t).pitch, 0, reason: '$t');
         }
       }
     }
@@ -299,15 +333,18 @@ void main() {
       final s = flyover.segments[i];
       final camera = flyover.cameraAt(mid(i));
       expect(s.zoomDip, greaterThan(0));
-      expect(camera.zoom, lessThan(s.from.zoom - 1));
-      expect(camera.zoom, lessThan(s.to.zoom - 1));
+      expect(camera.zoom, lessThan(s.from.zoom! - 1));
+      expect(camera.zoom, lessThan(s.to.zoom! - 1));
 
-      // At mid-way both the place it leaves and the next start are on screen.
-      final view = _view(camera);
-      for (final point in [s.from.center, s.to.center]) {
-        final offset = view.latLngToScreenOffset(point);
-        expect(offset.dx, inInclusiveRange(0, _viewport.width), reason: '$i');
-        expect(offset.dy, inInclusiveRange(0, _viewport.height), reason: '$i');
+      // At mid-way both the place it leaves and the next start are on
+      // screen: the camera is north up from straight above, and its zoom is
+      // of 512-pixel tiles.
+      const crs = Epsg3857();
+      final center = crs.latLngToOffset(camera.center!, camera.zoom! + 1);
+      for (final point in [s.from.center!, s.to.center!]) {
+        final offset = crs.latLngToOffset(point, camera.zoom! + 1) - center;
+        expect(offset.dx.abs(), lessThanOrEqualTo(_viewport.width / 2));
+        expect(offset.dy.abs(), lessThanOrEqualTo(_viewport.height / 2));
       }
     }
   });
@@ -320,11 +357,12 @@ void main() {
       final before = flyover.cameraAt(t - const Duration(milliseconds: 1));
       final after = flyover.cameraAt(t);
       expect(
-        distance.distance(before.center, after.center),
+        distance.distance(before.center!, after.center!),
         lessThan(50),
         reason: '$i ${s.kind}',
       );
-      expect(_turn(before.rotation, after.rotation), lessThan(1), reason: '$i');
+      expect(_turn(before.bearing!, after.bearing!), lessThan(1), reason: '$i');
+      expect((before.pitch! - after.pitch!).abs(), lessThan(1), reason: '$i');
     }
   });
 }

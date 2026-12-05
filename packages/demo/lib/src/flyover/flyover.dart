@@ -1,16 +1,23 @@
 import 'dart:math' as math;
 
 import 'package:flutter/painting.dart';
-import 'package:flutter_map/flutter_map.dart';
-import 'package:latlong2/latlong.dart';
+import 'package:flutter_map/flutter_map.dart' show Epsg3857;
+import 'package:mapigrade/mapigrade.dart';
 
 import 'stages.dart';
+
+// The zooms are those of 256-pixel tiles, in which the flyover's distances
+// in pixels are measured. A camera's zoom is of 512-pixel tiles, 1 less.
 
 /// The zoom at a stage's start and finish, and between stages.
 const streetZoom = 14.0;
 
 /// The zoom while the flyover follows a route.
 const followZoom = 16.0;
+
+/// The pitch while the flyover follows a route, in degrees. It doesn't change
+/// where terrain hides the rider (design D383 of flyover-terrain-pitch).
+const followPitch = 65.0;
 
 /// The speed along a route, in logical pixels per second at [followZoom]:
 /// about 0.85 km/s on the ground at the latitude of the stages.
@@ -20,9 +27,9 @@ const followSpeed = 500.0;
 /// Where the road turns faster, the camera slows down.
 const maxTurnRate = 25.0;
 
-/// How far ahead of the rider the camera's center is, as a fraction of the
-/// viewport height, so that the view shows where the rider is going.
-const lookAhead = 0.2;
+/// How far below the middle of the viewport the rider is, as a fraction of
+/// the viewport's height, so that the view shows where the rider is going.
+const riderBelowCenter = 0.2;
 
 /// How far the rider may drift from its place below the center while the
 /// drone cuts a corner, as a fraction of the viewport's shorter side. Where
@@ -64,9 +71,9 @@ const _movePadding = EdgeInsets.all(64);
 const _crs = Epsg3857();
 final _followScale = math.pow(2, followZoom).toDouble();
 
-/// A position of the flyover's camera. [rotation] is in degrees, from -180
-/// to 180.
-typedef FlyoverCamera = ({LatLng center, double zoom, double rotation});
+/// A position of the flyover's camera, with the center, its altitude, the
+/// zoom, the bearing from -180 to 180, the pitch and the padding set.
+typedef FlyoverCamera = MapigradeCamera;
 
 /// What a segment of the flyover shows (design D118).
 enum SegmentKind {
@@ -113,20 +120,10 @@ class Flyover {
   Flyover._(this.segments)
     : duration = segments.fold(Duration.zero, (sum, s) => sum + s.duration);
 
-  /// The flyover over [stages], in their order, for the viewport of [camera].
-  factory Flyover.build(List<Stage> stages, MapCamera camera) {
-    // Only the viewport size of [camera] is used, so the camera's current
-    // position doesn't change the sequence.
-    final size = camera.nonRotatedSize;
-    final viewport = MapCamera(
-      crs: _crs,
-      center: const LatLng(0, 0),
-      zoom: 0,
-      rotation: 0,
-      nonRotatedSize: size,
-    );
-    FlyoverCamera northUp(LatLng center) =>
-        (center: center, zoom: streetZoom, rotation: 0);
+  /// The flyover over [stages], in their order, for a map of the size
+  /// [viewport].
+  factory Flyover.build(List<Stage> stages, {required Size viewport}) {
+    final size = viewport;
 
     final segments = <Segment>[];
     void add(
@@ -155,16 +152,21 @@ class Flyover {
       final stage = stages[i];
       final follow = _Follow(
         stage.route,
-        lookAheadPixels: size.height * lookAhead,
+        stage.elevations,
+        topPadding: 2 * riderBelowCenter * size.height,
         maxDriftPixels: size.shortestSide * maxDrift,
       );
-      final start = northUp(stage.startPoint);
+      final start = _northUp(stage.startPoint, stage.elevations.first);
       // A loop's finish is its start: the flyover turns north up where the
       // route ends and moves on.
-      final end = northUp(stage.isLoop ? stage.route.last : stage.finishPoint);
+      final end = _northUp(
+        stage.isLoop ? stage.route.last : stage.finishPoint,
+        stage.elevations.last,
+      );
 
       add(stage, SegmentKind.holdAtStart, s3, start, start);
-      // The turns also zoom between [streetZoom] and [followZoom].
+      // The turns also change the zoom, the pitch and the padding between
+      // those of a hold and those of the follow (design D384).
       add(stage, SegmentKind.turnToRoute, s3, start, follow.first);
       add(
         stage,
@@ -179,14 +181,17 @@ class Flyover {
         add(stage, SegmentKind.holdAtFinish, s2, end, end);
       }
       if (i + 1 < stages.length) {
-        final next = northUp(stages[i + 1].startPoint);
+        final next = _northUp(
+          stages[i + 1].startPoint,
+          stages[i + 1].elevations.first,
+        );
         add(
           stage,
           SegmentKind.toNextStart,
           const Duration(seconds: 6),
           end,
           next,
-          zoomDip: _zoomDip(viewport, end, next),
+          zoomDip: _zoomDip(size, end, next),
         );
       }
     }
@@ -235,54 +240,80 @@ class Flyover {
   }
 }
 
+/// A hold's camera: north up from straight above [center], whose elevation
+/// is [altitude].
+FlyoverCamera _northUp(LatLng center, double altitude) => MapigradeCamera(
+  center: center,
+  centerAltitude: altitude,
+  zoom: streetZoom - 1,
+  bearing: 0,
+  pitch: 0,
+  padding: EdgeInsets.zero,
+);
+
 /// How far the zoom of a move from [a] to [b] must drop at mid-way so that
-/// both centers fit in the viewport there.
-double _zoomDip(MapCamera viewport, FlyoverCamera a, FlyoverCamera b) {
-  final both = CameraFit.coordinates(
-    coordinates: [a.center, b.center],
-    padding: _movePadding,
-  ).fit(viewport);
-  return math.max(0, (a.zoom + b.zoom) / 2 - both.zoom);
+/// both centers fit in a map of the size [viewport], with [_movePadding]
+/// around them.
+double _zoomDip(Size viewport, FlyoverCamera a, FlyoverCamera b) {
+  final delta =
+      _crs.latLngToOffset(a.center!, 0) - _crs.latLngToOffset(b.center!, 0);
+  // The zoom of 256-pixel tiles at which the centers are as far apart as
+  // the padded viewport is wide, or high.
+  double fit(double pixels, double room) =>
+      pixels == 0 ? double.infinity : math.log(room / pixels) / math.ln2;
+  final both = math.min(
+    fit(delta.dx.abs(), viewport.width - _movePadding.horizontal),
+    fit(delta.dy.abs(), viewport.height - _movePadding.vertical),
+  );
+  return math.max(0, (a.zoom! + b.zoom!) / 2 + 1 - both);
 }
 
 /// The camera of [segment] at the eased progress [e]: the center in Web
-/// Mercator coordinates, the zoom linearly minus the dip, the rotation by the
-/// shorter angle.
+/// Mercator coordinates, the zoom linearly minus the dip, the bearing by the
+/// shorter angle, and the altitude, the pitch and the padding linearly.
 FlyoverCamera _interpolate(Segment segment, double e) {
   final from = segment.from;
   final to = segment.to;
-  final a = _crs.latLngToOffset(from.center, 0);
-  final b = _crs.latLngToOffset(to.center, 0);
-  return (
+  final a = _crs.latLngToOffset(from.center!, 0);
+  final b = _crs.latLngToOffset(to.center!, 0);
+  return MapigradeCamera(
     center: _crs.offsetToLatLng(Offset.lerp(a, b, e)!, 0),
+    centerAltitude: _lerp(from.centerAltitude!, to.centerAltitude!, e),
     zoom:
-        _lerp(from.zoom, to.zoom, e) - segment.zoomDip * math.sin(math.pi * e),
-    rotation: _normalized(
-      from.rotation + _normalized(to.rotation - from.rotation) * e,
+        _lerp(from.zoom!, to.zoom!, e) -
+        segment.zoomDip * math.sin(math.pi * e),
+    bearing: _normalized(
+      from.bearing! + _normalized(to.bearing! - from.bearing!) * e,
     ),
+    pitch: _lerp(from.pitch!, to.pitch!, e),
+    padding: EdgeInsets.lerp(from.padding, to.padding, e),
   );
 }
 
-/// The camera that follows a route like a drone ahead of a rider, at
-/// [followZoom].
+/// The camera that follows a route like a drone behind a rider, at
+/// [followZoom] and [followPitch]. It is the follow camera of the Epic Ride
+/// Weather app's route playback (design D383 of flyover-terrain-pitch).
 ///
 /// The rider keeps strictly to the route. The drone doesn't: it flies a
 /// smoothed version of the rider's track, so that it cuts tight corners and
 /// turns gradually, with the map turned so that the course points up. The
-/// rider therefore drifts a little around its place below the center on
-/// bends, by at most [maxDrift].
+/// camera's center is the drone, at the route's elevation there, smoothed
+/// like the drone's position. The top padding puts the center, and the rider
+/// with it, [riderBelowCenter] of the viewport's height below the middle,
+/// and the rider drifts around that place on bends by at most [maxDrift].
 ///
 /// Everything is precomputed: the rider's position and time at samples a
 /// fixed distance apart along the route, and the drone's frames at a fixed
 /// interval in time, so the camera at a time is a lookup.
 class _Follow {
   _Follow(
-    List<LatLng> route, {
-    required double lookAheadPixels,
+    List<LatLng> route,
+    List<double> elevations, {
+    required double topPadding,
     required double maxDriftPixels,
-  }) : _lookAhead = lookAheadPixels / _followScale,
+  }) : _padding = EdgeInsets.only(top: topPadding),
        _maxDrift = maxDriftPixels / _followScale {
-    final path = _Path(route);
+    final path = _Path(route, elevations);
     final step = _sampleSpacing / _followScale;
     final count = math.max(1, (path.length / step).ceil());
     final distances = <double>[];
@@ -351,6 +382,7 @@ class _Follow {
     }
 
     duration = Duration(milliseconds: (_times.last * 1000).round());
+    final altitudes = <double>[];
     for (var k = 0; k < flight.drifts.length; k++) {
       // A last guard that keeps the rider on screen; with the slowdown above
       // the drone stays within [_maxDrift] and this doesn't change it.
@@ -358,14 +390,15 @@ class _Follow {
       if (drift.distance > _maxDrift) {
         drift = drift * (_maxDrift / drift.distance);
       }
-      final radians = _headings[k] * math.pi / 180;
-      // Mercator y grows southward, so north is -y.
-      _centers.add(
-        flight.riders[k] +
-            drift +
-            Offset(math.sin(radians), -math.cos(radians)) * _lookAhead,
+      _centers.add(flight.riders[k] + drift);
+      final (i, f) = _sampleAt(_frameTimes[k]);
+      altitudes.add(
+        path.elevationAt(
+          _lerp(distances[i], distances[math.min(i + 1, n - 1)], f),
+        ),
       );
     }
+    _altitudes.addAll(_gaussian(altitudes, _positionSigma / _frameInterval));
   }
 
   /// Plans the rider's times for the speed [limit], changing by no more than
@@ -436,13 +469,14 @@ class _Follow {
     );
   }
 
-  final double _lookAhead;
+  final EdgeInsets _padding;
   final double _maxDrift;
   final _positions = <Offset>[];
   final _times = <double>[];
   final _frameTimes = <double>[];
   final _centers = <Offset>[];
   final _headings = <double>[];
+  final _altitudes = <double>[];
   late final Duration duration;
 
   FlyoverCamera get first => _frame(0, 0);
@@ -497,11 +531,13 @@ class _Follow {
   FlyoverCamera _frame(int k, double f) {
     final j = math.min(k + 1, _centers.length - 1);
     final heading = _lerp(_headings[k], _headings[j], f);
-    return (
+    return MapigradeCamera(
       center: _crs.offsetToLatLng(Offset.lerp(_centers[k], _centers[j], f)!, 0),
-      zoom: followZoom,
-      // The map turns the other way from the heading, so that it points up.
-      rotation: _normalized(-heading),
+      centerAltitude: _lerp(_altitudes[k], _altitudes[j], f),
+      zoom: followZoom - 1,
+      bearing: _normalized(heading),
+      pitch: followPitch,
+      padding: _padding,
     );
   }
 }
@@ -530,9 +566,9 @@ List<double> _gaussian(List<double> values, double sigma) {
 }
 
 /// A polyline in Web Mercator coordinates at zoom 0, with the distance along
-/// it at each point.
+/// it and the elevation at each point.
 class _Path {
-  _Path(List<LatLng> points)
+  _Path(List<LatLng> points, this._elevations)
     : _points = [for (final p in points) _crs.latLngToOffset(p, 0)] {
     var total = 0.0;
     _distances.add(0);
@@ -543,6 +579,7 @@ class _Path {
   }
 
   final List<Offset> _points;
+  final List<double> _elevations;
   final _distances = <double>[];
 
   /// The length at zoom 0, in pixels.
@@ -550,6 +587,21 @@ class _Path {
 
   /// The point at the distance [d] along the path, clamped to its ends.
   Offset at(double d) {
+    final (i, t) = _segmentAt(d);
+    if (i == _points.length - 1) return _points.last;
+    return Offset.lerp(_points[i], _points[i + 1], t)!;
+  }
+
+  /// The elevation at the distance [d] along the path, clamped to its ends.
+  double elevationAt(double d) {
+    final (i, t) = _segmentAt(d);
+    if (i == _points.length - 1) return _elevations.last;
+    return _lerp(_elevations[i], _elevations[i + 1], t);
+  }
+
+  /// The last point at or before the distance [d], clamped to the path, and
+  /// the fraction of the way to the next point.
+  (int, double) _segmentAt(double d) {
     d = d.clamp(0.0, length);
     // The last point whose distance is at most d.
     var lo = 0, hi = _points.length - 1;
@@ -561,10 +613,9 @@ class _Path {
         hi = mid - 1;
       }
     }
-    if (lo == _points.length - 1) return _points.last;
+    if (lo == _points.length - 1) return (lo, 0.0);
     final span = _distances[lo + 1] - _distances[lo];
-    final t = span == 0 ? 0.0 : (d - _distances[lo]) / span;
-    return Offset.lerp(_points[lo], _points[lo + 1], t)!;
+    return (lo, span == 0 ? 0.0 : (d - _distances[lo]) / span);
   }
 }
 

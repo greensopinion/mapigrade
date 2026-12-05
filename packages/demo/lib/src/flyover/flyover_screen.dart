@@ -1,42 +1,42 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_map/flutter_map.dart';
-import 'package:flutter_mapigrade/flutter_mapigrade.dart';
-import 'package:latlong2/latlong.dart';
+import 'package:mapigrade/mapigrade.dart';
 
 import '../common/panel.dart';
+import '../common/style_attribution.dart';
 import '../common/style_picker.dart';
 import '../common/styles.dart';
-import '../screenshot/screenshot.dart';
+import '../common/terrain_style.dart';
 import 'flyover.dart';
 import 'flyover_player.dart';
 import 'metrics_panel.dart';
 import 'recording.dart';
-import 'stage_layers.dart';
+import 'stage_overlays.dart';
 import 'stages.dart';
 
-/// The start of stage 9 in Nice.
-const _initialCenter = LatLng(43.6975, 7.2700);
-const _initialZoom = 12.0;
+/// Nice, with the start of stage 9, north up from straight above.
+const _initialCamera = MapigradeCamera(
+  center: LatLng(43.6975, 7.2700),
+  zoom: 11,
+  bearing: 0,
+  pitch: 0,
+);
 
-/// Stage 9 with its bubble, in the portrait size of the screenshot mode.
-const _screenshotCenter = LatLng(43.7350, 7.2880);
-const _screenshotZoom = 11.85;
+/// The terrain's exaggeration, at which the map's ground is at the
+/// elevations of the stage data (design D386 of flyover-terrain-pitch).
+const _exaggeration = 1.0;
 
-/// The center and zoom of the map's camera.
-typedef _Position = ({LatLng center, double zoom});
-
-/// The flyover showcase: `MapigradeLayer` as the base layer of a `FlutterMap`,
-/// with the stage overlays, the attribution and the controls above it.
+/// The flyover showcase: a `MapigradeMap` with Mapterhorn's terrain and a
+/// hillshade of it, with the stage overlays, the attribution and the
+/// controls above it (design D382 of flyover-terrain-pitch).
 class FlyoverScreen extends StatefulWidget {
-  const FlyoverScreen({super.key, this.recording, this.screenshot});
+  const FlyoverScreen({super.key, this.recording});
 
   /// The recording mode, or null (design D144 of readme-demo-recording).
   final Recording? recording;
-
-  /// The screenshot mode, or null (design D379 of readme-screenshots).
-  final Screenshot? screenshot;
 
   @override
   State<FlyoverScreen> createState() => _FlyoverScreenState();
@@ -44,22 +44,25 @@ class FlyoverScreen extends StatefulWidget {
 
 class _FlyoverScreenState extends State<FlyoverScreen>
     with SingleTickerProviderStateMixin {
-  final _mapController = MapController();
+  final _camera = MapigradeCameraController();
+  StreamSubscription<CameraChange>? _changes;
 
-  /// One metrics object for the life of the screen: the layer keeps its key,
-  /// so a style change keeps its map (design D115).
-  late final _metrics = widget.screenshot?.metrics ?? MapigradeMetrics();
+  /// One metrics object for the life of the screen (design D115).
+  final _metrics = MapigradeMetrics();
   late final FlyoverPlayer _player;
 
   /// Updated on every camera change; only the readout listens, so a camera
   /// change doesn't rebuild the panel.
-  final _position = ValueNotifier<_Position>((
-    center: _initialCenter,
-    zoom: _initialZoom,
-  ));
+  final _shown = ValueNotifier<MapigradeCamera>(_initialCamera);
 
   List<Stage>? _stages;
   DemoStyle _style = demoStyles.first;
+
+  /// The JSON of the style that the map shows: [_style] with the terrain,
+  /// or the style chosen before it while [_style] is fetched.
+  String? _styleJson;
+  Object? _styleError;
+  Size _mapSize = Size.zero;
   bool _showStages = true;
   bool _warmUp = false;
 
@@ -72,14 +75,34 @@ class _FlyoverScreenState extends State<FlyoverScreen>
   @override
   void initState() {
     super.initState();
-    _player = FlyoverPlayer(vsync: this, controller: _mapController)
+    _player = FlyoverPlayer(vsync: this, jumpTo: _camera.jumpTo)
       ..addListener(_onPlayerChanged);
+    _changes = _camera.cameraChanges.listen(_onCameraChange);
+    _fetchStyle(_style);
     loadStages(rootBundle).then((stages) {
       if (!mounted) return;
       setState(() => _stages = stages);
       _startRecording();
-      _captureScreenshot();
     });
+  }
+
+  /// Fetches [style] with the terrain and shows it, unless another style was
+  /// chosen meanwhile. The map keeps the style it shows until then.
+  Future<void> _fetchStyle(DemoStyle style) async {
+    try {
+      final json = await fetchTerrainStyle(style, exaggeration: _exaggeration);
+      if (!mounted || style != _style) return;
+      setState(() {
+        _styleJson = json;
+        _styleError = null;
+      });
+    } on Exception catch (error) {
+      final message = 'The style ${style.name} failed to load: $error';
+      if (_recording != null) Recording.fail(message);
+      if (!mounted || style != _style) return;
+      setState(() => _styleError = message);
+      _showMessage(message);
+    }
   }
 
   void _onPlayerChanged() {
@@ -98,13 +121,6 @@ class _FlyoverScreenState extends State<FlyoverScreen>
   void _onStyleLoaded() {
     _styleLoaded = true;
     _startRecording();
-    _captureScreenshot();
-  }
-
-  /// In the screenshot mode, captures the scene once the style and the
-  /// stages have loaded.
-  void _captureScreenshot() {
-    if (_styleLoaded && _stages != null) widget.screenshot?.ready();
   }
 
   /// In the recording mode, plays the warm-up pass and waits at the start
@@ -115,14 +131,12 @@ class _FlyoverScreenState extends State<FlyoverScreen>
     if (recording == null || _recordingStarted) return;
     if (!_styleLoaded || stages == null) return;
     _recordingStarted = true;
-    final camera = _mapController.camera;
     recording.log(
       'warm-up ${recording.warmUp.inSeconds} s, viewport '
-      '${camera.nonRotatedSize.width.round()} x '
-      '${camera.nonRotatedSize.height.round()}',
+      '${_mapSize.width.round()} x ${_mapSize.height.round()}',
     );
     _player.play(
-      Flyover.build(stages, camera),
+      Flyover.build(stages, viewport: _mapSize),
       warmUp: recording.warmUp,
       waitAfterWarmUp: true,
     );
@@ -130,48 +144,47 @@ class _FlyoverScreenState extends State<FlyoverScreen>
 
   @override
   void dispose() {
+    _changes?.cancel();
     _player.dispose();
-    _position.dispose();
-    _mapController.dispose();
+    _shown.dispose();
     super.dispose();
   }
 
-  /// A touch or click on the map stops the flyover (design D119).
-  void _onPointerDown(PointerDownEvent event, LatLng point) => _player.stop();
+  /// A touch, click or scroll on the map stops the flyover (design D119),
+  /// also one that doesn't move the camera.
+  void _onPointer(PointerEvent event) => _player.stop();
 
-  /// Called on every camera change, by gestures and by the flyover.
-  void _onPositionChanged(MapCamera camera, bool hasGesture) =>
-      _position.value = (center: camera.center, zoom: camera.zoom);
-
-  /// Any camera change that isn't the flyover's own stops it: scroll-wheel
-  /// and trackpad zoom, keyboard input, and gestures without a pointer down.
-  /// A resize doesn't: the flyover keeps the sequence it started with.
-  void _onMapEvent(MapEvent event) {
-    if (event.source != MapEventSource.mapController &&
-        event.source != MapEventSource.nonRotatedSizeChange) {
-      _player.stop();
-    }
+  /// Called for every displayed frame with another camera. A gesture's
+  /// change stops the flyover; the flyover's own changes are commands
+  /// (design D388 of flyover-terrain-pitch).
+  void _onCameraChange(CameraChange change) {
+    _shown.value = change.camera;
+    if (change.source == CameraChangeSource.gesture) _player.stop();
   }
 
-  /// Shows a failure of the map. The layer can report one while it builds,
-  /// so the snack bar is shown after the frame.
+  /// Shows a failure of the map.
   void _showError(MapigradeException exception) {
     if (_recording != null) Recording.fail(exception.message);
-    if (widget.screenshot != null) Screenshot.fail(exception.message);
+    _showMessage(exception.message);
+  }
+
+  /// Shows [message] after the frame, because the map can report a failure
+  /// while it builds.
+  void _showMessage(String message) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
-        ..showSnackBar(SnackBar(content: Text(exception.message)));
+        ..showSnackBar(SnackBar(content: Text(message)));
     });
   }
 
   void _playOrStop() {
     final stages = _stages;
-    if (_player.isActive || stages == null) {
+    if (_player.isActive || stages == null || _mapSize.isEmpty) {
       _player.stop();
     } else {
-      final flyover = Flyover.build(stages, _mapController.camera);
+      final flyover = Flyover.build(stages, viewport: _mapSize);
       _player.play(flyover, warmUp: _warmUp ? flyover.duration : null);
     }
   }
@@ -179,43 +192,60 @@ class _FlyoverScreenState extends State<FlyoverScreen>
   @override
   Widget build(BuildContext context) {
     final stages = _stages;
+    final style = _styleJson;
     return Scaffold(
       body: Stack(
         children: [
-          FlutterMap(
-            mapController: _mapController,
-            // Method tear-offs compare equal, so these options are equal
-            // from one build to the next and FlutterMap keeps them.
-            options: MapOptions(
-              initialCenter: widget.screenshot == null
-                  ? _initialCenter
-                  : _screenshotCenter,
-              initialZoom: widget.screenshot == null
-                  ? _initialZoom
-                  : _screenshotZoom,
-              onPointerDown: _onPointerDown,
-              onMapEvent: _onMapEvent,
-              onPositionChanged: _onPositionChanged,
+          if (style == null)
+            Center(
+              child: _styleError == null
+                  ? const CircularProgressIndicator()
+                  : Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Text('$_styleError', textAlign: TextAlign.center),
+                    ),
+            )
+          else
+            LayoutBuilder(
+              builder: (context, constraints) {
+                // The flyover is built for the map's size when it starts.
+                _mapSize = constraints.biggest;
+                return Listener(
+                  onPointerDown: _onPointer,
+                  onPointerSignal: _onPointer,
+                  child: MapigradeMap(
+                    style: StyleSource.json(style),
+                    initialCamera: _initialCamera,
+                    cameraController: _camera,
+                    metrics: _metrics,
+                    onStyleLoaded: _onStyleLoaded,
+                    onError: _showError,
+                    // The route, the pins and the rider are the map's
+                    // children, so that they stay on the map while the
+                    // camera moves.
+                    children: [
+                      if (_showStages && stages != null) ...[
+                        stageRoutes(stages),
+                        stagePins(stages),
+                      ],
+                      RiderMarker(_player.rider),
+                    ],
+                  ),
+                );
+              },
             ),
-            children: [
-              // The base layer: first among the children, so that the layers
-              // after it are drawn above it. The route, the pins and the rider
-              // are its children, so that they stay on the map while the
-              // camera moves; the attribution is screen UI and follows it.
-              MapigradeLayer(
-                style: StyleSource.url(_style.url),
-                onStyleLoaded: _onStyleLoaded,
-                onError: _showError,
-                metrics: _metrics,
-                children: [
-                  if (_showStages && stages != null) ...stageLayers(stages),
-                  riderLayer(_player.rider),
-                ],
+          Positioned(
+            left: 4,
+            right: 4,
+            bottom: 4,
+            child: SafeArea(
+              child: Align(
+                alignment: Alignment.bottomRight,
+                child: StyleAttribution(_style, terrain: true),
               ),
-              attributionOf(_style, expanded: widget.screenshot != null),
-            ],
+            ),
           ),
-          if (widget.screenshot == null) _panel(context),
+          _panel(context),
         ],
       ),
     );
@@ -255,7 +285,7 @@ class _FlyoverScreenState extends State<FlyoverScreen>
               ),
             ),
           ),
-        _PositionReadout(_position),
+        _CameraReadout(_shown),
         const SizedBox(height: 4),
         MetricsPanel(metrics: _metrics),
         if (_showStages)
@@ -275,7 +305,10 @@ class _FlyoverScreenState extends State<FlyoverScreen>
     const Divider(),
     StylePicker(
       value: _style,
-      onChanged: (style) => setState(() => _style = style),
+      onChanged: (style) {
+        setState(() => _style = style);
+        _fetchStyle(style);
+      },
     ),
     SwitchListTile(
       contentPadding: EdgeInsets.zero,
@@ -296,27 +329,33 @@ class _FlyoverScreenState extends State<FlyoverScreen>
   ];
 }
 
-/// The map's center, in degrees to 5 decimals (about 1 m), and its zoom.
-class _PositionReadout extends StatelessWidget {
-  const _PositionReadout(this.position);
+/// The map's center, in degrees to 5 decimals (about 1 m), its zoom of
+/// 512-pixel tiles, and its bearing and pitch.
+class _CameraReadout extends StatelessWidget {
+  const _CameraReadout(this.camera);
 
-  final ValueListenable<_Position> position;
+  final ValueListenable<MapigradeCamera> camera;
 
   @override
   Widget build(BuildContext context) {
     final style = Theme.of(context).textTheme.bodySmall!
         .copyWith(fontFeatures: const [FontFeature.tabularFigures()]);
     return ValueListenableBuilder(
-      valueListenable: position,
-      builder: (context, p, _) => Column(
+      valueListenable: camera,
+      builder: (context, c, _) => Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Center: ${p.center.latitude.toStringAsFixed(5)}, '
-            '${p.center.longitude.toStringAsFixed(5)}',
+            'Center: ${c.center!.latitude.toStringAsFixed(5)}, '
+            '${c.center!.longitude.toStringAsFixed(5)}',
             style: style,
           ),
-          Text('Zoom: ${p.zoom.toStringAsFixed(2)}', style: style),
+          Text(
+            'Zoom: ${c.zoom!.toStringAsFixed(2)}  '
+            'Bearing: ${c.bearing!.toStringAsFixed(1)}°  '
+            'Pitch: ${c.pitch!.toStringAsFixed(1)}°',
+            style: style,
+          ),
         ],
       ),
     );
