@@ -1,6 +1,8 @@
 # MapLibre Native: rendered query results aren't in style order
 
-This document describes a defect in MapLibre Native (github.com/maplibre/maplibre-native) that affects Mapigrade. It is the input for an upstream fix, which is separate from the OpenSpec change `add-demo-showcases`; that change found the defect and works around it in the demo. Related defects in the same project are described in [maplibre-feature-state-coalescing.md](maplibre-feature-state-coalescing.md) and [maplibre-symbol-query-feature-state.md](maplibre-symbol-query-feature-state.md).
+> **Not a defect of the FFI that Mapigrade pins.** Since 0.2.0-beta.1, Mapigrade pins MapLibre Native FFI builds that render with mln-rs, not with MapLibre Native's C++ core. On 2026-12-05, with FFI release 0.202612.2 (mln-rs `91a4796`), the integration tests "several layers at one point are ordered topmost first", "layer IDs in another order give the style order", "overlapping extrusions are ordered nearest first" in `packages/test_harness/integration_test/feature_query_test.dart` passed on macOS, the iPhone 13 and the Pixel 4a (5G), so mln-rs handles the order of query results correctly. This document describes the defect in the C++ core, which the PR below addresses.
+
+This document describes a defect in MapLibre Native (github.com/maplibre/maplibre-native) that affected Mapigrade while it pinned FFI releases that render with the C++ core. It is the input for an upstream fix, which is separate from the OpenSpec change `add-demo-showcases`; that change found the defect and works around it in the demo. Related defects in the same project are described in [maplibre-feature-state-coalescing.md](maplibre-feature-state-coalescing.md) and [maplibre-symbol-query-feature-state.md](maplibre-symbol-query-feature-state.md).
 
 PR: https://github.com/maplibre/maplibre-native/pull/4833
 
@@ -16,15 +18,13 @@ This is a defect, not an unspecified order, for these reasons:
 - The order isn't predictable. It depends on the hashes of the layer IDs and on the standard library's hash table, so one style can give different orders on Linux and on Apple platforms, and adding a layer can change the order of the other layers.
 - MapLibre GL JS returns features of the topmost layer first, so the same style and query give a different first feature on the web and on native platforms.
 
-Mapigrade's `feature-query` spec and API docs state the order that the iOS SDK documents, so both are wrong while the defect exists.
-
 ## How we found it
 
 The demo's "Inspect features" screen queries the features at a tap with `LayerController.queryRenderedFeatures` and highlights the first feature of the result. On 2026-10-24, with the OpenFreeMap Liberty style over Nice at about zoom 16, we tapped a building that lies inside a park. The demo highlighted the park, a polygon of the source layer `park`, which Liberty draws at layer index 2, instead of the building, which Liberty draws at layer index 84 (`building-3d`, a `fill-extrusion` layer from zoom 14). We didn't record the full result of that query; we found the cause below by reading the code.
 
 ## Where the defect is
 
-Mapigrade uses MapLibre Native through MapLibre Native FFI (github.com/maplibre/maplibre-native-ffi, checked out at `/Users/dgreen/git/maplibre-native-ffi`), which vendors MapLibre Native in `third_party/maplibre-native/` at commit `254d0a872407c15e9ea4211691af0abeb7e18f16`. In that commit, the namespace and the source directory are `mln` (`src/mln/...`). On 2026-10-24, upstream `main` had the same code in `src/mln/renderer/render_orchestrator.cpp`.
+Mapigrade used MapLibre Native through MapLibre Native FFI (github.com/maplibre/maplibre-native-ffi, checked out at `/Users/dgreen/git/maplibre-native-ffi`), which vendors MapLibre Native in `third_party/maplibre-native/` at commit `254d0a872407c15e9ea4211691af0abeb7e18f16`. In that commit, the namespace and the source directory are `mln` (`src/mln/...`). On 2026-10-24, upstream `main` had the same code in `src/mln/renderer/render_orchestrator.cpp`.
 
 In `src/mln/renderer/render_orchestrator.cpp`, the public overload collects the layers into an unordered map:
 
@@ -85,9 +85,3 @@ Points to check while making the fix:
 
 - In `test/api/query.test.cpp`, add a test with a GeoJSON source of ten identical polygons, each with a property `n` from 0 to 9, and ten fill layers, where layer `i` has the filter `n == i`. `Feature` doesn't report its layer, so `n` identifies the layer that returned each feature. Choose layer IDs whose hash order differs from their style order; with ten layers, the probability that the two orders are equal by chance is negligible. Query a point inside the polygons, once without `layerIDs` and once with `layerIDs` in a shuffled order, and assert that the values of `n` are in reverse style order. Without the fix, the test fails.
 - The query render tests in `metrics/integration/query-tests/` compare `actual.json` with `expected.json` with `deepEqual`, which compares arrays in order. Run them after the fix. A test with several layers whose `expected.json` was generated from MapLibre Native's own output can fail after the fix; before updating its `expected.json`, compare the new result with GL JS's expected result for the same test.
-
-## What Mapigrade does until the fix is released
-
-- The demo's inspect screen queries each of the style's own layers with `layerIds: [id]`, sends all the queries at once, and selects the feature of the topmost layer that returns one (design D193 of `add-demo-showcases`).
-- The `feature-query` spec (requirement "Query results") and the doc comment of `LayerController.queryRenderedFeatures` in `packages/flutter_mapigrade/lib/src/layer/layer_controller.dart` state that features of the topmost style layer come first. We plan a separate Mapigrade change that corrects both to state that the order across layers is unspecified. When the pinned FFI release contains the fix, a later change restores the statement.
-- On 2026-10-24, Mapigrade pinned FFI release 0.202610.2. Mapigrade gets the fix when we pin an FFI release that vendors a MapLibre Native commit with the fix, in `packages/mapigrade/maplibre_ffi.lock`.

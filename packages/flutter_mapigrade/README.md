@@ -210,7 +210,7 @@ FlutterMap(
 )
 ```
 
-- `queryRenderedFeatures` returns the features that the displayed map frame draws near a position, those of the topmost style layer first. `queryRenderedFeaturesInRect` queries a rectangle.
+- `queryRenderedFeatures` returns the features that the displayed map frame draws near a position, those of the topmost style layer first. Features of `fill-extrusion` layers come nearest the camera first among themselves. `queryRenderedFeaturesInRect` queries a rectangle.
 - The results don't name the style layer that drew a feature. To tell layers apart, query once per group of `layerIds`.
 - To draw a feature differently, the style reads its feature state with a `["feature-state", "selected"]` expression.
 - A feature without an ID can't take feature state. A source's `promoteId` in the style gives features an ID from one of their properties.
