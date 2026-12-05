@@ -11,7 +11,7 @@ Paths are relative to `packages/mapigrade/`, except `docs/`, `scripts/` and `ope
 
 ## 2. Core (designs D333, D334)
 
-- [ ] 2.1 Make `DetachSession` in `src/core/map_texture.cpp` end a refused detach through `AbandonSession` (design D333), and report a detach that hasn't completed and end it, and a detach that completed with a failure status, through `AbandonSession` (design D334); update the comment of `DetachSession` in `src/core/map_texture.h`. Verify that the existing tests pass.
+- [x] 2.1 Make `DetachSession` in `src/core/map_texture.cpp` end a refused detach through `AbandonSession` (design D333), and report a detach that hasn't completed and end it, and a detach that completed with a failure status, through `AbandonSession` (design D334); update the comment of `DetachSession` in `src/core/map_texture.h`. Verify that the existing tests pass.
 - [ ] 2.2 Add the tests of design D335 for a refused detach, for a detach during which the service call fails, and for a detach that completes with `MLN_STATUS_TARGET_LOST`: the order of the calls, the render error, and a frame through a new session after the wake. Commit tasks 2.1 and 2.2 together and pass the core checks and the macOS checks.
 
 ## 3. Finish

@@ -331,7 +331,9 @@ class MapTexture : public std::enable_shared_from_this<MapTexture> {
   void ApplySleep(bool keep_displayed);
   void ApplyWake();
   // Map thread: detaches the session without releasing the target's buffers
-  // or surfaces, so that a new session can be attached.
+  // or surfaces, so that a new session can be attached. A detach that is
+  // refused or doesn't complete successfully abandons the session. After the
+  // return the session uses none of the target's graphics objects.
   void DetachSession();
   // Map thread: ends a session whose pending work can't complete, which a
   // detach would wait for.
