@@ -26,6 +26,7 @@ on:
       - scripts/copy_ffi_notices.sh
       - scripts/merge_notices.py
       - scripts/emulator_integration_tests.sh
+      - scripts/integration_test_runs.sh
       - .github/workflows/consumer-build.yml
   # A pull request can restore a cache that a run on main saved, but not one
   # that another pull request's run saved, so runs on main keep the Gradle
@@ -50,6 +51,7 @@ on:
       - scripts/copy_ffi_notices.sh
       - scripts/merge_notices.py
       - scripts/emulator_integration_tests.sh
+      - scripts/integration_test_runs.sh
       - .github/workflows/consumer-build.yml
   workflow_dispatch:
 
@@ -204,9 +206,9 @@ jobs:
             ~/.gradle/caches/modules-2
             ~/.gradle/wrapper/dists
           key: ${{ steps.gradle-cache.outputs.cache-primary-key }}
-      - name: Upload the logcat of failed test files
+      - name: Upload the evidence of failed test files
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: logcat
-          path: packages/test_harness/build/logcat/
+          name: android-integration-test-evidence
+          path: packages/test_harness/build/integration-test-evidence/

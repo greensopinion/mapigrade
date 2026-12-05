@@ -18,11 +18,12 @@ Design numbers continue after D351.
 ## Goals / Non-Goals
 
 **Goals:**
-- A macOS check and an iOS simulator check that a developer can rely on in place of a local run of the whole suite.
+- A macOS check that a developer can rely on in place of a local run of the whole suite on macOS.
 - A failed file's evidence in the run's artifacts, so that a failure on the runner can be analyzed without a local run.
 
 **Non-Goals:**
 - Integration tests on an iPhone, a physical Android device or an arm64 Android emulator; these stay local.
+- Integration tests on the iOS simulator in CI. The first run of this change's pull request took more than 37 minutes on the simulator, mostly in a build and start of the app for each test file. The change `faster-ci-runs` runs the test files in one build first; the change `ci-ios-simulator-integration-tests` then adds the simulator job. The iOS simulator script of D353 stays for local runs.
 - Benchmarks, memory measurements and the color check of the test harness.
 - Moving the Android emulator job out of `consumer-build.yml`, or changing its path filter beyond adding the shared script of D353.
 - Sharding test files across jobs.
@@ -30,13 +31,11 @@ Design numbers continue after D351.
 
 ## Decisions
 
-### D352. A new workflow with one job per platform
+### D352. A new workflow with a macOS job
 
-`.github/workflows/integration-tests.yml` has a `macos` job and an `ios-simulator` job on `macos-26`, triggered by `pull_request` and by `push` to `main`, both with `paths-ignore: ['**/*.md']`. GitHub skips the workflow only when every changed file matches. A `concurrency` group per workflow and ref, with `cancel-in-progress` for pull requests, cancels the run of a superseded push, as in `tests.yml`. Each job has `timeout-minutes: 90`, like the consumer build's jobs.
+`.github/workflows/integration-tests.yml` has a `macos` job on `macos-26`, triggered by `pull_request` and by `push` to `main`, with `paths-ignore: ['**/*.md']`. GitHub skips the workflow only when every changed file matches. A `concurrency` group per workflow and ref, with `cancel-in-progress` for pull requests, cancels the run of a superseded push, as in `tests.yml`. The job has `timeout-minutes: 90`, like the consumer build's jobs.
 
-The jobs run independently, so the first run on this change's pull request shows for each platform whether it works.
-
-Alternatives: adding the jobs to `tests.yml`, which the spec requires to run on every pull request without exception, and whose checks finish in minutes; adding them to `consumer-build.yml`, whose path filter skips changes to `docs/`, `.github/` other than its own file, and other files that can change behavior in a test run. A matrix over the two platforms: the platforms differ in their setup steps (simulator creation) and in the script they run, so two jobs are simpler to read.
+Alternatives: adding the job to `tests.yml`, which the spec requires to run on every pull request without exception, and whose checks finish in minutes; adding them to `consumer-build.yml`, whose path filter skips changes to `docs/`, `.github/` other than its own file, and other files that can change behavior in a test run. We first had an `ios-simulator` job in the workflow as well; see Non-Goals.
 
 ### D353. Shared run handling in one script, with a platform per script
 
@@ -58,9 +57,7 @@ Alternatives: porting the handling into the macOS script as a copy, which leaves
 
 ### D354. A new simulator per run
 
-The `ios-simulator` job creates a simulator with `xcrun simctl create` from the newest iOS runtime that the runner image has, and a device type that the job names, boots it with `xcrun simctl bootstatus <id> -b`, and passes its id to the script. The script runs one file per `flutter test` call, as on the other platforms, so that the timeout and the second run apply per file.
-
-Alternative: one of the image's existing simulators. Their names and runtimes change with image updates, and an existing simulator can have state from the image build.
+Moved to the change `ci-ios-simulator-integration-tests`, with the `ios-simulator` job.
 
 ### D355. Thresholds for CI runners from a dart-define
 
@@ -80,12 +77,12 @@ If a job fails because the platform has no Metal device that the FFI can render 
 
 ## Risks / Trade-offs
 
-- [The simulator on the runner has no usable Metal device] → D357; the macOS job runs independently.
+- [The macOS runner has no usable Metal device] → D357.
 - [Many timing thresholds fail on the runner, and their causes take long to find] → D355 requires a cause for each; a defect that needs a large fix goes into its own pull request, and this change waits for it.
 - [Tests that pass on a development machine fail intermittently on the runner] → Treated as defects, not retried. The second run of a file covers only a file in which no test finished, which means the tool didn't connect to the app.
 - [The tile and style hosts are unavailable or slow] → The check fails, as the Android job does today; we rerun the job.
-- [Four macOS jobs per pull request push reach the limit of 5 concurrent macOS jobs] → Jobs queue, and results arrive later; the concurrency group cancels the runs of superseded pushes.
-- [The runner image's Xcode or simulator runtime changes] → The job uses the image's default Xcode, as the consumer build does; a failure after an image update shows in the job's setup steps.
+- [Three macOS jobs per pull request push, with the limit of 5 concurrent macOS jobs] → Two pull requests at the same time make jobs queue, and results arrive later; the concurrency group cancels the runs of superseded pushes.
+- [The runner image's Xcode changes] → The job uses the image's default Xcode, as the consumer build does; a failure after an image update shows in the job's setup steps.
 - [The macOS window is smaller than a test's layout needs] → The first run shows it; the tests lay out widgets at least 400 logical pixels wide.
 
 ## Migration Plan

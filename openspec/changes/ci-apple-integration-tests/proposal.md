@@ -4,9 +4,9 @@ CI runs the integration tests only on an Android x86_64 emulator. The macOS and 
 
 ## What Changes
 
-- A new workflow runs the test harness's integration tests on macOS and on the iOS simulator, in one job per platform, on every pull request except those that change only Markdown files, and on every push to `main` except those that change only Markdown files.
+- A new workflow runs the test harness's integration tests on macOS, in one job, on every pull request except those that change only Markdown files, and on every push to `main` except those that change only Markdown files.
 - The macOS integration test script stops a test file that runs too long, runs a file again when no test in it finished, and saves evidence for a failed file, as the Android emulator script does.
-- An iOS simulator integration test script creates and boots a simulator and runs each test file with the same handling.
+- An iOS simulator integration test script runs each test file on a simulator with the same handling, for local runs. CI doesn't run it yet: the first run took more than 37 minutes, and the changes `faster-ci-runs` and `ci-ios-simulator-integration-tests` add the simulator job after the test files run in one build.
 - When a timing threshold of an integration test fails on a runner, we find its cause. Where the cause is the runner's speed, the test uses a threshold for CI runners; any other cause is a defect that we fix.
 - If a runner has no Metal device that the FFI can render with, we remove that platform's job and record the reason, as design D260 of `ci-unit-and-core-tests` did for the core tests.
 - `CONTRIBUTING.md` states which integration tests CI runs and which run only locally.
@@ -19,7 +19,7 @@ None.
 
 ### Modified Capabilities
 
-- `continuous-integration`: a new requirement for the macOS and iOS simulator integration tests, with a trigger that excludes pull requests and pushes that change only Markdown files; the requirement "Checks on every pull request and push to main" states that exception.
+- `continuous-integration`: a new requirement for the macOS integration tests, with a trigger that excludes pull requests and pushes that change only Markdown files; the requirement "Checks on every pull request and push to main" states that exception.
 
 ## Impact
 
@@ -28,4 +28,4 @@ None.
 - Integration tests in `packages/test_harness/integration_test/` whose timing thresholds fail on a runner, and possibly native or Dart code where such a failure is a defect.
 - The test "state is kept when switching from a dark to a light style" in `feature_query_test.dart`, which `docs/limitations.md` documents as failing on macOS.
 - `CONTRIBUTING.md`, section "Tests"; `docs/limitations.md` where a test is skipped on a platform.
-- GitHub Actions: two more macOS jobs per pull request push. The repository is public, so they don't bill, but a free account runs at most 5 macOS jobs at the same time, and a pull request then uses 4.
+- GitHub Actions: one more macOS job per pull request push. The repository is public, so it doesn't bill, but a free account runs at most 5 macOS jobs at the same time, and a pull request then uses 3.
