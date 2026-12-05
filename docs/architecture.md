@@ -216,6 +216,8 @@ Android uses the same core, C ABI and Dart API. The core has two kinds of render
 
 A refused or failed replacement is reported to Dart as a render error, and the Android target writes it to logcat.
 
+A resize closes the previous reader once none of its images is open. When the main thread resizes again before the map thread has received a window, it closes that window's reader, which has never received an image. Each reader therefore has a window generation, which the main thread increments before it creates the reader. The map thread skips a window whose generation is no longer the latest, and when creating a window surface fails, it reports the error to Dart only if the window is still the latest; the window task of the latest reader follows in the queue (design D358 of the skip-closed-android-windows change).
+
 The main thread waits for the map thread only when the maps go to sleep and at dispose; to keep these waits short, each window surface has swap interval 0, so that `eglSwapBuffers` never waits for a buffer (design D53 of the android-texture-vertical-slice change).
 
 Each `ImageReader` has a listener on a thread of its own, which passes each image to the native target (`MapTexture::OnFrameImage`). The target keeps a global reference to the image of each display slot in `ImageSlots` (`src/core/image_slots.h`), together with the images that the map thread freed, which another thread closes because the map thread makes no JNI calls, and the image that a sleep keeps; `ImageSlots` returns the images to close, and the target makes the JNI calls (design D323). It gives an image to Flutter with `pushImage`, and closes it when its slot becomes free, under the `BufferState` lock, so the three are ordered (design D135).
