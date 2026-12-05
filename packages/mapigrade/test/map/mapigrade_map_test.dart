@@ -342,4 +342,45 @@ void main() {
       expect(corners[i], displayed.worldOf(position));
     }
   });
+
+  testWidgets('the controller reports the attribution, and a listener that '
+      'rebuilds survives the map\'s removal', (tester) async {
+    final controller = MapigradeController();
+    map.attributionTexts.value = ['<a href="https://a.example">A</a>'];
+    Widget tree(bool withMap) => app(
+      Column(
+        children: [
+          ValueListenableBuilder(
+            valueListenable: controller.attribution,
+            builder: (_, entries, _) => Text(
+              entries.map((e) => e.text).join(','),
+              textDirection: TextDirection.ltr,
+            ),
+          ),
+          if (withMap)
+            Expanded(
+              child: MapigradeMap(
+                style: const StyleSource.url('https://example.com/style.json'),
+                initialCamera: initial,
+                controller: controller,
+              ),
+            ),
+        ],
+      ),
+    );
+    await tester.pumpWidget(tree(true));
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('A'), findsOneWidget);
+    expect(
+      controller.attribution.value.single.link,
+      Uri.parse('https://a.example'),
+    );
+
+    await tester.pumpWidget(tree(false));
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(controller.attribution.value, isEmpty);
+    expect(find.text('A'), findsNothing);
+  });
 }

@@ -4,6 +4,7 @@
 library;
 
 export 'src/http_header_rule.dart' show HttpHeaderRule;
+export 'src/mapigrade_attribution.dart' show MapigradeAttribution;
 export 'src/map/camera.dart'
     show
         CameraChange,

@@ -2,12 +2,14 @@
 // check that the native library is available before they call these
 // functions.
 import 'dart:async';
+import 'dart:convert';
 import 'dart:ffi' hide Size;
 import 'dart:isolate';
 import 'dart:typed_data';
 import 'dart:ui';
 
 import 'package:ffi/ffi.dart';
+import 'package:flutter/foundation.dart' show ValueListenable, ValueNotifier;
 import 'package:latlong2/latlong.dart';
 
 import 'bindings.dart';
@@ -311,6 +313,10 @@ class _FfiMapTextureController implements MapTextureController {
 
   @override
   Stream<MapEvent> get events => _events.stream;
+
+  @override
+  ValueListenable<List<String>> get attribution => _attribution;
+  final _attribution = ValueNotifier<List<String>>(const []);
 
   @override
   Stream<FrameCamera> get frames => _frames.stream;
@@ -886,6 +892,7 @@ class _FfiMapTextureController implements MapTextureController {
     _events.close();
     _frames.close();
     _readyFrames.close();
+    _attribution.dispose();
   }
 
   void _withString(String value, int Function(Pointer<Utf8>) call) {
@@ -966,6 +973,10 @@ class _FfiMapTextureController implements MapTextureController {
         _events.add(CameraSettled(settledGeneration));
       case mapTextureEventStyleResult:
         _styleCalls.complete(requestId, status, nativeMessage);
+      case mapTextureEventAttribution:
+        _attribution.value = List.unmodifiable(
+          (jsonDecode(message) as List).cast<String>(),
+        );
     }
   }
 }

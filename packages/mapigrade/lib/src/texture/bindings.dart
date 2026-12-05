@@ -29,6 +29,7 @@ const int mapTextureEventQueryResult = 6;
 const int mapTextureEventCameraTransitionEnded = 7;
 const int mapTextureEventCameraSettled = 8;
 const int mapTextureEventStyleResult = 9;
+const int mapTextureEventAttribution = 10;
 
 const int mapTextureStyleRoot = 0;
 const int mapTextureStyleLayer = 1;

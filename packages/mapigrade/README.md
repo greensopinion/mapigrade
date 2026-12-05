@@ -8,9 +8,9 @@ Renders a MapLibre map on its own thread into a Flutter `Texture` widget, throug
 
 `MapigradeMap` displays the map, with MapLibre's gestures and camera. The package also contains:
 
-- `MapigradeController`, which controls everything about a map except its camera: in this version, feature queries, feature state, and the properties of the loaded style (`MapigradeController.style`);
+- `MapigradeController`, which controls everything about a map except its camera: in this version, feature queries, feature state, the properties of the loaded style (`MapigradeController.style`), and the attribution of the loaded style (`MapigradeController.attribution`);
 - `MapigradePolylineLayer` and `MapigradePolyline`, which the map draws among the style's own layers, and `OverlayPlacement`;
-- `MapigradeMetrics`, `HttpHeaderRule`, `QueriedFeature`, and `MapigradeException` with its subclasses.
+- `MapigradeMetrics`, `HttpHeaderRule`, `QueriedFeature`, `MapigradeAttribution`, and `MapigradeException` with its subclasses.
 
 The package is pre-1.0: the API can change between 0.x releases.
 
@@ -52,9 +52,20 @@ MapigradeMap(
 Create the controllers in a `State`, and give them to the map:
 
 - `MapigradeCameraController` (`cameraController`) has the camera commands, the camera and the camera streams.
-- `MapigradeController` (`controller`) has everything else: feature queries, feature state, and the properties of the loaded style, which each style load discards, so set them again from `onStyleLoaded`.
+- `MapigradeController` (`controller`) has everything else: feature queries, feature state, the properties of the loaded style, which each style load discards, so set them again from `onStyleLoaded`, and the attribution of the loaded style.
 
 Each controller is attached to one map at a time, while that map is in the tree. A call on a controller that isn't attached, or whose map doesn't exist yet, fails with a `StateError`.
+
+## Attribution
+
+The OpenStreetMap licence and most tile providers require that the app shows their attribution. `MapigradeController.attribution` is a `ValueListenable` of the `MapigradeAttribution` entries that the sources of the loaded style require, each with a `text` and a `link`, which is an `http` or `https` URI or null. It changes when a style or a source's TileJSON has loaded, and is empty while the controller isn't attached. Show the entries with a `ValueListenableBuilder`:
+
+```dart
+ValueListenableBuilder(
+  valueListenable: controller.attribution,
+  builder: (context, entries, _) => Text(entries.map((e) => e.text).join(' · ')),
+)
+```
 
 `MapigradeCameraController.camera` is the camera of the frame that the map displayed in the last Flutter frame, with every field set. `cameraChanges` emits a `CameraChange` for each displayed frame whose camera differs from the previous one, with a `CameraChangeSource` that states whether a gesture or a command moved it. `rests` emits the camera each time it comes to rest, once per rest.
 

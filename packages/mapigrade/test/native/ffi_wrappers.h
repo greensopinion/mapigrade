@@ -31,6 +31,10 @@ std::vector<Call> Calls();
 // The names of Calls() that start with `prefix`, in order.
 std::vector<std::string> CallNames(const std::string& prefix = "");
 
+// The mln_map_list_style_sources calls since the last Reset(), which Calls()
+// leaves out.
+int SourceListCalls();
+
 // Makes the next mln_runtime_set_maximum_ambient_cache_size calls return
 // `status` without calling the FFI, until set back to MLN_STATUS_OK.
 void SetMaximumCacheSizeStatus(mln_status status);

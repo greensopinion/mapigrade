@@ -8,6 +8,7 @@
 // ignore_for_file: implementation_imports
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_map/flutter_map.dart' hide MapCamera, MapEvent;
 import 'package:flutter_map/flutter_map.dart' as fm show MapCamera;
@@ -89,6 +90,10 @@ class _FakeController implements MapTextureController {
   bool get isDisposed => _disposed;
   @override
   Stream<MapEvent> get events => _events.stream;
+
+  @override
+  ValueListenable<List<String>> get attribution => _attribution;
+  final _attribution = ValueNotifier<List<String>>(const []);
   @override
   Stream<FrameCamera> get frames => _frames.stream;
 

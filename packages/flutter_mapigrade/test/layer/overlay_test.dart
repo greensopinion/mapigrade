@@ -8,6 +8,7 @@ import 'dart:convert';
 import 'dart:isolate';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_map/flutter_map.dart' hide MapCamera, MapEvent;
 import 'package:mapigrade/src/mapigrade_exception.dart';
@@ -51,6 +52,10 @@ class _FakeController implements MapTextureController {
   Stream<FrameCamera> get readyFrames => const Stream.empty();
   @override
   Stream<MapEvent> get events => const Stream.empty();
+
+  @override
+  ValueListenable<List<String>> get attribution => _attribution;
+  final _attribution = ValueNotifier<List<String>>(const []);
   @override
   Stream<FrameCamera> get frames => const Stream.empty();
   @override

@@ -36,6 +36,7 @@ const expectedNames = {
   'MapigradeMetrics',
   'MapigradeMetricsSnapshot',
   'MapigradeController',
+  'MapigradeAttribution',
   'QueriedFeature',
   'MapigradePolyline',
   'MapigradePolylineLayer',

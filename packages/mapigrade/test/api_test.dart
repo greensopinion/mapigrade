@@ -20,6 +20,7 @@ const mainLibrary = 'package:mapigrade/mapigrade.dart';
 
 const expectedNames = {
   'MapigradeController',
+  'MapigradeAttribution',
   'MapigradeException',
   'MapigradeLoadException',
   'MapigradeRenderException',

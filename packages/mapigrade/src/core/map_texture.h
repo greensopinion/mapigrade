@@ -385,6 +385,10 @@ class MapTexture : public std::enable_shared_from_this<MapTexture> {
   // Map thread: at the hold's deadline, ends the hold and publishes the kept
   // partial frame, if there is one.
   void EndHoldAtDeadline();
+  // Map thread: emits MAP_TEXTURE_EVENT_ATTRIBUTION when a completed source
+  // list's attribution differs from the last emitted, and lists the sources
+  // when the attribution may have changed and no list is pending.
+  void SyncAttribution();
   // Map thread: runs the queued queries against the last rendered frame, with
   // no frame demand armed, and reports their results in order.
   void RunQueries();
@@ -575,6 +579,21 @@ class MapTexture : public std::enable_shared_from_this<MapTexture> {
   // Written by the query's completion, on any thread.
   std::mutex layer_list_mutex_;
   std::optional<LayerList> layer_list_;
+  // Attribution (design D325 of the add-attribution-api change). Set by
+  // OnEvents() when the attribution may have changed; the map thread lists
+  // the sources.
+  std::atomic<bool> attribution_dirty_{false};
+  // Map thread: whether a source list is pending, and the last attribution
+  // texts emitted.
+  bool attribution_list_pending_ = false;
+  std::vector<std::string> emitted_attribution_;
+  struct SourceList {
+    bool ok = false;
+    std::vector<std::string> attributions;
+  };
+  // Written by the list's completion, on any thread.
+  std::mutex attribution_list_mutex_;
+  std::optional<SourceList> attribution_list_;
   // The RejectOverlayLayers() calls that the map thread hasn't applied.
   std::mutex rejected_layers_mutex_;
   std::vector<RejectedLayers> rejected_layers_;

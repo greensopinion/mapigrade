@@ -1,0 +1,19 @@
+{
+  "version": 8,
+  "sources": {
+    "osm": {
+      "type": "geojson",
+      "attribution": "<a href=\"https://www.openstreetmap.org/copyright\">&copy; OpenStreetMap contributors</a>",
+      "data": {"type": "FeatureCollection", "features": []}
+    },
+    "tiles": {
+      "type": "vector",
+      "url": "asset://assets/attribution_tiles.json"
+    }
+  },
+  "layers": [
+    {"id": "background", "type": "background", "paint": {"background-color": "#ffffff"}},
+    {"id": "osm", "type": "line", "source": "osm"},
+    {"id": "tiles", "type": "line", "source": "tiles", "source-layer": "roads"}
+  ]
+}

@@ -62,12 +62,13 @@ void main() {
       MapigradeStyleException,
       MapigradeStyleFailure,
       MapigradeController,
+      MapigradeAttribution,
       QueriedFeature,
       MapigradePolyline,
       MapigradePolylineLayer,
       OverlayPlacement,
       MaterialApp,
       HttpHeaderRule,
-    ], hasLength(17));
+    ], hasLength(18));
   });
 }

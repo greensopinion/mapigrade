@@ -1,15 +1,21 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:ui';
 
+import 'package:flutter/foundation.dart';
+
 import 'texture/map_texture_controller.dart';
 import 'camera_projection.dart';
+import 'mapigrade_attribution.dart';
 import 'mapigrade_exception.dart';
 import 'queried_feature.dart';
 
 /// Controls everything about a map except its camera: in this version, it
-/// queries the features that the map renders, sets their feature state, and
-/// changes the properties of the loaded style through [style]. Create one, give it to a map widget, such as `MapigradeMap` through its
-/// `controller`, and call it while that widget is in the tree.
+/// queries the features that the map renders, sets their feature state,
+/// changes the properties of the loaded style through [style], and reports
+/// the attribution of the loaded style through [attribution]. Create one, give
+/// it to a map widget, such as `MapigradeMap` through its `controller`, and
+/// call it while that widget is in the tree.
 ///
 /// A controller is attached to the widget it was given to while that widget
 /// is in the tree, and to at most one widget at a time. Calls on a controller
@@ -22,6 +28,24 @@ final class MapigradeController {
   /// Sets and reads the properties of the style that the attached map has
   /// loaded.
   late final MapigradeStyle style = MapigradeStyle._(this);
+
+  /// The attribution that the sources of the attached map's loaded style
+  /// require, for the application to show on or next to the map, as the
+  /// OpenStreetMap licence and most tile providers require.
+  ///
+  /// The entries come from the `attribution` of each source of the style,
+  /// including a source's TileJSON, in the order in which the map lists its
+  /// sources. An entry equal to an earlier one is left out. Each source's
+  /// attribution HTML is split into one entry per link: see
+  /// [MapigradeAttribution].
+  ///
+  /// The value changes after a style load, and when a source's attribution
+  /// arrives after the style loaded, as when a source's TileJSON loads. While
+  /// a new style loads, the value stays that of the previous style. It is
+  /// empty while the controller is detached, and while its map hasn't loaded
+  /// a style. Listeners are notified only when the value changes.
+  ValueListenable<List<MapigradeAttribution>> get attribution => _attribution;
+  final _attribution = _AttributionNotifier();
 
   Object? _owner;
   MapTextureController? _map;
@@ -217,11 +241,63 @@ final class MapigradeController {
     return map;
   }
 
+  void _updateAttribution() => _setAttribution(deferNotification: false);
+
+  void _setAttribution({required bool deferNotification}) {
+    final map = _map;
+    final entries = <MapigradeAttribution>[];
+    if (map != null) {
+      final seen = <MapigradeAttribution>{};
+      for (final html in map.attribution.value) {
+        for (final entry in attributionEntriesOf(html)) {
+          if (seen.add(entry)) entries.add(entry);
+        }
+      }
+    }
+    if (listEquals(entries, _attribution.value)) return;
+    _attribution.set(List.unmodifiable(entries), defer: deferNotification);
+  }
+
+  // Called from the map widget's lifecycle, during a build or an unmount,
+  // where a listener's setState would fail an assertion.
+  void _setMap(MapTextureController? map) {
+    _map?.attribution.removeListener(_updateAttribution);
+    _map = map;
+    map?.attribution.addListener(_updateAttribution);
+    _setAttribution(deferNotification: true);
+  }
+
   StateError _detached() => StateError(
     _owner == null
         ? 'the MapigradeController is not attached to a map widget in the tree'
         : 'the map widget of the MapigradeController has no map',
   );
+}
+
+final class _AttributionNotifier extends ChangeNotifier
+    implements ValueListenable<List<MapigradeAttribution>> {
+  @override
+  List<MapigradeAttribution> value = const [];
+  // The value of the last notification, so that a deferred notification after
+  // which the value is back to it notifies nothing.
+  List<MapigradeAttribution> _notified = const [];
+
+  /// Sets [value], and notifies the listeners now or, with [defer], in a
+  /// microtask.
+  void set(List<MapigradeAttribution> entries, {required bool defer}) {
+    value = entries;
+    if (defer) {
+      scheduleMicrotask(_notify);
+    } else {
+      _notify();
+    }
+  }
+
+  void _notify() {
+    if (listEquals(value, _notified)) return;
+    _notified = value;
+    notifyListeners();
+  }
 }
 
 /// Sets and reads the properties of the style that a [MapigradeController]'s
@@ -511,13 +587,13 @@ void setControllerMap(
   Object owner,
   MapTextureController map,
 ) {
-  if (identical(controller._owner, owner)) controller._map = map;
+  if (identical(controller._owner, owner)) controller._setMap(map);
 }
 
 /// Detaches [controller] from [owner], if [owner] has it.
 void releaseController(MapigradeController controller, Object owner) {
   if (!identical(controller._owner, owner)) return;
   controller._owner = null;
-  controller._map = null;
+  controller._setMap(null);
   controller._worldOf = null;
 }

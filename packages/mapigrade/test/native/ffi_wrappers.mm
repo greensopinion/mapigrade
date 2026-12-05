@@ -11,6 +11,7 @@ namespace {
 
 std::mutex mutex;
 std::vector<Call> calls;
+int source_list_calls = 0;
 mln_status cache_size_status = MLN_STATUS_OK;
 mln_status runtime_create_status = MLN_STATUS_OK;
 std::string runtime_create_message;
@@ -89,6 +90,7 @@ void SetDiagnostic(mln_diagnostic* diagnostic, const std::string& message) {
 void Reset() {
   std::lock_guard lock(mutex);
   calls.clear();
+  source_list_calls = 0;
   cache_size_status = MLN_STATUS_OK;
   runtime_create_status = MLN_STATUS_OK;
   runtime_create_message.clear();
@@ -154,6 +156,11 @@ std::vector<uint32_t> EventTypes() {
 std::vector<Call> Calls() {
   std::lock_guard lock(mutex);
   return calls;
+}
+
+int SourceListCalls() {
+  std::lock_guard lock(mutex);
+  return source_list_calls;
 }
 
 std::vector<std::string> CallNames(const std::string& prefix) {
@@ -394,6 +401,16 @@ mln_status test_mln_map_set_geo_json_source_data(
   RecordStyleCall("mln_map_set_geo_json_source_data", source_id);
   return mln_map_set_geo_json_source_data(map, source_id, data, completion,
                                          out_diagnostic);
+}
+
+mln_status test_mln_map_list_style_sources(mln_map map,
+                                           const mln_completion* completion,
+                                           mln_diagnostic* out_diagnostic) {
+  {
+    std::lock_guard lock(ffi_wrappers::mutex);
+    ++ffi_wrappers::source_list_calls;
+  }
+  return mln_map_list_style_sources(map, completion, out_diagnostic);
 }
 
 mln_status test_mln_map_remove_style_source(mln_map map,

@@ -20,10 +20,6 @@ The package requires Flutter 3.47.0 and Dart 3.13.4. Many production apps use ol
 
 ## Gaps for production apps
 
-### No attribution
-
-`limitations.md` states that a product must show the OpenStreetMap attribution. Neither the layer nor `MapigradeMap` exposes the attribution of the style's sources. The demo shows attribution with `flutter_map`'s `RichAttributionWidget`, but it hard-codes the text for each style, and the example shows none. Expose the attribution of the style's sources, so that an app can show it without knowing the style, or add the demo's approach to the example and the README.
-
 ### Device coverage
 
 - Android ran on one GPU, the Adreno 620 of the Pixel 4a (5G), and on emulators. Mali and PowerVR GPUs, Samsung devices and devices with little memory weren't tested. A Firebase Test Lab matrix that runs the integration tests would cover them.

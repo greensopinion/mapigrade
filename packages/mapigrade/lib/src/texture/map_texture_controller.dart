@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 import 'dart:ui';
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:latlong2/latlong.dart';
 
 import 'map_texture_controller_ffi.dart'
@@ -935,6 +936,11 @@ abstract interface class MapTextureController {
 
   /// Style, loading, render and idle events.
   Stream<MapEvent> get events;
+
+  /// The non-empty attribution texts of the loaded style's sources, as HTML,
+  /// in the order in which the map lists its sources. Empty until the first
+  /// style with attribution has loaded.
+  ValueListenable<List<String>> get attribution;
 
   /// The camera of each frame when Flutter takes it for display, or on
   /// Android when Dart chooses it for display.

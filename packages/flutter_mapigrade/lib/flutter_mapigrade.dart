@@ -5,6 +5,7 @@ library;
 export 'package:mapigrade/mapigrade.dart'
     show
         HttpHeaderRule,
+        MapigradeAttribution,
         MapigradeController,
         MapigradeCreateException,
         MapigradeException,
