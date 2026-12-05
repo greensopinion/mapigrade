@@ -14,8 +14,8 @@
 #    <work-dir>/flutter_mapigrade. Flutter can't write the archive to a file.
 # 2. Creates the application <work-dir>/consumer_app with `flutter create`, with
 #    a path dependency on the copy of flutter_mapigrade, a dependency override
-#    that resolves mapigrade from its copy, and the example's lib/main.dart,
-#    and sets the minimum Android SDK and iOS and macOS versions that the package needs.
+#    that resolves mapigrade from its copy, the example's other dependencies
+#    and its lib/main.dart, and sets the minimum Android SDK and iOS and macOS versions that the package needs.
 #    For web it creates a second application, <work-dir>/consumer_web_app,
 #    whose lib/main.dart places MapigradeLayer only when
 #    MapigradeLayer.isSupported is true, as the package's README shows.
@@ -133,7 +133,7 @@ rm -f "$app_dir/test/widget_test.dart"
   cd "$app_dir"
   flutter pub add 'flutter_mapigrade:{"path":"../flutter_mapigrade"}' \
     'override:mapigrade:{"path":"../mapigrade"}'
-  flutter pub add flutter_map:8.3.2 latlong2:^0.10.1
+  flutter pub add flutter_map:8.3.2 latlong2:^0.10.1 url_launcher:^6.3.3
 )
 # The minimum versions of the package: iOS 15.0 and macOS 14.3. On Android the
 # app keeps Flutter's default minSdk.
