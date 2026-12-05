@@ -33,11 +33,13 @@ class ImageSlots {
   };
 
   // The listener thread, under the BufferState lock: `image` becomes the image
-  // of `slot`. Returns the deferred images to close.
+  // of `slot`. Returns the images to close: the deferred images, then the
+  // image that the slot had, if any.
   std::vector<Handle> Publish(int slot, Handle image) {
-    std::vector<Handle> deferred = TakeDeferred();
-    images_[slot] = image;
-    return deferred;
+    std::vector<Handle> to_close = TakeDeferred();
+    Handle replaced = std::exchange(images_[slot], image);
+    if (replaced != Handle{}) to_close.push_back(replaced);
+    return to_close;
   }
 
   // The platform thread, under the BufferState lock: Dart chose the frame in
