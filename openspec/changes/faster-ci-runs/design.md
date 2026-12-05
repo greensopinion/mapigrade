@@ -58,12 +58,14 @@ Alternative: run the whole bundle again, which repeats tests that passed and can
 
 A shard is a job of a matrix that runs some of a platform's test files. Each shard except the last names its files; the last shard runs every test file that no other shard names (`EXCLUDE` in the environment of the script). A new test file runs in the last shard without a change to the workflow, and no test file can be left out.
 
-| Platform | Shard | Files | Estimate |
-|---|---|---|---|
-| macOS | 1 | `map_texture_test.dart`, `polyline_layer_test.dart` (bundle) | ~7 min |
-| macOS | rest | the other files (bundle), then `engines_test.dart` with `flutter drive` | ~7 min |
-| x86_64 emulator | 1 | `map_texture_test.dart` | ~13 min |
-| x86_64 emulator | rest | the other files (bundle), `engines_test.dart` | ~10 min |
+| Platform | Shard | Files | Estimate | Measured |
+|---|---|---|---|---|
+| macOS | 1 | `map_texture_test.dart`, `polyline_layer_test.dart` (bundle) | ~7 min | 5.9 min |
+| macOS | rest | the other files (bundle), then `engines_test.dart` with `flutter drive` | ~7 min | 6.3 min |
+| x86_64 emulator | 1 | `map_texture_test.dart` | ~13 min | 16.3 min |
+| x86_64 emulator | rest | the other files (bundle), `engines_test.dart` | ~10 min | 12.7 min |
+
+The measured times are those of the run of pull request #40 on commit `d56d91f`. In that run, the last check finished 16.3 minutes after the push; on the first run of pull request #37 it was about an hour.
 
 We chose the files by the test times of the first run of pull request #37 and revise them when a shard takes more than 5 minutes longer than another shard of its platform.
 
@@ -75,12 +77,12 @@ Alternatives: shards by a hash or an index of the file name, which can't keep `m
 
 `consumer-build.yml` replaces its `macos` job with:
 
-| Job | Runner | Steps | Estimate |
-|---|---|---|---|
-| Android build | `ubuntu-24.04` | NDKs and CMake, Gradle cache, `consumer_build.sh … android` | ~10 min |
-| iOS build | `macos-26` | `consumer_build.sh … ios` | ~11 min |
-| macOS build | `macos-26` | `consumer_build.sh … macos` | ~9 min |
-| Web build | `ubuntu-24.04` | `consumer_build.sh … web`, the two Chrome tests, `fetch_ffi_release.sh` and the notices test | ~7 min |
+| Job | Runner | Steps | Estimate | Measured |
+|---|---|---|---|---|
+| Android build | `ubuntu-24.04` | NDKs and CMake, Gradle cache, `consumer_build.sh … android` | ~10 min | 5.5 min |
+| iOS build | `macos-26` | `consumer_build.sh … ios` | ~11 min | 5.9 min |
+| macOS build | `macos-26` | `consumer_build.sh … macos` | ~9 min | 9.2 min |
+| Web build | `ubuntu-24.04` | `consumer_build.sh … web`, the two Chrome tests, `fetch_ffi_release.sh` and the notices test | ~7 min | 3.5 min |
 
 The Android build needs no Mac: the emulator job already builds the test harness's APK on `ubuntu-24.04`. The Gradle cache keys get a prefix per job (`gradle-consumer-` and `gradle-harness-`), so that the two Linux jobs don't restore each other's dependencies. Each job runs `consumer_build.sh` with its own platforms, which already builds only the platforms that it is given.
 
