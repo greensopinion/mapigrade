@@ -177,6 +177,7 @@ class FakeSurfaceTarget : public SurfaceRenderTarget {
   mln_status SetTarget(mln_render_session session, const TargetSize& size,
                        const AsyncCall& call) override {
     ++set_targets;
+    if (refuse_set_target) return MLN_STATUS_INVALID_STATE;
     attached_size = size;
     texture_ = NewRenderTexture(size);
     mln_metal_borrowed_texture ring[1];
@@ -270,6 +271,9 @@ class FakeSurfaceTarget : public SurfaceRenderTarget {
   // each SetTarget as "set_target" and its completion as "set_target done",
   // in order.
   std::atomic<bool> log_calls{false};
+  // While set, SetTarget returns MLN_STATUS_INVALID_STATE without starting a
+  // replacement.
+  std::atomic<bool> refuse_set_target{false};
   std::vector<std::string> Calls() {
     std::lock_guard lock(mutex);
     return calls;
@@ -1652,6 +1656,57 @@ void SurfaceResizeGivesArmedFrameIdDuringReplacement() {
     CHECK(std::find(submitted, done, "will_render " + std::to_string(armed)) !=
           done);
   }
+  map_texture_dispose(handle);
+}
+
+// ReplaceSessionTarget from a target task, as the Android target replaces its
+// window. The task runs after the armed demand has ended, so no WillRender
+// precedes the service calls, and the replacement completes before the task
+// returns. A refused replacement is a render error.
+void TargetTaskReplacesSessionTarget() {
+  int64_t handle = CreateMap();
+  FakeSurfaceTarget* target = last_target;
+  auto owner = last_owner.lock();
+  MapTexture* texture = owner.get();
+  {
+    SurfaceDart dart(handle);
+    map_texture_resize(handle, 100, 100, 2.0);
+    REQUIRE(Settled(handle, 1));
+    REQUIRE(WaitFor([handle, target] {
+      std::lock_guard lock(target->mutex);
+      return !target->will_render.empty() &&
+             target->will_render.back() ==
+                 static_cast<uint64_t>(Stats(handle).rendered_frames) + 1;
+    }));
+    std::vector<std::string> calls_at_return;
+    owner->RunTargetTask(
+        [&](mln_render_session session, const TargetSize& size) {
+          // The task's own calls, after the end of the demand.
+          target->log_calls = true;
+          CHECK(session != MLN_HANDLE_NULL);
+          CHECK(size.physical_width == 200);
+          texture->ReplaceSessionTarget();
+          calls_at_return = target->Calls();
+        },
+        /*wait=*/true);
+    target->log_calls = false;
+    CHECK((calls_at_return ==
+           std::vector<std::string>{"set_target", "set_target done"}));
+    CHECK(target->attached_size.physical_width == 200);
+    CHECK(EventsOfType(MAP_TEXTURE_EVENT_RENDER_ERROR).empty());
+
+    target->refuse_set_target = true;
+    owner->RunTargetTask(
+        [&](mln_render_session, const TargetSize&) {
+          texture->ReplaceSessionTarget();
+        },
+        /*wait=*/true);
+    target->refuse_set_target = false;
+    auto errors = EventsOfType(MAP_TEXTURE_EVENT_RENDER_ERROR);
+    REQUIRE(errors.size() == 1);
+    CHECK(errors[0].message.rfind("set_target failed with status", 0) == 0);
+  }
+  owner.reset();
   map_texture_dispose(handle);
 }
 
@@ -4240,6 +4295,7 @@ int main(int argc, char** argv) {
       {"SurfaceTargetTaskFreesQueuedFrame", SurfaceTargetTaskFreesQueuedFrame},
       {"SurfaceResizeGivesArmedFrameIdDuringReplacement",
        SurfaceResizeGivesArmedFrameIdDuringReplacement},
+      {"TargetTaskReplacesSessionTarget", TargetTaskReplacesSessionTarget},
       {"SurfaceResetSlotsReleasesImages", SurfaceResetSlotsReleasesImages},
       {"IdleMapRendersNothing", IdleMapRendersNothing},
       {"NoRenderWhilePaused", NoRenderWhilePaused},
