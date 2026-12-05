@@ -7,11 +7,14 @@ import 'src/gallery.dart';
 import 'src/inspect/inspect_screen.dart';
 import 'src/pitch/pitch_screen.dart';
 import 'src/polylines/polyline_screen.dart';
+import 'src/screenshot/screenshot.dart';
+import 'src/screenshot/screenshot_host.dart';
 import 'src/terrain/terrain_screen.dart';
 
 void main() {
+  final screenshot = Screenshot.fromEnvironment();
   final recording = Recording.fromEnvironment();
-  runApp(DemoApp(recording: recording));
+  runApp(DemoApp(recording: recording, screenshot: screenshot));
 }
 
 final _showcases = [
@@ -48,9 +51,10 @@ final _showcases = [
 ];
 
 class DemoApp extends StatelessWidget {
-  const DemoApp({super.key, this.recording});
+  const DemoApp({super.key, this.recording, this.screenshot});
 
   final Recording? recording;
+  final Screenshot? screenshot;
 
   @override
   Widget build(BuildContext context) => MaterialApp(
@@ -58,9 +62,12 @@ class DemoApp extends StatelessWidget {
     debugShowCheckedModeBanner: false,
     theme: ThemeData(colorSchemeSeed: Colors.indigo),
     // Where the native library isn't available, the layer would draw nothing.
-    // The recording mode opens the flyover without the gallery (design D190).
+    // The recording mode opens the flyover without the gallery (design D190),
+    // and the screenshot mode one scene (design D378 of readme-screenshots).
     home: !MapigradeLayer.isSupported
         ? const _UnsupportedScreen()
+        : screenshot != null
+        ? ScreenshotHost(screenshot!)
         : recording != null
         ? FlyoverScreen(recording: recording)
         : Gallery(showcases: _showcases),

@@ -16,6 +16,12 @@ It runs on Android, iOS and macOS.
 - **It renders at or near the display's refresh rate** on the devices we tested. See the [benchmarks](https://github.com/greensopinion/mapigrade/blob/main/docs/benchmarks.md).
 - **One Dart API and one renderer** on Android, iOS and macOS.
 
+<p align="center">
+  <img src="https://raw.githubusercontent.com/greensopinion/mapigrade/main/packages/mapigrade/screenshots/pitch-and-markers.jpg" alt="San Francisco Bay at a pitch, with upright pins that scale with distance and wind arrows that lie on the water" width="30%">
+  <img src="https://raw.githubusercontent.com/greensopinion/mapigrade/main/packages/mapigrade/screenshots/terrain.jpg" alt="Vancouver and the North Shore mountains with 3D terrain and pins on the summits" width="30%">
+  <img src="https://raw.githubusercontent.com/greensopinion/mapigrade/main/packages/mapigrade/screenshots/polylines.jpg" alt="Routes through downtown New York at a pitch, drawn below the 3D buildings and the labels" width="30%">
+</p>
+
 ## Features
 
 - [A map widget](#set-the-style-and-the-initial-camera) that takes a style URL or a style JSON document, including styles and PMTiles files in Flutter assets

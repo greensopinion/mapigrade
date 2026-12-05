@@ -6,6 +6,8 @@ import 'package:mapigrade/mapigrade.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../common/panel.dart';
+import '../common/styles.dart';
+import '../screenshot/screenshot.dart';
 
 /// The camera above downtown Vancouver, looking north across Burrard Inlet
 /// to the North Shore mountains.
@@ -22,26 +24,22 @@ const _summits = [
   ('Mount Seymour', LatLng(49.3667, -122.9433)),
 ];
 
-const _liberty = 'https://tiles.openfreemap.org/styles/liberty';
-
 const _terrainSource = 'terrain';
 const _hillshadeLayer = 'terrain-hillshade';
 const _initialExaggeration = 1.3;
 
-const _attributions = [
-  ('OpenFreeMap', 'https://openfreemap.org'),
-  ('© OpenMapTiles', 'https://www.openmaptiles.org'),
-  ('© OpenStreetMap contributors', 'https://www.openstreetmap.org/copyright'),
+final _attributions = [
+  ...attributionEntriesOf(colorfulStyle),
   ('© Mapterhorn', 'https://mapterhorn.com/attribution'),
 ];
 
-/// Fetches the OpenFreeMap Liberty style and returns it as JSON with
-/// Mapterhorn's terrain and a hillshade of the terrain below Liberty's
+/// Fetches the VersaTiles Colorful style and returns it as JSON with
+/// Mapterhorn's terrain and a hillshade of the terrain below the style's
 /// buildings.
 Future<String> fetchTerrainStyle() async {
   final client = HttpClient();
   try {
-    final request = await client.getUrl(Uri.parse(_liberty));
+    final request = await client.getUrl(Uri.parse(colorfulStyle.url));
     final response = await request.close();
     if (response.statusCode != HttpStatus.ok) {
       throw HttpException('HTTP ${response.statusCode}', uri: request.uri);
@@ -55,7 +53,9 @@ Future<String> fetchTerrainStyle() async {
     };
     final layers = style['layers'] as List<dynamic>;
     final building = layers.indexWhere(
-      (layer) => (layer as Map<String, dynamic>)['id'] == 'building',
+      (layer) => ((layer as Map<String, dynamic>)['id'] as String).startsWith(
+        'building',
+      ),
     );
     layers.insert(building < 0 ? layers.length : building, {
       'id': _hillshadeLayer,
@@ -80,7 +80,10 @@ Future<String> fetchTerrainStyle() async {
 /// summits, the coordinate of a tap, and controls that change the terrain
 /// exaggeration and the hillshade through `MapigradeController.style`.
 class TerrainScreen extends StatefulWidget {
-  const TerrainScreen({super.key});
+  const TerrainScreen({super.key, this.screenshot});
+
+  /// The screenshot mode, or null (design D379 of readme-screenshots).
+  final Screenshot? screenshot;
 
   @override
   State<TerrainScreen> createState() => _TerrainScreenState();
@@ -109,6 +112,7 @@ class _TerrainScreenState extends State<TerrainScreen> {
   }
 
   void _showError(MapigradeException exception) {
+    if (widget.screenshot != null) Screenshot.fail(exception.message);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context)
@@ -122,6 +126,7 @@ class _TerrainScreenState extends State<TerrainScreen> {
   void _onStyleLoaded() {
     _setExaggeration();
     _setHillshade();
+    widget.screenshot?.ready();
   }
 
   void _setExaggeration() => _styleCall(
@@ -172,6 +177,7 @@ class _TerrainScreenState extends State<TerrainScreen> {
               style: StyleSource.json(style),
               initialCamera: _vancouver,
               controller: _controller,
+              metrics: widget.screenshot?.metrics,
               onError: _showError,
               onStyleLoaded: _onStyleLoaded,
               onTap: _onTap,
@@ -194,50 +200,57 @@ class _TerrainScreenState extends State<TerrainScreen> {
                   ? const CircularProgressIndicator()
                   : Text('The style failed to load: $_error'),
             ),
-          DemoPanel(
-            title: 'Terrain',
-            collapsible: true,
-            children: [
-              Text(
-                'Downtown Vancouver and the North Shore mountains, with '
-                'terrain from Mapterhorn. Tilt and turn with two fingers; the '
-                'pins stay on the summits.',
-                style: small,
-              ),
-              const Divider(),
-              Text(
-                'Exaggeration: ${_exaggeration.toStringAsFixed(1)}',
-                style: small,
-              ),
-              Slider(
-                value: _exaggeration,
-                max: 3,
-                divisions: 30,
-                onChanged: (value) {
-                  setState(() => _exaggeration = value);
-                  _setExaggeration();
-                },
-              ),
-              SwitchListTile(
-                dense: true,
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Hillshade'),
-                value: _hillshade,
-                onChanged: (value) {
-                  setState(() => _hillshade = value);
-                  _setHillshade();
-                },
-              ),
-              if (_tapped != null) ...[
+          if (widget.screenshot == null)
+            DemoPanel(
+              title: 'Terrain',
+              collapsible: true,
+              children: [
+                Text(
+                  'Downtown Vancouver and the North Shore mountains, with '
+                  'terrain from Mapterhorn. Tilt and turn with two fingers; the '
+                  'pins stay on the summits.',
+                  style: small,
+                ),
                 const Divider(),
-                Text('Tap: $_tapped', style: small),
+                Text(
+                  'Exaggeration: ${_exaggeration.toStringAsFixed(1)}',
+                  style: small,
+                ),
+                Slider(
+                  value: _exaggeration,
+                  max: 3,
+                  divisions: 30,
+                  onChanged: (value) {
+                    setState(() => _exaggeration = value);
+                    _setExaggeration();
+                  },
+                ),
+                SwitchListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Hillshade'),
+                  value: _hillshade,
+                  onChanged: (value) {
+                    setState(() => _hillshade = value);
+                    _setHillshade();
+                  },
+                ),
+                if (_tapped != null) ...[
+                  const Divider(),
+                  Text('Tap: $_tapped', style: small),
+                ],
               ],
-            ],
-          ),
+            ),
           const Positioned(
+            left: 4,
             right: 4,
             bottom: 4,
-            child: SafeArea(child: _Attribution()),
+            child: SafeArea(
+              child: Align(
+                alignment: Alignment.bottomRight,
+                child: _Attribution(),
+              ),
+            ),
           ),
         ],
       ),
@@ -280,6 +293,7 @@ class _Attribution extends StatelessWidget {
       borderRadius: BorderRadius.circular(4),
     ),
     child: Wrap(
+      alignment: WrapAlignment.end,
       children: [
         for (final (text, url) in _attributions)
           TextButton(

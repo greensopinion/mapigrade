@@ -6,6 +6,7 @@ import 'package:latlong2/latlong.dart';
 import '../common/panel.dart';
 import '../common/style_picker.dart';
 import '../common/styles.dart';
+import '../screenshot/screenshot.dart';
 import 'feature_panel.dart';
 import 'style_patch.dart';
 
@@ -13,10 +14,17 @@ import 'style_patch.dart';
 const _initialCenter = LatLng(43.6967, 7.2747);
 const _initialZoom = 16.0;
 
+/// The position that the screenshot mode selects the topmost feature at,
+/// below the panel.
+const _screenshotTap = Offset(110, 355);
+
 /// The inspect showcase: a tap queries the features at the tap, highlights
 /// the topmost one with feature state and shows its details (design D193).
 class InspectScreen extends StatefulWidget {
-  const InspectScreen({super.key});
+  const InspectScreen({super.key, this.screenshot});
+
+  /// The screenshot mode, or null (design D379 of readme-screenshots).
+  final Screenshot? screenshot;
 
   @override
   State<InspectScreen> createState() => _InspectScreenState();
@@ -142,6 +150,21 @@ class _InspectScreenState extends State<InspectScreen> {
     });
   }
 
+  /// In the screenshot mode, selects the feature at [_screenshotTap] through
+  /// the code path of a tap.
+  Future<void> _selectForScreenshot() async {
+    await _onTap(
+      const TapPosition(_screenshotTap, _screenshotTap),
+      _initialCenter,
+    );
+    if (_selected == null) {
+      Screenshot.fail(
+        'the inspect scene found no feature at '
+        '(${_screenshotTap.dx}, ${_screenshotTap.dy})',
+      );
+    }
+  }
+
   void _setSelected(QueriedFeature feature, bool selected) {
     if (feature.id == null) return;
     try {
@@ -159,6 +182,7 @@ class _InspectScreenState extends State<InspectScreen> {
   /// Shows [message] after the frame, because the layer can report a failure
   /// while it builds.
   void _showMessage(String message) {
+    if (widget.screenshot != null) Screenshot.fail(message);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context)
@@ -186,9 +210,12 @@ class _InspectScreenState extends State<InspectScreen> {
                 MapigradeLayer(
                   style: StyleSource.json(_styles[shown]!.json),
                   controller: _layerController,
+                  metrics: widget.screenshot?.metrics,
+                  onStyleLoaded: () =>
+                      widget.screenshot?.ready(prepare: _selectForScreenshot),
                   onError: (e) => _showMessage(e.message),
                 ),
-                attributionOf(shown),
+                attributionOf(shown, expanded: widget.screenshot != null),
               ],
             )
           else if (failure != null)
@@ -203,15 +230,19 @@ class _InspectScreenState extends State<InspectScreen> {
           DemoPanel(
             title: 'Inspect features',
             children: [
-              StylePicker(value: _style, onChanged: _load),
-              Text(
-                'Tap the map to select the topmost feature at the tap.',
-                style: theme.textTheme.bodySmall,
-              ),
-              const Divider(),
+              if (widget.screenshot == null) ...[
+                StylePicker(value: _style, onChanged: _load),
+                Text(
+                  'Tap the map to select the topmost feature at the tap.',
+                  style: theme.textTheme.bodySmall,
+                ),
+                const Divider(),
+              ],
               FeatureDetails(
                 selection: _selected,
-                hits: _hits,
+                // The screenshot shows the selection without the other hits,
+                // so that the panel leaves the map visible.
+                hits: widget.screenshot == null ? _hits : const [],
                 symbolLayerIds: shown == null
                     ? const {}
                     : _styles[shown]!.symbolLayerIds,

@@ -115,6 +115,19 @@ The iOS and Android lifecycle tests use test hooks (`package:mapigrade/src/testi
 
 The benchmark and the memory and color measurements are described, with their commands and results, in [docs/benchmarks.md](docs/benchmarks.md).
 
+## README screenshots
+
+The READMEs of `mapigrade` and `flutter_mapigrade` each show three screenshots, which pub.dev also shows on the package pages. The files are in `packages/mapigrade/screenshots/` and `packages/flutter_mapigrade/screenshots/`. `packages/demo/tool/capture_screenshots.sh` makes them without input: it builds the demo for macOS in release mode, starts it once per scene in its screenshot mode, and writes one JPEG of 780 × 1688 pixels per scene. Make them again when a change to the demo, the styles or the renderer changes what they show.
+
+Run the script from the repository root:
+
+```sh
+packages/demo/tool/capture_screenshots.sh           # every scene
+packages/demo/tool/capture_screenshots.sh terrain   # one scene
+```
+
+A run takes about 1 minute to build and about 5 s per scene. The script needs no Screen Recording permission, because the demo captures its own scene. It stops with a message that names each scene that failed, and leaves that scene's file unchanged. Look at each new file before you commit it: the scenes load their tiles from the network, and a tile that arrives late can be missing from an image.
+
 ## README video
 
 The video in the [README](README.md) is a 20 s recording of the demo's flyover on macOS. `packages/demo/tool/record_readme.sh` makes it without input: it builds the demo in release mode, starts it in its recording mode, captures the demo's window, adds a title card, and writes `packages/demo/build/readme_demo.mp4`. Make it again when a change to the demo or the styles changes what the video shows.
