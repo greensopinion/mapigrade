@@ -108,7 +108,7 @@ The map takes part in Flutter's gesture arena, so a marker's own `GestureDetecto
 
 ## Supported platforms
 
-Version 0.2.0-beta.6 uses a build of MapLibre Native FFI that MapLibre didn't publish. To try the beta, add it with its version, because pub doesn't choose a prerelease otherwise:
+To try the beta, add it with its version, because pub doesn't choose a prerelease otherwise:
 
 ```sh
 flutter pub add mapigrade:0.2.0-beta.6
@@ -122,10 +122,10 @@ flutter pub add mapigrade:0.2.0-beta.6
 
 On iOS and macOS the plugin supports Swift Package Manager only; it has no podspec. Apps built for web build with the package, but it draws no map there.
 
-The package contains no native libraries of MapLibre Native FFI. The first build on a machine downloads a build of FFI commit `f466a5b`, so it needs network access. We host the build as the assets of the GitHub release [`maplibre-native-ffi-f466a5b`](https://github.com/greensopinion/mapigrade/releases/tag/maplibre-native-ffi-f466a5b); it isn't an official MapLibre release.
+The package contains no native libraries of MapLibre Native FFI. The first build on a machine downloads them from FFI release 0.202612.2, so it needs network access:
 
-- Android: the archive `maplibre-native-c-<preset>.tar.gz` of each of the build's four Android presets, 20 to 22 MB each. Gradle checks each against the checksum that the package states.
-- iOS and macOS: `MaplibreNativeC.xcframework.zip`, 57 MB. Swift Package Manager checks it against the checksum that the package states.
+- Android: the runtime AAR `org.maplibre.nativeffi:maplibre-native-ffi-runtime-android` from Maven Central, 67 MB. The `android/build.gradle.kts` that `flutter create` writes includes `mavenCentral()` in the repositories of every project.
+- iOS and macOS: `MaplibreNativeC.xcframework.zip` from the FFI's GitHub release, 63 MB. Swift Package Manager checks it against the checksum that the package states.
 
 Gradle and Swift Package Manager cache the downloads for later builds.
 

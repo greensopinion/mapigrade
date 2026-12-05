@@ -236,6 +236,13 @@ TEST(EachGestureInputTypeIsTranslated) {
   mln_gesture_input delta_cancel =
       GestureInputOf(Input(MLN_GESTURE_INPUT_DELTA_CANCEL));
   CHECK(delta_cancel.type == MLN_GESTURE_INPUT_DELTA_CANCEL);
+  // The plugin's input has no drag decision, so the decision is empty; the
+  // FFI ignores it for a pointer that doesn't wait for one.
+  mln_gesture_input decision =
+      GestureInputOf(Input(MLN_GESTURE_INPUT_DRAG_DECISION));
+  CHECK(decision.type == MLN_GESTURE_INPUT_DRAG_DECISION &&
+        decision.data.drag_decision.id == 0 &&
+        decision.data.drag_decision.drag_action == 0);
   // A type that the FFI doesn't define is passed on for it to reject.
   mln_gesture_input unknown = GestureInputOf(Input(99));
   CHECK(unknown.type == 99 && unknown.data.pointer_down.id == 0);

@@ -127,7 +127,7 @@ To publish the video, edit `README.md` on github.com, drag `packages/demo/build/
 
 ## Build MapLibre Native FFI
 
-`packages/mapigrade/maplibre_ffi.lock` pins an FFI commit that no release contains, so the package and the repository's apps build only with a local FFI build. Release-mode builds, which take the FFI from a release through Swift Package Manager or Maven Central, fail with a message that names `scripts/build_maplibre_ffi.sh`. Once the lock names a release, a local build is optional: build one to test an FFI commit that has no release, after setting `MAPLIBRE_FFI_COMMIT` in the lock file. While it exists, the apps of the repository use it in place of the release on every platform; delete `third_party/maplibre-native-ffi/` and the manifest cache (below) to use the release again.
+`packages/mapigrade/maplibre_ffi.lock` pins an FFI release, so the package and the repository's apps build without a local FFI build: they take the FFI from the release through Swift Package Manager and Maven Central. A local build is optional: build one to test an FFI commit that has no release, after setting `MAPLIBRE_FFI_COMMIT` in the lock file. While it exists, the apps of the repository use it in place of the release on every platform; delete `third_party/maplibre-native-ffi/` and the manifest cache (below) to use the release again.
 
 ```sh
 scripts/build_maplibre_ffi.sh                  # all presets, about 10 minutes

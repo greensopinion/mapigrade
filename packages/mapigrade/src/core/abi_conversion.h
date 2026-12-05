@@ -225,6 +225,9 @@ inline mln_gesture_input GestureInputOf(const map_texture_gesture_input& input) 
       out.data.delta_end = {};
       break;
     case MLN_GESTURE_INPUT_DELTA_CANCEL:
+    // The plugin never presses with MLN_GESTURE_DRAG_DEFER, so it has no
+    // decision to send.
+    case MLN_GESTURE_INPUT_DRAG_DECISION:
       break;
   }
   return out;

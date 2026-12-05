@@ -49,7 +49,7 @@ fun ffiLockValue(key: String) =
 val ffiPin = ffiLockValue("MAPLIBRE_FFI_PIN")
 val ffiVersion = ffiLockValue("MAPLIBRE_FFI_VERSION")
 val ffiRuntime =
-    "org.maplibre.nativeffi:maplibre-native-ffi-runtime-opengl-android:$ffiVersion"
+    "org.maplibre.nativeffi:maplibre-native-ffi-runtime-android:$ffiVersion"
 
 // The FFI's Android presets and the ABI each one builds.
 val ffiPresetAbis = mapOf(

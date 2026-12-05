@@ -24,16 +24,16 @@ The package is pre-1.0: the API can change between 0.x releases. We tested it on
 flutter pub add flutter_mapigrade:0.2.0-beta.6
 ```
 
-This beta uses a build of MapLibre Native FFI that MapLibre didn't publish; see below. Without the version, pub chooses 0.1.0.
+Without the version, pub chooses 0.1.0.
 
 The package depends on [`mapigrade`](https://pub.dev/packages/mapigrade), which contains the native code and the types that the layer shares with it, such as `MapigradeController` and `MapigradePolyline`. `flutter_mapigrade` exports these types, so an application imports only `package:flutter_mapigrade/flutter_mapigrade.dart`. Both packages always have the same version.
 
 On iOS and macOS `mapigrade`'s plugin supports Swift Package Manager only; it has no podspec.
 
-The package contains no native libraries of MapLibre Native FFI. The first build on a machine downloads a build of FFI commit `f466a5b`, so it needs network access. We host the build as the assets of the GitHub release [`maplibre-native-ffi-f466a5b`](https://github.com/greensopinion/mapigrade/releases/tag/maplibre-native-ffi-f466a5b); it isn't an official MapLibre release.
+The package contains no native libraries of MapLibre Native FFI. The first build on a machine downloads them from FFI release 0.202612.2, so it needs network access:
 
-- Android: the archive `maplibre-native-c-<preset>.tar.gz` of each of the build's four Android presets, 20 to 22 MB each. Gradle checks each against the checksum that the package states.
-- iOS and macOS: `MaplibreNativeC.xcframework.zip`, 57 MB. Swift Package Manager checks it against the checksum that the package states.
+- Android: the runtime AAR `org.maplibre.nativeffi:maplibre-native-ffi-runtime-android` from Maven Central, 67 MB. The `android/build.gradle.kts` that `flutter create` writes includes `mavenCentral()` in the repositories of every project.
+- iOS and macOS: `MaplibreNativeC.xcframework.zip` from the FFI's GitHub release, 63 MB. Swift Package Manager checks it against the checksum that the package states.
 
 Gradle and Swift Package Manager cache the downloads for later builds.
 

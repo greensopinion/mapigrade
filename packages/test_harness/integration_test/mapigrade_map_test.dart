@@ -573,12 +573,12 @@ void main() {
       await b.up(timeStamp: const Duration(milliseconds: 400));
       await _settle(tester);
       // The fingers went from 100 to 200 logical pixels apart. The recognizer
-      // decides whether two fingers tilt once both have moved 2 pixels, and
-      // that first step of 2.5 pixels each doesn't zoom, so the zoom follows
-      // the spread from 105 to 200 pixels.
+      // starts a pinch once half the change of the spread passes its touch
+      // slop of 8 pixels, which the move to 117.5 pixels does, and the zoom
+      // follows the spread from the position before that move, 115 pixels.
       expect(
         map.frame(tester).camera.zoom,
-        closeTo(zoom + math.log(200 / 105) / math.ln2, 0.01),
+        closeTo(zoom + math.log(200 / 115) / math.ln2, 0.01),
       );
     });
 
