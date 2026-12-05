@@ -146,7 +146,7 @@ The demo SHALL display the latitude and longitude of the map's center, in degree
 - **THEN** the displayed center changes on every frame and the displayed zoom is 16.00
 
 ### Requirement: Attribution
-Each showcase screen SHALL show on the map the attribution that the chosen style requires, and an OpenStreetMap attribution with a link to its copyright page. For the OpenFreeMap styles the attribution SHALL name OpenFreeMap, OpenMapTiles and OpenStreetMap. A screen that draws Mapterhorn's terrain SHALL also show Mapterhorn's attribution with a link to its attribution page.
+Each showcase screen SHALL show on the map the attribution that the chosen style requires, and an OpenStreetMap attribution with a link to its copyright page. For the OpenFreeMap styles the attribution SHALL name OpenFreeMap, OpenMapTiles and OpenStreetMap. For VersaTiles Colorful the attribution SHALL name VersaTiles, ESA WorldCover 2021 and OpenStreetMap. A screen that draws Mapterhorn's terrain SHALL also show Mapterhorn's attribution with a link to its attribution page.
 
 #### Scenario: OpenFreeMap style
 - **WHEN** the style is Liberty on either showcase screen
@@ -154,7 +154,7 @@ Each showcase screen SHALL show on the map the attribution that the chosen style
 
 #### Scenario: Terrain attribution
 - **WHEN** the developer opens the "Terrain" screen
-- **THEN** the map shows the OpenFreeMap attribution and Mapterhorn's attribution, and opening the Mapterhorn entry leads to its attribution page
+- **THEN** the map shows the attribution of VersaTiles Colorful and Mapterhorn's attribution, and opening the Mapterhorn entry leads to its attribution page
 
 ### Requirement: Inspect features
 The inspect screen SHALL display the map with `MapigradeLayer` as the base layer of a `flutter_map` map, with the `flutter_map` gestures for panning, zooming and rotating enabled. A tap on the map SHALL query the features that the style's own layers draw at the tap, with `MapigradeController`'s query at a point and its default radius, and SHALL select a feature of the topmost style layer that draws a feature at the tap; the highlight layers of the requirement "Inspect highlight" SHALL NOT be queried. Among the features of that layer, the demo SHALL select the first that the query returns. The selection SHALL NOT depend on the order in which MapLibre returns the features of several layers, because MapLibre Native doesn't return them in style order (`docs/upstream-fixes/maplibre-query-result-order.md`). The screen SHALL show a panel that states the ID of the style layer that draws the selected feature, and the feature's source ID, source-layer ID, ID, geometry type, number of parts for a multi geometry, its feature state, and properties, with the properties as key and value rows sorted by key. After it sets the feature state of a newly selected feature, the demo SHALL query the selected feature's style layer again at the tap and show the feature state that this query returns, so that the panel shows `selected: true` without a second tap. For a feature of a symbol layer, the panel SHALL state that MapLibre Native doesn't return feature state for labels and icons (`docs/upstream-fixes/maplibre-symbol-query-feature-state.md`) in place of the state. Below the selected feature, the panel SHALL list the other features at the tap, topmost style layer first, each with its style layer ID, source-layer ID and ID. Choosing an entry of the list SHALL select that feature as a tap selects one, and the list SHALL then contain the other features of the same tap, including the feature that was selected before. The demo SHALL deselect the feature that was selected before by setting its feature state `selected: false`, not by removing the state, because MapLibre Native drops one of the changes when a removal and a change in one source layer arrive before the same render (`docs/upstream-fixes/maplibre-feature-state-coalescing.md`). When the newly selected feature has an ID, the demo SHALL then set the feature state `selected: true` on it. When it has no ID, the panel SHALL state that the feature has no ID and so can't be highlighted. A tap where the query returns no feature SHALL deselect the feature that was selected before and clear the panel. A query that fails SHALL show the failure's message and keep the selection. The screen SHALL state that a tap selects the topmost feature.
@@ -314,11 +314,11 @@ The screen SHALL have a control that chooses the routes' placement: "Below build
 - **THEN** the map shows Positron with the camera where it was, the four routes are drawn, and the placement is still "On top"
 
 ### Requirement: Pitch and markers
-The "Pitch and markers" screen SHALL display a `MapigradeMap`, without `flutter_map`, with every gesture of the `map-gestures` capability on. When the screen opens, the map SHALL show a mountain area in Liberty at pitch 50. The screen SHALL draw upright pins at points of interest and wind arrows that lie on the ground and point in the wind's direction, with `MapigradeMarkers`. A control SHALL turn perspective scaling of the pins on and off. A tap on the map SHALL show the tap's coordinate and the name of the topmost feature at the tap, and a long press SHALL drop a pin at its coordinate. Buttons SHALL fly the camera to a flat view and back to a pitched one. The screen SHALL show the camera's center, zoom, bearing and pitch, updated from the camera stream, and SHALL offer the styles of the requirement "Styles".
+The "Pitch and markers" screen SHALL display a `MapigradeMap`, without `flutter_map`, with every gesture of the `map-gestures` capability on. When the screen opens, the map SHALL show San Francisco Bay in Liberty at pitch 50. The screen SHALL draw upright pins at points of interest and wind arrows that lie on the water and point in the wind's direction, with `MapigradeMarkers`. A control SHALL turn perspective scaling of the pins on and off. A tap on the map SHALL show the tap's coordinate and the name of the topmost feature at the tap, and a long press SHALL drop a pin at its coordinate. Buttons SHALL fly the camera to a flat view and back to a pitched one. The screen SHALL show the camera's center, zoom, bearing and pitch, updated from the camera stream, and SHALL offer the styles of the requirement "Styles".
 
 #### Scenario: Open the screen
 - **WHEN** the developer chooses "Pitch and markers" in the gallery
-- **THEN** the map is pitched, the pins stand upright, and the wind arrows lie on the ground
+- **THEN** the map is pitched, the pins stand upright, and the wind arrows lie on the water
 
 #### Scenario: Tilt and turn
 - **WHEN** the developer tilts and turns the map with two fingers
@@ -329,7 +329,7 @@ The "Pitch and markers" screen SHALL display a `MapigradeMap`, without `flutter_
 - **THEN** the screen shows the road's coordinate and name, and a pin appears at the long-pressed place
 
 ### Requirement: Terrain
-The "Terrain" screen SHALL display a `MapigradeMap`, without `flutter_map`, with every gesture of the `map-gestures` capability on, showing OpenFreeMap Liberty with Mapterhorn's terrain (a `raster-dem` source and the style's `terrain` property) and a hillshade of it. When the screen opens, the camera SHALL be over downtown Vancouver, BC, looking north across Burrard Inlet to the North Shore mountains, at a pitch at which the mountains rise against the sky. The screen SHALL draw upright pins with `MapigradeMarkers` at the summits of North Shore mountains, such as Grouse Mountain, Mount Seymour and Cypress Mountain, each labelled with the mountain's name. A tap on the map SHALL show the tap's coordinate. The screen's panel SHALL have a slider for the terrain exaggeration, from 0 to 3, and a switch for the hillshade. Both SHALL change the loaded style through `MapigradeController.style`, without reloading the style, and the screen SHALL set both again from `onStyleLoaded`.
+The "Terrain" screen SHALL display a `MapigradeMap`, without `flutter_map`, with every gesture of the `map-gestures` capability on, showing VersaTiles Colorful (`https://tiles.versatiles.org/assets/styles/colorful/style.json`) with Mapterhorn's terrain (a `raster-dem` source and the style's `terrain` property) and a hillshade of it. When the screen opens, the camera SHALL be over downtown Vancouver, BC, looking north across Burrard Inlet to the North Shore mountains, at a pitch at which the mountains rise against the sky. The screen SHALL draw upright pins with `MapigradeMarkers` at the summits of North Shore mountains, such as Grouse Mountain, Mount Seymour and Cypress Mountain, each labelled with the mountain's name. A tap on the map SHALL show the tap's coordinate. The screen's panel SHALL have a slider for the terrain exaggeration, from 0 to 3, and a switch for the hillshade. Both SHALL change the loaded style through `MapigradeController.style`, without reloading the style, and the screen SHALL set both again from `onStyleLoaded`.
 
 #### Scenario: Open the screen
 - **WHEN** the developer chooses "Terrain" in the gallery
@@ -350,3 +350,61 @@ The "Terrain" screen SHALL display a `MapigradeMap`, without `flutter_map`, with
 #### Scenario: Hide the hillshade
 - **WHEN** the developer turns the hillshade switch off
 - **THEN** the map draws the terrain without the hillshade's shading
+
+### Requirement: Screenshot mode
+The demo SHALL have a screenshot mode on macOS, which the environment variable `MAPIGRADE_DEMO_SCREENSHOT=<scene>` turns on when the demo starts. Without the variable, the demo SHALL behave as the other requirements state. On iOS and Android the demo SHALL ignore the variable. When the variable names no scene, or is set together with `MAPIGRADE_DEMO_RECORDING_SECONDS`, the demo SHALL write the reason and the scene names to standard error and exit with a non-zero status.
+
+The scenes SHALL be:
+
+- `pitch-and-markers`: the map of the Pitch and markers showcase in the VersaTiles Colorful style, with its wind arrows and with its pins scaled with perspective, at a camera chosen for the scene's portrait size;
+- `terrain`: the map of the Terrain showcase at its initial camera, with terrain, hillshade and its summit pins;
+- `polylines`: a `MapigradeMap` of downtown New York at a pitch, with the routes of the Polylines showcase drawn below the 3D buildings and the labels;
+- `flyover`: the map of the flyover with the route, the pins and the bubble of stage 9, at a camera chosen for the scene's portrait size;
+- `layer-polylines`: the map of the Polylines showcase with its routes drawn in the map;
+- `inspect`: the map of the Inspect features showcase with one feature highlighted and its properties shown, without the list of the other features at the position.
+
+In the screenshot mode the demo SHALL:
+
+- show the scene at launch, without the gallery, without an app bar, and without the controls of the showcase, except the feature's properties in the `inspect` scene;
+- show the entries of the attribution that the scene's showcase shows, without a control that opens them;
+- lay the scene out at 390 × 844 logical pixels with a device pixel ratio of 2, whatever the size of the window and the pixel ratio of the display;
+- when the style has loaded and the map is at rest, meaning that it renders no frame for 1 s, capture the scene with `RepaintBoundary.toImage` at a pixel ratio of 2, write the image as a PNG of 780 × 1688 pixels to a file in the system's temporary directory, write the line `screenshot <path>` to standard output, and exit with status 0.
+
+The demo SHALL exit with a non-zero status and write the reason to standard error when the map isn't at rest within 30 s, or when the map reports a failure.
+
+#### Scenario: A scene is captured
+- **WHEN** the demo starts on macOS with `MAPIGRADE_DEMO_SCREENSHOT=terrain`, on a display with a device pixel ratio of 1 or of 2
+- **THEN** it shows the terrain scene without the gallery and the controls, writes a PNG of 780 × 1688 pixels that contains the map and the summit pins, writes `screenshot <path>` to standard output, and exits with status 0
+
+#### Scenario: Unknown scene
+- **WHEN** the demo starts on macOS with `MAPIGRADE_DEMO_SCREENSHOT=moon`
+- **THEN** it writes to standard error that `moon` isn't a scene, lists the scene names, and exits with a non-zero status
+
+#### Scenario: The map reports a failure
+- **WHEN** the map of a scene reports a failure before the capture, for example because the style can't be loaded
+- **THEN** the demo writes the failure to standard error and exits with a non-zero status, and writes no `screenshot` line
+
+#### Scenario: Without the variable
+- **WHEN** the demo starts without `MAPIGRADE_DEMO_SCREENSHOT`
+- **THEN** it shows the gallery, and each showcase shows its controls
+
+#### Scenario: Other platforms
+- **WHEN** the demo starts on iOS or Android with `MAPIGRADE_DEMO_SCREENSHOT` set
+- **THEN** it shows the gallery
+
+### Requirement: README screenshots
+A script in `packages/demo/tool/` SHALL make the screenshots that the READMEs show, from the screenshot mode, with no input from the user while it runs. It SHALL build the demo for macOS in release mode once, run each scene, and write one JPEG of 780 × 1688 pixels per scene: `pitch-and-markers.jpg`, `terrain.jpg` and `polylines.jpg` to `packages/mapigrade/screenshots/`, and `flyover.jpg`, `layer-polylines.jpg` and `inspect.jpg` to `packages/flutter_mapigrade/screenshots/`. With scene names as arguments it SHALL make only those. Each file SHALL be at most 600,000 bytes. The script SHALL exit with a non-zero status, name the scene and keep the existing file when a scene fails or a file is larger. It SHALL need no Screen Recording permission.
+
+The repository SHALL contain the six files. Each README SHALL show its package's three screenshots, by URLs that resolve on GitHub and on pub.dev, each with a text alternative that states what the image shows.
+
+#### Scenario: All screenshots
+- **WHEN** a developer runs the script without arguments on a Mac
+- **THEN** it writes the six JPEG files, each 780 × 1688 pixels and at most 600,000 bytes, without input from the user
+
+#### Scenario: One scene
+- **WHEN** a developer runs the script with the argument `terrain`
+- **THEN** it writes only `packages/mapigrade/screenshots/terrain.jpg`
+
+#### Scenario: A scene fails
+- **WHEN** the demo exits with a non-zero status for a scene
+- **THEN** the script exits with a non-zero status, names the scene, and leaves the scene's existing file unchanged
