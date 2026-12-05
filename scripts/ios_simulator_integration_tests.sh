@@ -6,13 +6,13 @@
 #   DEVICE=<simulator id> scripts/ios_simulator_integration_tests.sh [test-file]...
 #
 # Without test files it runs every integration_test/*_test.dart.
-# integration_test_runs.sh describes REPEAT, CI_RUNNER, the limits, the second
-# run and the evidence.
+# integration_test_runs.sh describes EXCLUDE, BUNDLE, REPEAT, CI_RUNNER, the
+# bundle, the limits, the second run and the evidence.
 #
 # The script boots the simulator if it isn't booted, and waits until it has
-# booted. Each test file runs in its own flutter test call, which installs the
-# test harness. For a failed file the script also saves the app's unified log
-# on the simulator since the file started.
+# booted. Each flutter test call installs the test harness. For a call with a
+# failed file the script also saves the app's unified log on the simulator
+# since the call started.
 set -uo pipefail
 
 # shellcheck source=scripts/integration_test_runs.sh
@@ -34,7 +34,7 @@ start_file() {
 }
 
 test_file_command() {
-  flutter test -v "$1" -d "$device" --file-reporter "json:$2" \
+  flutter test -v "$1" -d "$device" --reporter json \
     ${flutter_defines[@]+"${flutter_defines[@]}"}
 }
 

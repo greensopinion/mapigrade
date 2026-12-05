@@ -26,6 +26,7 @@ on:
       - scripts/copy_ffi_notices.sh
       - scripts/merge_notices.py
       - scripts/emulator_integration_tests.sh
+      - scripts/integration_test_results.py
       - scripts/integration_test_runs.sh
       - .github/workflows/consumer-build.yml
   # A pull request can restore a cache that a run on main saved, but not one
@@ -51,6 +52,7 @@ on:
       - scripts/copy_ffi_notices.sh
       - scripts/merge_notices.py
       - scripts/emulator_integration_tests.sh
+      - scripts/integration_test_results.py
       - scripts/integration_test_runs.sh
       - .github/workflows/consumer-build.yml
   workflow_dispatch:
@@ -59,10 +61,13 @@ permissions:
   contents: read
 
 jobs:
-  macos:
-    name: Android, iOS, macOS and web builds
-    runs-on: macos-26
-    timeout-minutes: 90
+  # The consumer build runs as one job per platform, so that the builds run at
+  # the same time; Android and web need no Mac (design D363 of the
+  # faster-ci-runs change).
+  android:
+    name: Android build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -89,7 +94,8 @@ jobs:
           exit 1
       # Maven Central answers runners with HTTP 429 at times, and Gradle doesn't
       # retry it. With the dependencies of an earlier run restored, Gradle
-      # requests only those that changed since.
+      # requests only those that changed since. The emulator job has its own
+      # cache, with the test harness's dependencies.
       - name: Restore Gradle's dependency cache
         id: gradle-cache
         uses: actions/cache/restore@v4
@@ -97,10 +103,10 @@ jobs:
           path: |
             ~/.gradle/caches/modules-2
             ~/.gradle/wrapper/dists
-          key: gradle-${{ runner.os }}-${{ hashFiles('pubspec.lock', 'packages/mapigrade/android/build.gradle.kts', 'packages/mapigrade/maplibre_ffi.lock', 'packages/test_harness/android/**/*.kts', 'packages/test_harness/android/gradle/wrapper/gradle-wrapper.properties', '.github/workflows/consumer-build.yml') }}
-          restore-keys: gradle-${{ runner.os }}-
+          key: gradle-consumer-${{ runner.os }}-${{ hashFiles('pubspec.lock', 'packages/mapigrade/android/build.gradle.kts', 'packages/mapigrade/maplibre_ffi.lock', 'packages/test_harness/android/**/*.kts', 'packages/test_harness/android/gradle/wrapper/gradle-wrapper.properties', '.github/workflows/consumer-build.yml') }}
+          restore-keys: gradle-consumer-${{ runner.os }}-
       - name: Build the consumer application
-        run: scripts/consumer_build.sh "$RUNNER_TEMP/consumer" android ios macos
+        run: scripts/consumer_build.sh "$RUNNER_TEMP/consumer" android
       # A Gradle daemon process that is still running holds the cache's lock file.
       - name: Stop Gradle
         if: steps.gradle-cache.outputs.cache-hit != 'true'
@@ -115,6 +121,38 @@ jobs:
             ~/.gradle/caches/modules-2
             ~/.gradle/wrapper/dists
           key: ${{ steps.gradle-cache.outputs.cache-primary-key }}
+
+  apple:
+    name: ${{ matrix.name }} build
+    runs-on: macos-26
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: ios
+            name: iOS
+          - platform: macos
+            name: macOS
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.47.5
+          channel: stable
+      - name: Build the consumer application
+        run: scripts/consumer_build.sh "$RUNNER_TEMP/consumer" ${{ matrix.platform }}
+
+  web:
+    name: Web build and tests without the native library
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.47.5
+          channel: stable
       # The package has no native library on web (design D164 of the
       # web-build-compatibility change).
       - name: Build the consumer application for web
@@ -134,9 +172,22 @@ jobs:
   # The Android emulator on Apple-silicon Macs runs arm64 system images only, so
   # the x86_64 libraries run on a Linux runner with KVM.
   android-x86_64:
-    name: Integration tests on an x86_64 emulator
+    name: Integration tests on an x86_64 emulator (${{ matrix.shard }})
     runs-on: ubuntu-24.04
     timeout-minutes: 90
+    # The test files run in two shards; the rest shard runs every file that the
+    # other doesn't name, so that a new test file runs without a change here
+    # (design D362 of the faster-ci-runs change).
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shard: '1'
+            files: integration_test/map_texture_test.dart
+            exclude: ''
+          - shard: rest
+            files: ''
+            exclude: integration_test/map_texture_test.dart
     steps:
       - uses: actions/checkout@v4
       - name: Enable KVM
@@ -176,8 +227,8 @@ jobs:
           path: |
             ~/.gradle/caches/modules-2
             ~/.gradle/wrapper/dists
-          key: gradle-${{ runner.os }}-${{ hashFiles('pubspec.lock', 'packages/mapigrade/android/build.gradle.kts', 'packages/mapigrade/maplibre_ffi.lock', 'packages/test_harness/android/**/*.kts', 'packages/test_harness/android/gradle/wrapper/gradle-wrapper.properties', '.github/workflows/consumer-build.yml') }}
-          restore-keys: gradle-${{ runner.os }}-
+          key: gradle-harness-${{ runner.os }}-${{ hashFiles('pubspec.lock', 'packages/mapigrade/android/build.gradle.kts', 'packages/mapigrade/maplibre_ffi.lock', 'packages/test_harness/android/**/*.kts', 'packages/test_harness/android/gradle/wrapper/gradle-wrapper.properties', '.github/workflows/consumer-build.yml') }}
+          restore-keys: gradle-harness-${{ runner.os }}-
       # The checkout has no local FFI build, so the test harness uses the FFI
       # release from Maven Central.
       - name: Run the integration tests
@@ -189,7 +240,7 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -no-snapshot -noaudio -no-boot-anim -gpu swiftshader_indirect
           working-directory: packages/test_harness
-          script: ../../scripts/emulator_integration_tests.sh
+          script: EXCLUDE='${{ matrix.exclude }}' ../../scripts/emulator_integration_tests.sh ${{ matrix.files }}
       # A Gradle daemon process that is still running holds the cache's lock file.
       - name: Stop Gradle
         if: always() && steps.gradle-cache.outputs.cache-hit != 'true' && hashFiles('packages/test_harness/build/app/outputs/flutter-apk/app-debug.apk') != ''
@@ -206,9 +257,12 @@ jobs:
             ~/.gradle/caches/modules-2
             ~/.gradle/wrapper/dists
           key: ${{ steps.gradle-cache.outputs.cache-primary-key }}
-      - name: Upload the evidence of failed test files
-        if: failure()
+      # The evidence of a test file that ran a second time is kept also when the
+      # second run passed (design D364 of the faster-ci-runs change).
+      - name: Upload the evidence of failed test files and second runs
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: android-integration-test-evidence
+          name: android-integration-test-evidence-${{ matrix.shard }}
           path: packages/test_harness/build/integration-test-evidence/
+          if-no-files-found: ignore

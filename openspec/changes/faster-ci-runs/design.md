@@ -44,13 +44,13 @@ Alternatives: `flutter test` with several files, which builds and installs the a
 
 ### D361. Run handling per bundle
 
-The limits of D353 apply to a call, and the 8-minute limit counts from the last test result, not only from the start: a call is stopped when no test has finished for 8 minutes. A call is stopped after 45 minutes; the 25 minutes of D353 were for one file. After a call that fails or is stopped, the script reads the test results that the tool printed and sorts the files of the bundle:
+The limits of D353 apply to a call, and the 8-minute limit counts from the last test result, not only from the start: a call is stopped when no test has finished for 8 minutes. A call is stopped after 45 minutes; the 25 minutes of D353 were for one file. The script runs `flutter test` with the JSON reporter on standard output, which prints each test's start and result as it happens, and `scripts/integration_test_results.py` prints those events as people read them; the file reporter of D353 writes its results only when the call ends. After a call that fails or is stopped, the script reads the events and sorts the files of the bundle:
 
-- a file with a failed test, or with the test that was running when the call was stopped: failed;
-- a file in which no test finished: runs again in its own call, as the second run of D353;
+- a file with a failed test or a failed set-up or tear-down, or with a test that was running when the call ended while another test of the file had passed: failed;
+- a file in which no test passed or failed, including one whose first test was running when the call was stopped: runs again in its own call, as the second run of D353;
 - the other files: passed.
 
-A bundle that fails to build or start therefore falls back to one call per file, with the same second run as today. A crash in one file reruns the files that the crash kept from running.
+A test fails only with an error event. When the app ends, the tool reports each test that hadn't run as an error without an error event, and each skipped test as skipped, so neither counts as passed or failed. A bundle that fails to build or start therefore falls back to one call per file, with the same second run as today. A crash in one file reruns the files that the crash kept from running.
 
 Alternative: run the whole bundle again, which repeats tests that passed and can repeat a crash.
 

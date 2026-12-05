@@ -7,12 +7,12 @@
 #
 # Without arguments it runs every integration_test/*_test.dart. DEVICE=<id>
 # selects another device than emulator-5554. integration_test_runs.sh describes
-# REPEAT, CI_RUNNER, the limits, the second run and the evidence.
+# EXCLUDE, BUNDLE, REPEAT, CI_RUNNER, the bundle, the limits, the second run and
+# the evidence.
 #
-# The script first waits until the device shows no lock screen. Each test file
-# runs in its own flutter test call, which installs the test harness's APK.
-# For a failed file the script also saves the logcat, and the lock screen and
-# power state.
+# The script first waits until the device shows no lock screen. Each flutter
+# test call installs the test harness's APK. For a call with a failed file the
+# script also saves the logcat, and the lock screen and power state.
 set -uo pipefail
 
 # shellcheck source=scripts/integration_test_runs.sh
@@ -51,7 +51,7 @@ start_file() {
 }
 
 test_file_command() {
-  flutter test -v "$1" -d "$device" --file-reporter "json:$2" \
+  flutter test -v "$1" -d "$device" --reporter json \
     ${flutter_defines[@]+"${flutter_defines[@]}"}
 }
 
