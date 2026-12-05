@@ -1441,6 +1441,69 @@ void main() {
     expect(frame.scaleFactor, ratio);
   });
 
+  // Resizes without a frame in between queue several windows on Android
+  // before the map thread receives the first; the later resizes close the
+  // readers of the earlier windows (design D358 of the
+  // skip-closed-android-windows change).
+  testWidgets('resizes in quick succession report no render error', (
+    tester,
+  ) async {
+    final controller = await MapTextureController.create(
+      pixelRatio: tester.view.devicePixelRatio,
+      copyFree: copyFree,
+    );
+    controllers.add(controller);
+    final view = viewSize();
+    Size sizeOf(int burst, int i) => Size(
+      (view.width * (0.3 + 0.1 * i)).floorToDouble() + burst,
+      (view.height * (0.2 + 0.1 * i)).floorToDouble() + burst,
+    );
+    final size = ValueNotifier(sizeOf(0, 4));
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Align(
+          alignment: Alignment.topLeft,
+          child: ValueListenableBuilder<Size>(
+            valueListenable: size,
+            builder: (context, s, _) => SizedBox.fromSize(
+              size: s,
+              child: MapTextureView(controller: controller),
+            ),
+          ),
+        ),
+      ),
+    );
+    final loaded = waitFor<StyleLoaded>(controller.events, (_) => true);
+    controller.loadStyleJson(colorStyle('#336699'));
+    await loaded;
+    final errors = <RenderError>[];
+    final sub = controller.events
+        .where((e) => e is RenderError)
+        .cast<RenderError>()
+        .listen(errors.add);
+    addTearDown(sub.cancel);
+    final ratio = tester.view.devicePixelRatio;
+    for (var burst = 1; burst <= 20; burst++) {
+      // The view resizes the map to the burst's last size when it is built.
+      for (var i = 0; i < 4; i++) {
+        controller.resize(sizeOf(burst, i), ratio);
+      }
+      size.value = sizeOf(burst, 4);
+      final physical = Size(
+        (size.value.width * ratio).roundToDouble(),
+        (size.value.height * ratio).roundToDouble(),
+      );
+      final frame = waitFor<FrameCamera>(
+        controller.frames,
+        (f) => f.physicalSize == physical,
+      );
+      await tester.pump();
+      await frame;
+    }
+    expect(errors.map((e) => e.message), isEmpty);
+  });
+
   // Before the fixes in docs/flutter-texture-cache-followup.md, almost every
   // display buffer replaced by a resize stayed alive until the map was
   // disposed. Flutter's own texture cache keeps them during a burst of
