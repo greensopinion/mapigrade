@@ -52,6 +52,8 @@ namespace {
 
 #define LOGE(...) \
   __android_log_print(ANDROID_LOG_ERROR, "mapigrade", __VA_ARGS__)
+#define LOGW(...) \
+  __android_log_print(ANDROID_LOG_WARN, "mapigrade", __VA_ARGS__)
 
 // Set by JNI_OnLoad and nativeInit; the references are global.
 JavaVM* java_vm = nullptr;
@@ -325,31 +327,36 @@ class AndroidSurfaceTarget : public SurfaceRenderTarget {
  private:
   // Main thread. Creates a reader of the requested size and sends its
   // surface to the map thread. Before the first resize there is no size.
+  // MapSurface.resize closes the previous reader, so the generation that
+  // makes the previous window stale is incremented first (design D358 of the
+  // skip-closed-android-windows change).
   void CreateReader() {
     if (requested_width_ == 0 || requested_height_ == 0) return;
     JNIEnv* env = Env();
     if (env == nullptr || map_surface_ == nullptr) return;
+    uint64_t generation = ++window_generation_;
     jobject surface = env->CallObjectMethod(
         map_surface_, map_surface_resize, static_cast<jint>(requested_width_),
         static_cast<jint>(requested_height_));
     if (CheckException(env, "MapSurface.resize") || surface == nullptr) {
       return;
     }
-    SendWindow(WindowFromSurface(env, surface));
+    SendWindow(WindowFromSurface(env, surface), generation);
     env->DeleteLocalRef(surface);
   }
 
   // Main thread. Queues the replacement of the window for the map thread. If
   // the map thread stops first, the task is dropped and releases the window.
-  void SendWindow(WindowRef window) {
+  void SendWindow(WindowRef window, uint64_t generation) {
     if (window == nullptr) {
       LOGE("ANativeWindow_fromSurface returned null");
       return;
     }
     if (auto owner = owner_.lock()) {
       owner->RunTargetTask(
-          [this, window](mln_render_session session, const TargetSize&) {
-            ReplaceWindow(window, session);
+          [this, window, generation](mln_render_session session,
+                                     const TargetSize&) {
+            ReplaceWindow(window, generation, session);
           },
           /*wait=*/false);
     }
@@ -359,13 +366,24 @@ class AndroidSurfaceTarget : public SurfaceRenderTarget {
   // present through it. Afterwards the window surface that no session uses
   // is destroyed and its window released: the previous one, or the new one
   // if the session refused the replacement (design D331 of the
-  // report-failed-target-replacement change).
-  void ReplaceWindow(WindowRef window, mln_render_session session) {
+  // report-failed-target-replacement change). A window of an older
+  // `generation` is skipped: a later reader replaced its reader, which may be
+  // closed, and the window task of the later reader follows (design D358 of
+  // the skip-closed-android-windows change).
+  void ReplaceWindow(WindowRef window, uint64_t generation,
+                     mln_render_session session) {
+    if (generation != window_generation_) return;
     if (!EnsureDisplay()) return;
     EGLSurface surface =
         eglCreateWindowSurface(display_, config_, window.get(), nullptr);
     if (surface == EGL_NO_SURFACE) {
-      Report(EglError("eglCreateWindowSurface"));
+      std::string error = EglError("eglCreateWindowSurface");
+      // The reader may have been closed after the check above.
+      if (generation == window_generation_) {
+        Report(error);
+      } else {
+        LOGW("%s for a replaced window", error.c_str());
+      }
       return;
     }
     SetNonBlockingSwap(surface);
@@ -495,6 +513,9 @@ class AndroidSurfaceTarget : public SurfaceRenderTarget {
   uint32_t requested_height_ = 0;
   // Whether WillSleep() released the reader.
   bool released_ = false;
+
+  // Incremented on the main thread for each reader, read on the map thread.
+  std::atomic<uint64_t> window_generation_{0};
 
   // Map thread.
   EGLDisplay display_ = EGL_NO_DISPLAY;

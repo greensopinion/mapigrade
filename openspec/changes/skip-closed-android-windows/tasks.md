@@ -10,7 +10,7 @@ Paths are relative to `packages/mapigrade/`, except `docs/`, `scripts/` and `ope
 
 ## 2. Android (design D358)
 
-- [ ] 2.1 In `android/src/main/cpp/map_texture_android.cpp`, add the window generation to `AndroidSurfaceTarget`: `CreateReader` increments it before `MapSurface.resize` and passes the value through `SendWindow` to `ReplaceWindow`; `ReplaceWindow` returns without creating a surface for an older generation, and after a failed `eglCreateWindowSurface` reports the render error only for the current generation and otherwise writes a `LOGW`. Update the comments of `CreateReader`, `SendWindow` and `ReplaceWindow`. Verify that the core checks pass and that the test of task 1.1 passes on the emulator.
+- [x] 2.1 In `android/src/main/cpp/map_texture_android.cpp`, add the window generation to `AndroidSurfaceTarget`: `CreateReader` increments it before `MapSurface.resize` and passes the value through `SendWindow` to `ReplaceWindow`; `ReplaceWindow` returns without creating a surface for an older generation, and after a failed `eglCreateWindowSurface` reports the render error only for the current generation and otherwise writes a `LOGW`. Update the comments of `CreateReader`, `SendWindow` and `ReplaceWindow`. Verify that the core checks pass and that the test of task 1.1 passes on the emulator.
 - [ ] 2.2 Run the emulator checks and verify that they pass. Commit tasks 2.1 and 2.2 together.
 
 ## 3. Finish
