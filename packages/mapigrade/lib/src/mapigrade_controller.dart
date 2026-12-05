@@ -70,9 +70,13 @@ final class MapigradeController {
   /// layer drew each feature; to tell layers apart, query once per group of
   /// layer IDs.
   ///
-  /// Completes with the features, those of the topmost style layer first, or
-  /// with a [MapigradeQueryException] when MapLibre rejects the query. Queries
-  /// complete in the order they were called. With a negative [radius], or a
+  /// Completes with the features, those of the topmost style layer first, also
+  /// when [layerIds] lists the layers in another order, or with a
+  /// [MapigradeQueryException] when MapLibre rejects the query. Features of
+  /// `fill-extrusion` layers are an exception: among themselves they come
+  /// nearest the camera first, and each comes after the features of the
+  /// layers above its own layer. Queries complete in the order they were
+  /// called. With a negative [radius], or a
   /// [filter] that isn't a JSON value, the `Future` completes with an
   /// [ArgumentError].
   Future<List<QueriedFeature>> queryRenderedFeatures(
@@ -124,7 +128,9 @@ final class MapigradeController {
   /// ID, for example when switching between a light and a dark style.
   ///
   /// Returns without waiting for the map. A later displayed map frame shows
-  /// the change, and a later query returns it. Throws an [ArgumentError] for
+  /// the change, and a later query returns it. Calls to this method and to
+  /// [removeFeatureState] take effect in the order they were made, also when
+  /// several reach the map before the same frame. Throws an [ArgumentError] for
   /// an empty [sourceId], an [id] that is null or not as above, or a [state]
   /// that isn't encodable as JSON.
   void setFeatureState({

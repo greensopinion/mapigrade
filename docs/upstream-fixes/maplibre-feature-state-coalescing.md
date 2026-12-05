@@ -1,6 +1,8 @@
 # MapLibre Native: feature state changes aren't drawn when a removal is queued before the same render
 
-This document describes a defect in MapLibre Native (github.com/maplibre/maplibre-native) that affects Mapigrade. It is the input for an upstream fix, which is separate from the OpenSpec change `add-demo-showcases`; that change found the defect and works around it in the demo. Related defects in the same project are described in [maplibre-query-result-order.md](maplibre-query-result-order.md) and [maplibre-symbol-query-feature-state.md](maplibre-symbol-query-feature-state.md).
+> **Not a defect of the FFI that Mapigrade pins.** Since 0.2.0-beta.1, Mapigrade pins MapLibre Native FFI builds that render with mln-rs, not with MapLibre Native's C++ core. On 2026-12-05, with FFI release 0.202612.2 (mln-rs `91a4796`), the integration tests "moving a selection before one render draws the new one", "a removal and then a change of one feature before one render apply in call order", "two key removals in one source layer before one render both apply", "removing the state of a source and then changing a feature before one render draws the change" in `packages/test_harness/integration_test/feature_query_test.dart` passed on macOS, the iPhone 13 and the Pixel 4a (5G), so mln-rs handles feature state calls that reach the map before the same render correctly. This document describes the defect in the C++ core, which the PR below addresses.
+
+This document describes a defect in MapLibre Native (github.com/maplibre/maplibre-native) that affected Mapigrade while it pinned FFI releases that render with the C++ core. It is the input for an upstream fix, which is separate from the OpenSpec change `add-demo-showcases`; that change found the defect and works around it in the demo. Related defects in the same project are described in [maplibre-query-result-order.md](maplibre-query-result-order.md) and [maplibre-symbol-query-feature-state.md](maplibre-symbol-query-feature-state.md).
 
 PR: https://github.com/maplibre/maplibre-native/pull/4835
 
@@ -27,7 +29,7 @@ We found the cause below by reading the code; it explains each symptom.
 
 ## Where the defect is
 
-Mapigrade uses MapLibre Native through MapLibre Native FFI (github.com/maplibre/maplibre-native-ffi, checked out at `/Users/dgreen/git/maplibre-native-ffi`), which vendors MapLibre Native in `third_party/maplibre-native/` at commit `254d0a872407c15e9ea4211691af0abeb7e18f16`. In that commit, the namespace and the source directory are `mln` (`src/mln/...`). On 2026-10-24, upstream `main` had the same `src/mln/renderer/source_state.cpp` as the vendored copy.
+Mapigrade used MapLibre Native through MapLibre Native FFI (github.com/maplibre/maplibre-native-ffi, checked out at `/Users/dgreen/git/maplibre-native-ffi`), which vendors MapLibre Native in `third_party/maplibre-native/` at commit `254d0a872407c15e9ea4211691af0abeb7e18f16`. In that commit, the namespace and the source directory are `mln` (`src/mln/...`). On 2026-10-24, upstream `main` had the same `src/mln/renderer/source_state.cpp` as the vendored copy.
 
 `SourceFeatureState` (`src/mln/renderer/source_state.cpp`, `source_state.hpp`) keeps three maps from source-layer ID to feature ID to state: `currentStates`, the state that the tiles have; `stateChanges`, changes queued by `updateState`; and `deletedStates`, removals queued by `removeState`. In `deletedStates`, an empty map for a source layer means "remove all state of the source layer", and an empty state for a feature means "remove all state of the feature". `RenderTileSource::prepare` (`src/mln/renderer/sources/render_tile_source.cpp`) calls `coalesceChanges` once per prepare. `coalesceChanges` applies the queued operations to `currentStates`, clears the queues, and passes a `LayerFeatureStates changes` map to every tile. `GeometryTile::setFeatureState` (`src/mln/tile/geometry_tile.cpp`) updates the buckets only for the features that `changes` lists under their source layer.
 
@@ -95,9 +97,3 @@ The render tests in `metrics/integration/render-tests/feature-state/` and `remov
   - remove all state of the source layer, then set key of P: P has the key and no other feature has state.
 - A render test like `remove-feature-state/vector-source` with two features of one source layer, whose operations are `removeFeatureState` of one and `setFeatureState` of the other without a `wait` between them, and an expected image that shows the second feature in its changed color.
 - `test/map/map.test.cpp` has `TEST(Map, FeatureStateChangesRenderedStyle)`, which exercises set, render and remove; a variant that sets and removes before one render covers the full path through the renderer.
-
-## What Mapigrade does until the fix is released
-
-- The demo's inspect screen deselects with `setFeatureState(selected: false)` instead of `removeFeatureState`, so a selection change queues only changes, which `coalesceChanges` merges correctly (design D193 of `add-demo-showcases`).
-- `LayerController.removeFeatureState` passes removals to the FFI's `mln_map_remove_feature_state` without delay, so the defect affects an application that removes and sets state in one source layer before the next render. The `feature-query` spec (requirement "Feature state") states that a later displayed map frame shows the effect of each change; we plan a separate Mapigrade change that states this limitation in the spec and in the doc comment of `removeFeatureState`, together with the corrections for the other two defects.
-- Mapigrade gets the fix when we pin an FFI release that vendors a MapLibre Native commit with the fix, in `packages/mapigrade/maplibre_ffi.lock`.

@@ -44,26 +44,6 @@ void main() {
     expect(find.text('{"selected":true}'), findsOneWidget);
   });
 
-  testWidgets('states that labels have no state', (tester) async {
-    await tester.pumpWidget(
-      const MaterialApp(
-        home: Scaffold(
-          body: SizedBox(
-            width: 300,
-            child: FeatureDetails(
-              selection: (
-                layerId: 'poi_r1',
-                feature: QueriedFeature(id: 7, sourceId: 's'),
-              ),
-              symbolLayerIds: {'poi_r1'},
-            ),
-          ),
-        ),
-      ),
-    );
-    expect(find.text('not returned for labels and icons'), findsOneWidget);
-  });
-
   test('describes geometries', () {
     expect(describeGeometry(const {}), 'none');
     expect(

@@ -36,7 +36,8 @@ final class QueriedFeature {
   /// layers, such as a GeoJSON source.
   final String? sourceLayerId;
 
-  /// The feature's feature state, empty when none is set.
+  /// The feature's feature state, empty when none is set. Features of every
+  /// layer type have it, including labels and icons.
   final Map<String, Object?> state;
 
   @override

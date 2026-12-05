@@ -23,6 +23,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:test_harness/feature_query_style.dart';
+import 'package:test_harness/query_order_style.dart';
 
 // Narrower than every phone screen, so that the map has this size there too.
 const _size = Size(360, 280);
@@ -553,6 +554,197 @@ void main() {
       await expectColor(tester, map, east, lightDefaultColor);
       await expectColor(tester, map, west, selectedColor);
       expect((await highlightAt(map, west)).state, {'selected': true});
+    });
+
+    // Calls that reach the map before the same render (design D354 of the
+    // feature-query-defect-tests change): while rendering is paused, the map
+    // applies the calls and renders nothing. The wait lets the map thread
+    // apply every call before rendering resumes.
+    Future<void> beforeOneRender(void Function() calls) async {
+      setRenderingPausedForTesting(true);
+      try {
+        calls();
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+      } finally {
+        setRenderingPausedForTesting(false);
+      }
+    }
+
+    void select(_Map map, int id) => map.controller.setFeatureState(
+      sourceId: 'highlights',
+      id: id,
+      state: {'selected': true},
+    );
+
+    testWidgets('moving a selection before one render draws the new one', (
+      tester,
+    ) async {
+      final map = await _show(tester);
+      select(map, 10);
+      await expectColor(tester, map, west, selectedColor);
+
+      await beforeOneRender(() {
+        map.controller.removeFeatureState(
+          sourceId: 'highlights',
+          id: 10,
+          key: 'selected',
+        );
+        select(map, 11);
+      });
+      await expectColor(tester, map, east, selectedColor);
+      await expectColor(tester, map, west, lightDefaultColor);
+    });
+
+    testWidgets('a removal and then a change of one feature before one render '
+        'apply in call order', (tester) async {
+      final map = await _show(tester);
+      map.controller.setFeatureState(
+        sourceId: 'highlights',
+        id: 10,
+        state: {'other': 1},
+      );
+      expect((await highlightAt(map, west)).state, {'other': 1});
+      expect(await map.pixelAt(map.at(west)), lightDefaultColor);
+
+      await beforeOneRender(() {
+        map.controller.removeFeatureState(sourceId: 'highlights', id: 10);
+        select(map, 10);
+      });
+      await expectColor(tester, map, west, selectedColor);
+      expect((await highlightAt(map, west)).state, {'selected': true});
+    });
+
+    testWidgets('two key removals in one source layer before one render both '
+        'apply', (tester) async {
+      final map = await _show(tester);
+      select(map, 10);
+      select(map, 11);
+      await expectColor(tester, map, west, selectedColor);
+      await expectColor(tester, map, east, selectedColor);
+
+      await beforeOneRender(() {
+        for (final id in [10, 11]) {
+          map.controller.removeFeatureState(
+            sourceId: 'highlights',
+            id: id,
+            key: 'selected',
+          );
+        }
+      });
+      await expectColor(tester, map, west, lightDefaultColor);
+      await expectColor(tester, map, east, lightDefaultColor);
+    });
+
+    testWidgets('removing the state of a source and then changing a feature '
+        'before one render draws the change', (tester) async {
+      final map = await _show(tester);
+      select(map, 10);
+      select(map, 11);
+      await expectColor(tester, map, west, selectedColor);
+      await expectColor(tester, map, east, selectedColor);
+
+      await beforeOneRender(() {
+        map.controller.removeFeatureState(sourceId: 'highlights');
+        select(map, 11);
+      });
+      await expectColor(tester, map, west, lightDefaultColor);
+      await expectColor(tester, map, east, selectedColor);
+    });
+  });
+
+  // Result order and the state of symbol features (feature-query spec,
+  // requirement "Query results"; design D353 of the
+  // feature-query-defect-tests change). The style is
+  // lib/query_order_style.dart.
+  group('result order and symbol state', () {
+    List<Object?> stackOrder(List<QueriedFeature> features) => [
+      for (final f in features)
+        if (f.sourceId == 'stack') f.properties['n'],
+    ];
+
+    testWidgets('a rectangle over the viewport finds every layer', (
+      tester,
+    ) async {
+      final map = await _show(tester, style: queryOrderStyle());
+      final features = await map.controller.queryRenderedFeaturesInRect(
+        Offset.zero & _size,
+      );
+      expect(stackOrder(features).toSet(), {for (var n = 0; n < 10; n++) n});
+      expect(
+        {
+          for (final f in features)
+            if (f.sourceId != 'stack') (f.sourceId, f.id),
+        },
+        {('towers', tallTowerId), ('towers', lowTowerId), ('labels', labelId)},
+      );
+    });
+
+    testWidgets('several layers at one point are ordered topmost first', (
+      tester,
+    ) async {
+      final map = await _show(tester, style: queryOrderStyle());
+      final features = await map.controller.queryRenderedFeatures(
+        map.at(stackPoint),
+      );
+      expect(stackOrder(features), [9, 8, 7, 6, 5, 4, 3, 2, 1, 0]);
+    });
+
+    testWidgets('layer IDs in another order give the style order', (
+      tester,
+    ) async {
+      final map = await _show(tester, style: queryOrderStyle());
+      final features = await map.controller.queryRenderedFeatures(
+        map.at(stackPoint),
+        layerIds: [
+          'lemon',
+          'kiwi',
+          'date',
+          'fig',
+          'apple',
+          'zucchini',
+          'cherry',
+          'mango',
+          'banana',
+          'grape',
+        ],
+      );
+      expect(stackOrder(features), [9, 8, 7, 6, 5, 4, 3, 2, 1, 0]);
+    });
+
+    testWidgets('overlapping extrusions are ordered nearest first', (
+      tester,
+    ) async {
+      final map = await _show(tester, style: queryOrderStyle());
+      final features = await map.controller.queryRenderedFeatures(
+        map.at(towerPoint),
+        layerIds: [tallTowerLayerId, lowTowerLayerId],
+      );
+      // The tall tower's layer is below the low tower's, but its roof is
+      // nearer the camera.
+      expect([for (final f in features) f.id], [tallTowerId, lowTowerId]);
+    });
+
+    testWidgets("a label's query returns its feature state", (tester) async {
+      final map = await _show(tester, style: queryOrderStyle());
+      Future<QueriedFeature?> label() async {
+        final features = await map.controller.queryRenderedFeatures(
+          map.at(labelPoint),
+          layerIds: [labelLayerId],
+        );
+        return features.where((f) => f.id == labelId).firstOrNull;
+      }
+
+      await _until(tester, () async => await label() != null, 'the label');
+      map.controller.setFeatureState(
+        sourceId: 'labels',
+        id: labelId,
+        state: {'selected': true},
+      );
+      await _until(
+        tester,
+        () async => mapEquals((await label())?.state, {'selected': true}),
+        "the label's state",
+      );
     });
   });
 
