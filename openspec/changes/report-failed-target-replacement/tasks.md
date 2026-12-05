@@ -26,5 +26,5 @@ Paths are relative to `packages/mapigrade/`, except `docs/`, `scripts/` and `ope
 
 ## 5. Finish
 
-- [ ] 5.1 Update `docs/architecture.md`, "Android", for the outcomes of `ReplaceSessionTarget` and the surface that `ReplaceWindow` destroys, and `docs/refactoring.md`, "Seams", for `WindowSwap`; search `docs/` and code comments for `window_surface_`, `window_`, and statements that the previous surface is always destroyed, and verify that no stale reference remains. Commit.
+- [x] 5.1 Update `docs/architecture.md`, "Android", for the outcomes of `ReplaceSessionTarget` and the surface that `ReplaceWindow` destroys, and `docs/refactoring.md`, "Seams", for `WindowSwap`; search `docs/` and code comments for `window_surface_`, `window_`, and statements that the previous surface is always destroyed, and verify that no stale reference remains. Commit.
 - [ ] 5.2 Run `openspec validate report-failed-target-replacement --strict` and verify that it passes.
