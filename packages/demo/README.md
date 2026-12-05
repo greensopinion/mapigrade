@@ -9,7 +9,7 @@ The demo isn't published, and there are no built apps to download: build it from
 - **Flyover**: a drone's-eye flight along three stages of the Tour de France Femmes avec Zwift 2026, with route and pin overlays that stay on the map while it moves, and the map's and Flutter's frame rates. The video in the repository's README is a recording of it.
 - **Inspect features**: tap the map to highlight the feature on top with feature state, and see its style layer, source, ID and properties, and the other features at the tap.
 - **Polylines**: routes through downtown New York drawn in the map below its 3D buildings and labels, or on top.
-- **Pitch and markers**: a `MapigradeMap` of the Mont Blanc massif, without `flutter_map`, that you tilt and turn by gesture, with upright pins, wind arrows on the ground, taps and long presses.
+- **Pitch and markers**: a `MapigradeMap` of San Francisco Bay, without `flutter_map`, that you tilt and turn by gesture, with upright pins, wind arrows on the ground, taps and long presses.
 - **Terrain**: Vancouver and the North Shore mountains in 3D, with terrain from Mapterhorn and pins that stay on the summits. A slider changes the terrain exaggeration and a switch hides the hillshade, without a style reload.
 
 Each screen offers four styles that need no API key: OpenFreeMap Liberty, Bright and Positron, and the MapLibre demo tiles. The routes are approximate.
@@ -34,6 +34,10 @@ flutter run --release -d <device id>     # a device; `flutter devices` lists the
 Frame rates are only meaningful in a release or profile build on a device. On a device with none of the ABIs `arm64-v8a`, `armeabi-v7a` and `x86_64` the demo states that the map isn't supported.
 
 The styles and tiles come from OpenFreeMap and demotiles.maplibre.org, so the demo needs a network connection.
+
+## Screenshot mode
+
+On macOS, the environment variable `MAPIGRADE_DEMO_SCREENSHOT=<scene>` starts the demo in the screenshot mode that `tool/capture_screenshots.sh` uses for the screenshots in the packages' READMEs: the demo shows one scene without the gallery and the controls, writes a PNG of it when the map is at rest, and exits.
 
 ## Recording mode
 

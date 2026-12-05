@@ -9,6 +9,14 @@ topics:
   - flutter-map
   - vector-tiles
 
+screenshots:
+  - description: "Nice with the route of a stage of the Tour de France Femmes and its pins above the map."
+    path: screenshots/flyover.jpg
+  - description: "Routes through downtown New York, drawn in the map below the labels."
+    path: screenshots/layer-polylines.jpg
+  - description: "The old town of Nice with a highlighted feature and its properties."
+    path: screenshots/inspect.jpg
+
 resolution: workspace
 
 platforms:

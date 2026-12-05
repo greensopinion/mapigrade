@@ -8,6 +8,14 @@ topics:
   - maplibre
   - vector-tiles
 
+screenshots:
+  - description: "San Francisco Bay at a pitch, with upright pins that scale with distance and wind arrows that lie on the water."
+    path: screenshots/pitch-and-markers.jpg
+  - description: "Vancouver and the North Shore mountains with 3D terrain and pins on the summits."
+    path: screenshots/terrain.jpg
+  - description: "Routes through downtown New York at a pitch, drawn below the 3D buildings and the labels."
+    path: screenshots/polylines.jpg
+
 resolution: workspace
 
 environment:

@@ -3,26 +3,36 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:mapigrade/mapigrade.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../common/panel.dart';
+import '../common/style_attribution.dart';
 import '../common/style_picker.dart';
 import '../common/styles.dart';
+import '../screenshot/screenshot.dart';
 
-/// The valley of Chamonix, below the Mont Blanc massif.
+/// San Francisco Bay, from above the city toward the Golden Gate.
 const _pitched = MapigradeCamera(
-  center: LatLng(45.9000, 6.8900),
+  center: LatLng(37.8200, -122.4300),
   zoom: 12.5,
-  bearing: 20,
+  bearing: -60,
   pitch: 50,
 );
 
-const _peaks = [
-  ('Mont Blanc', LatLng(45.8326, 6.8652)),
-  ('Aiguille du Midi', LatLng(45.8786, 6.8874)),
-  ('Aiguille Verte', LatLng(45.9342, 6.9706)),
-  ('Le Brévent', LatLng(45.9343, 6.8378)),
-  ('Montenvers', LatLng(45.9289, 6.9180)),
+/// The bay from the Ferry Building to the Golden Gate, in the portrait size
+/// of the screenshot mode.
+const _screenshotCamera = MapigradeCamera(
+  center: LatLng(37.8200, -122.4330),
+  zoom: 12.1,
+  bearing: -70,
+  pitch: 60,
+);
+
+const _places = [
+  ('Golden Gate Bridge', LatLng(37.8199, -122.4783)),
+  ('Alcatraz', LatLng(37.8267, -122.4230)),
+  ('Coit Tower', LatLng(37.8024, -122.4058)),
+  ('Ferry Building', LatLng(37.7955, -122.3937)),
+  ('Sausalito', LatLng(37.8591, -122.4853)),
 ];
 
 /// A made-up wind field: at each point, the direction the wind blows toward,
@@ -31,15 +41,18 @@ final _winds = [
   for (var row = 0; row < 4; row++)
     for (var column = 0; column < 5; column++)
       (
-        LatLng(45.86 + row * 0.025, 6.80 + column * 0.045),
-        200.0 + 15 * row - 10 * column,
+        LatLng(37.812 + row * 0.010, -122.460 + column * 0.020),
+        95.0 + 10 * row - 8 * column,
       ),
 ];
 
 /// The showcase of `MapigradeMap`: pitch and rotation by gesture, upright
 /// pins, wind arrows on the ground, taps and long presses.
 class PitchScreen extends StatefulWidget {
-  const PitchScreen({super.key});
+  const PitchScreen({super.key, this.screenshot});
+
+  /// The screenshot mode, or null (design D379 of readme-screenshots).
+  final Screenshot? screenshot;
 
   @override
   State<PitchScreen> createState() => _PitchScreenState();
@@ -50,8 +63,10 @@ class _PitchScreenState extends State<PitchScreen> {
   final _camera = MapigradeCameraController();
   StreamSubscription<CameraChange>? _changes;
 
-  DemoStyle _style = demoStyles.first;
-  bool _scalePins = false;
+  late DemoStyle _style = widget.screenshot == null
+      ? demoStyles.first
+      : colorfulStyle;
+  late bool _scalePins = widget.screenshot != null;
   MapigradeCamera _shown = _pitched;
   String? _tapped;
   final List<LatLng> _dropped = [];
@@ -73,6 +88,7 @@ class _PitchScreenState extends State<PitchScreen> {
   /// Shows [exception] after the frame, because the map can report a
   /// failure while it builds.
   void _showError(MapigradeException exception) {
+    if (widget.screenshot != null) Screenshot.fail(exception.message);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context)
@@ -116,9 +132,13 @@ class _PitchScreenState extends State<PitchScreen> {
         children: [
           MapigradeMap(
             style: StyleSource.url(_style.url),
-            initialCamera: _pitched,
+            initialCamera: widget.screenshot == null
+                ? _pitched
+                : _screenshotCamera,
             controller: _controller,
             cameraController: _camera,
+            metrics: widget.screenshot?.metrics,
+            onStyleLoaded: widget.screenshot?.ready,
             onError: _showError,
             onTap: _onTap,
             onLongPress: (tap) {
@@ -144,7 +164,7 @@ class _PitchScreenState extends State<PitchScreen> {
                         ),
                       ),
                     ),
-                  for (final (name, point) in _peaks)
+                  for (final (name, point) in _places)
                     MapigradeMarker(
                       coordinate: point,
                       alignment: Alignment.bottomCenter,
@@ -162,59 +182,66 @@ class _PitchScreenState extends State<PitchScreen> {
               ),
             ],
           ),
-          DemoPanel(
-            title: 'Pitch and markers',
-            children: [
-              StylePicker(
-                value: _style,
-                onChanged: (style) => setState(() => _style = style),
-              ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                dense: true,
-                title: const Text('Scale pins with perspective'),
-                value: _scalePins,
-                onChanged: (value) => setState(() => _scalePins = value),
-              ),
-              Wrap(
-                spacing: 8,
-                children: [
-                  OutlinedButton(
-                    onPressed: () =>
-                        _fly(const MapigradeCamera(bearing: 0, pitch: 0)),
-                    child: const Text('Flat'),
-                  ),
-                  OutlinedButton(
-                    onPressed: () => _fly(_pitched),
-                    child: const Text('Pitched'),
-                  ),
-                ],
-              ),
-              const Divider(),
-              Text(
-                'Center ${c.center?.latitude.toStringAsFixed(4)}, '
-                '${c.center?.longitude.toStringAsFixed(4)}\n'
-                'Zoom ${c.zoom?.toStringAsFixed(2)}  '
-                'Bearing ${c.bearing?.toStringAsFixed(1)}°  '
-                'Pitch ${c.pitch?.toStringAsFixed(1)}°',
-                style: small,
-              ),
-              if (_tapped != null) ...[
+          if (widget.screenshot == null)
+            DemoPanel(
+              title: 'Pitch and markers',
+              children: [
+                StylePicker(
+                  value: _style,
+                  onChanged: (style) => setState(() => _style = style),
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  title: const Text('Scale pins with perspective'),
+                  value: _scalePins,
+                  onChanged: (value) => setState(() => _scalePins = value),
+                ),
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    OutlinedButton(
+                      onPressed: () =>
+                          _fly(const MapigradeCamera(bearing: 0, pitch: 0)),
+                      child: const Text('Flat'),
+                    ),
+                    OutlinedButton(
+                      onPressed: () => _fly(_pitched),
+                      child: const Text('Pitched'),
+                    ),
+                  ],
+                ),
                 const Divider(),
-                Text('Tap: $_tapped', style: small),
+                Text(
+                  'Center ${c.center?.latitude.toStringAsFixed(4)}, '
+                  '${c.center?.longitude.toStringAsFixed(4)}\n'
+                  'Zoom ${c.zoom?.toStringAsFixed(2)}  '
+                  'Bearing ${c.bearing?.toStringAsFixed(1)}°  '
+                  'Pitch ${c.pitch?.toStringAsFixed(1)}°',
+                  style: small,
+                ),
+                if (_tapped != null) ...[
+                  const Divider(),
+                  Text('Tap: $_tapped', style: small),
+                ],
+                const Divider(),
+                Text(
+                  'Long-press to drop a pin. The wind arrows show made-up '
+                  'data.',
+                  style: small,
+                ),
               ],
-              const Divider(),
-              Text(
-                'Long-press to drop a pin. The wind arrows show made-up '
-                'data.',
-                style: small,
-              ),
-            ],
-          ),
+            ),
           Positioned(
+            left: 4,
             right: 4,
             bottom: 4,
-            child: SafeArea(child: _Attribution(_style)),
+            child: SafeArea(
+              child: Align(
+                alignment: Alignment.bottomRight,
+                child: StyleAttribution(_style),
+              ),
+            ),
           ),
         ],
       ),
@@ -246,33 +273,5 @@ class _Pin extends StatelessWidget {
         ),
       Icon(Icons.location_pin, size: 36, color: color),
     ],
-  );
-}
-
-/// The attribution of [style], as links.
-class _Attribution extends StatelessWidget {
-  const _Attribution(this.style);
-
-  final DemoStyle style;
-
-  @override
-  Widget build(BuildContext context) => DecoratedBox(
-    decoration: BoxDecoration(
-      color: Colors.white.withValues(alpha: 0.8),
-      borderRadius: BorderRadius.circular(4),
-    ),
-    child: Wrap(
-      children: [
-        for (final (text, url) in attributionEntriesOf(style))
-          TextButton(
-            style: TextButton.styleFrom(
-              visualDensity: VisualDensity.compact,
-              textStyle: const TextStyle(fontSize: 11),
-            ),
-            onPressed: () => launchUrl(Uri.parse(url)),
-            child: Text(text),
-          ),
-      ],
-    ),
   );
 }

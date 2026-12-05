@@ -20,5 +20,17 @@ class MainFlutterWindow: NSWindow {
       self.isRestorable = false
       self.setContentSize(NSSize(width: 1280, height: 720))
     }
+    // The screenshot mode lays its scene out at 390 x 844 points whatever the
+    // window's size (design D376 of readme-screenshots). The window isn't
+    // restorable, so that it doesn't open at the size of an earlier launch,
+    // and opens on the display with the highest pixel ratio, which is the
+    // built-in display of a MacBook with an external display.
+    if ProcessInfo.processInfo.environment["MAPIGRADE_DEMO_SCREENSHOT"] != nil {
+      self.isRestorable = false
+      let screen = NSScreen.screens.max { $0.backingScaleFactor < $1.backingScaleFactor }
+      let visible = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 390, height: 884)
+      self.setContentSize(NSSize(width: 390, height: min(844, visible.height - 40)))
+      self.setFrameTopLeftPoint(NSPoint(x: visible.minX + 20, y: visible.maxY - 20))
+    }
   }
 }

@@ -17,6 +17,12 @@ It runs on Android, iOS and macOS.
 - **It renders at or near the display's refresh rate** on the devices we tested. See the [benchmarks](https://github.com/greensopinion/mapigrade/blob/main/docs/benchmarks.md).
 - **One Dart API and one renderer** on Android, iOS and macOS.
 
+<p align="center">
+  <img src="https://raw.githubusercontent.com/greensopinion/mapigrade/main/packages/flutter_mapigrade/screenshots/flyover.jpg" alt="Nice with the route of a stage of the Tour de France Femmes and its pins above the map" width="30%">
+  <img src="https://raw.githubusercontent.com/greensopinion/mapigrade/main/packages/flutter_mapigrade/screenshots/layer-polylines.jpg" alt="Routes through downtown New York, drawn in the map below the labels" width="30%">
+  <img src="https://raw.githubusercontent.com/greensopinion/mapigrade/main/packages/flutter_mapigrade/screenshots/inspect.jpg" alt="The old town of Nice with a highlighted feature and its properties" width="30%">
+</p>
+
 ## Features
 
 - [A base layer](#place-the-layer-and-its-overlays) that takes a style URL or a style JSON document, including styles and PMTiles files in Flutter assets

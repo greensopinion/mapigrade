@@ -8,6 +8,7 @@ import 'package:latlong2/latlong.dart';
 import '../common/panel.dart';
 import '../common/style_picker.dart';
 import '../common/styles.dart';
+import '../screenshot/screenshot.dart';
 import 'flyover.dart';
 import 'flyover_player.dart';
 import 'metrics_panel.dart';
@@ -19,16 +20,23 @@ import 'stages.dart';
 const _initialCenter = LatLng(43.6975, 7.2700);
 const _initialZoom = 12.0;
 
+/// Stage 9 with its bubble, in the portrait size of the screenshot mode.
+const _screenshotCenter = LatLng(43.7350, 7.2880);
+const _screenshotZoom = 11.85;
+
 /// The center and zoom of the map's camera.
 typedef _Position = ({LatLng center, double zoom});
 
 /// The flyover showcase: `MapigradeLayer` as the base layer of a `FlutterMap`,
 /// with the stage overlays, the attribution and the controls above it.
 class FlyoverScreen extends StatefulWidget {
-  const FlyoverScreen({super.key, this.recording});
+  const FlyoverScreen({super.key, this.recording, this.screenshot});
 
   /// The recording mode, or null (design D144 of readme-demo-recording).
   final Recording? recording;
+
+  /// The screenshot mode, or null (design D379 of readme-screenshots).
+  final Screenshot? screenshot;
 
   @override
   State<FlyoverScreen> createState() => _FlyoverScreenState();
@@ -40,7 +48,7 @@ class _FlyoverScreenState extends State<FlyoverScreen>
 
   /// One metrics object for the life of the screen: the layer keeps its key,
   /// so a style change keeps its map (design D115).
-  final _metrics = MapigradeMetrics();
+  late final _metrics = widget.screenshot?.metrics ?? MapigradeMetrics();
   late final FlyoverPlayer _player;
 
   /// Updated on every camera change; only the readout listens, so a camera
@@ -70,6 +78,7 @@ class _FlyoverScreenState extends State<FlyoverScreen>
       if (!mounted) return;
       setState(() => _stages = stages);
       _startRecording();
+      _captureScreenshot();
     });
   }
 
@@ -89,6 +98,13 @@ class _FlyoverScreenState extends State<FlyoverScreen>
   void _onStyleLoaded() {
     _styleLoaded = true;
     _startRecording();
+    _captureScreenshot();
+  }
+
+  /// In the screenshot mode, captures the scene once the style and the
+  /// stages have loaded.
+  void _captureScreenshot() {
+    if (_styleLoaded && _stages != null) widget.screenshot?.ready();
   }
 
   /// In the recording mode, plays the warm-up pass and waits at the start
@@ -141,6 +157,7 @@ class _FlyoverScreenState extends State<FlyoverScreen>
   /// so the snack bar is shown after the frame.
   void _showError(MapigradeException exception) {
     if (_recording != null) Recording.fail(exception.message);
+    if (widget.screenshot != null) Screenshot.fail(exception.message);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context)
@@ -170,8 +187,12 @@ class _FlyoverScreenState extends State<FlyoverScreen>
             // Method tear-offs compare equal, so these options are equal
             // from one build to the next and FlutterMap keeps them.
             options: MapOptions(
-              initialCenter: _initialCenter,
-              initialZoom: _initialZoom,
+              initialCenter: widget.screenshot == null
+                  ? _initialCenter
+                  : _screenshotCenter,
+              initialZoom: widget.screenshot == null
+                  ? _initialZoom
+                  : _screenshotZoom,
               onPointerDown: _onPointerDown,
               onMapEvent: _onMapEvent,
               onPositionChanged: _onPositionChanged,
@@ -191,10 +212,10 @@ class _FlyoverScreenState extends State<FlyoverScreen>
                   riderLayer(_player.rider),
                 ],
               ),
-              attributionOf(_style),
+              attributionOf(_style, expanded: widget.screenshot != null),
             ],
           ),
-          _panel(context),
+          if (widget.screenshot == null) _panel(context),
         ],
       ),
     );

@@ -4,6 +4,8 @@ import 'dart:io';
 
 import 'package:flutter_mapigrade/flutter_mapigrade.dart';
 
+import '../common/map_rest.dart';
+
 /// The recording mode, in which `tool/record_readme.sh` records the README
 /// image (designs D144 to D147 of the readme-demo-recording change).
 class Recording {
@@ -44,22 +46,11 @@ class Recording {
   /// and returns when `go` arrives on standard input. Exits on the timeouts
   /// and when standard input closes first.
   Future<void> ready(MapigradeMetrics metrics) async {
-    final waited = Stopwatch()..start();
-    final atRest = Stopwatch()..start();
-    var rendered = metrics.snapshot().renderedFrames;
-    while (atRest.elapsed < _rest) {
-      if (waited.elapsed > _timeout) {
-        fail(
-          'the map wasn\'t at rest within ${_timeout.inSeconds} s after the '
-          'warm-up pass',
-        );
-      }
-      await Future<void>.delayed(const Duration(milliseconds: 100));
-      final now = metrics.snapshot().renderedFrames;
-      if (now != rendered) {
-        rendered = now;
-        atRest.reset();
-      }
+    if (!await waitForRest(metrics, rest: _rest, timeout: _timeout)) {
+      fail(
+        'the map wasn\'t at rest within ${_timeout.inSeconds} s after the '
+        'warm-up pass',
+      );
     }
     stdout.writeln('ready');
     await stdout.flush();
