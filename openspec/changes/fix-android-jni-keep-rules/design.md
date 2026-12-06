@@ -77,7 +77,7 @@ After the release APK is built, and when the pin provides Android libraries, `co
 
 ### D406: Fallback to one test on a release build
 
-Task 4.2 measures the three shards with and without the property of D405. We keep D405 if the suite passes and the longest shard takes at most 10 minutes longer than without R8. Otherwise we remove the property, and the emulator job gets one more step that runs the test of D405 alone on a release build, with `flutter drive --release` and the harness's `test_driver`, on the same emulator. The step fails unless the release build's `mapping.txt` exists and is not empty.
+Task 4.2 measures the three shards with and without the property of D405. We keep D405 if the suite passes and the longest shard takes at most 10 minutes longer than without R8. Otherwise we turn off `MINIFY` for the suite, and the emulator job gets one more step that runs the test of D405 alone on a shrunk build, with the same check of `mapping.txt`. That step can't use a release build: `flutter drive --release` exits with "Flutter Driver (non-web) does not support running in release mode", and `flutter test` builds only the debug build type. It therefore uses the shrunk debug build of D405 for the one test file.
 
 - Both outcomes meet the `continuous-integration` requirement of this change, so the spec does not depend on the measurement.
 - The limit of 10 minutes is ours to set. The job's timeout is 90 minutes. Ask the user before applying the fallback for a reason other than the two that this decision names.
