@@ -77,8 +77,12 @@ save_platform_evidence() {
 
 run_test_files "$@"
 status=$?
-if [[ ${MINIFY:-false} == true && ! -s $mapping ]]; then
-  echo "FAIL: R8 did not shrink the debug build: $mapping is missing or empty" >&2
-  status=1
+if [[ ${MINIFY:-false} == true ]]; then
+  if [[ -s $mapping ]]; then
+    echo "R8 shrank the debug build: $mapping has $(wc -l < "$mapping" | tr -d ' ') lines"
+  else
+    echo "FAIL: R8 did not shrink the debug build: $mapping is missing or empty" >&2
+    status=1
+  fi
 fi
 exit $status
