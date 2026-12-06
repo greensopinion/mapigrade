@@ -500,7 +500,7 @@ final class MapigradeStyle {
   }
 }
 
-const _overlayLayerPrefix = 'mapigrade-overlay-';
+const _overlayLayerPrefix = 'mapigrade-polyline-';
 
 // mln_status values of the FFI's style calls.
 const _mlnStatusInvalidArgument = -1;

@@ -33,13 +33,18 @@ final class OverlayHost {
   final _imageOwners = <String, OverlayRegistration>{};
   int _nextId = 1;
   int _nextSeq = 0;
+  int _nextPolylineNumber = 1;
+
+  /// A number for the IDs of a polyline layer that no other polyline layer
+  /// of the host has.
+  int takePolylineNumber() => _nextPolylineNumber++;
 
   /// Registers an overlay whose widget is the child [childIndex] of the map
   /// widget. Nothing is sent until [OverlayRegistration.update] is called.
   OverlayRegistration register({required int childIndex}) {
     final registration = OverlayRegistration._(
       this,
-      OverlayIds(_nextId++),
+      _nextId++,
       _nextSeq++,
       childIndex,
     );
@@ -82,27 +87,28 @@ final class OverlayHost {
 }
 
 /// The IDs that a polyline layer gives its sources and layers in the map's
-/// style.
+/// style. They start with the prefix that the package reserves.
 @immutable
 final class OverlayIds {
-  /// The IDs of the overlay [overlayId].
-  const OverlayIds(this.overlayId);
+  /// The IDs of the polyline layer with the number [number] among the
+  /// polyline layers of its map.
+  const OverlayIds(this.number);
 
-  /// The ID of the overlay in the map.
-  final int overlayId;
+  /// The number of the polyline layer.
+  final int number;
 
-  /// The ID of the overlay's GeoJSON source [index].
-  String sourceId(int index) => 'mapigrade-overlay-$overlayId-source-$index';
+  /// The ID of the polyline layer's GeoJSON source [index].
+  String sourceId(int index) => 'mapigrade-polyline-$number-source-$index';
 
-  /// The ID of the overlay's style layer [index].
-  String layerId(int index) => 'mapigrade-overlay-$overlayId-$index';
+  /// The ID of the polyline layer's style layer [index].
+  String layerId(int index) => 'mapigrade-polyline-$number-$index';
 
   @override
   bool operator ==(Object other) =>
-      other is OverlayIds && other.overlayId == overlayId;
+      other is OverlayIds && other.number == number;
 
   @override
-  int get hashCode => overlayId.hashCode;
+  int get hashCode => number.hashCode;
 }
 
 /// One overlay of an [OverlayHost]: sources, style layers and style images
@@ -110,16 +116,13 @@ final class OverlayIds {
 /// layers once every source that they name exists, whatever the order of the
 /// calls.
 final class OverlayRegistration {
-  OverlayRegistration._(this._host, this.ids, this._seq, this._childIndex);
+  OverlayRegistration._(this._host, this.id, this._seq, this._childIndex);
 
   final OverlayHost _host;
   final int _seq;
 
-  /// The IDs that a polyline layer gives the overlay's sources and layers.
-  final OverlayIds ids;
-
   /// The ID of the overlay in the map.
-  int get id => ids.overlayId;
+  final int id;
 
   int _childIndex;
   var _sources = const <String, OverlaySource>{};

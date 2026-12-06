@@ -712,7 +712,7 @@ void main() {
       final features = await map.texture!.queryRenderedFeatures(corners);
       expect(
         features.map((f) => f['source']),
-        contains(startsWith('mapigrade-overlay-')),
+        contains(startsWith('mapigrade-polyline-')),
       );
     });
 

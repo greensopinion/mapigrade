@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 
 import '../overlay_host.dart';
 import '../overlay_placement.dart';
+import '../style_overlay/mapigrade_style_overlay.dart';
 import '../style_overlay/overlay_source.dart';
 import 'mapigrade_polyline.dart';
 import 'polyline_translation.dart';
@@ -94,10 +95,11 @@ final class _SourceState {
 }
 
 class _MapigradePolylineLayerState extends State<MapigradePolylineLayer> {
-  OverlayRegistration? _registration;
+  late final OverlayIds _ids;
   List<PolylineRun> _runs = const [];
   List<Map<String, Object?>> _layers = const [];
   final _sources = <PolylineSource, _SourceState>{};
+  MapigradeStyleOverlay? _overlay;
 
   @override
   void initState() {
@@ -109,37 +111,27 @@ class _MapigradePolylineLayerState extends State<MapigradePolylineLayer> {
         'MapigradeMap',
       );
     }
-    _registration = host.register(
-      childIndex: OverlayChildIndex.of(context, listen: false),
-    );
-    _send();
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _registration?.childIndex = OverlayChildIndex.of(context);
+    _ids = OverlayIds(host.takePolylineNumber());
+    _encode();
   }
 
   @override
   void didUpdateWidget(MapigradePolylineLayer oldWidget) {
     super.didUpdateWidget(oldWidget);
-    final polylinesChanged =
-        !identical(widget.polylines, oldWidget.polylines) &&
-        !listEquals(widget.polylines, oldWidget.polylines);
-    if (polylinesChanged) {
-      _send();
-    } else if (widget.placement != oldWidget.placement) {
-      _apply();
+    if (!identical(widget.polylines, oldWidget.polylines) &&
+        !listEquals(widget.polylines, oldWidget.polylines)) {
+      _encode();
     }
   }
 
-  void _send() {
+  // Encodes the features of each source that changed, here or with more
+  // than [polylineBackgroundPointThreshold] points on a background isolate.
+  void _encode() {
     final polylines = widget.polylines;
     final runs = polylineRuns(polylines);
     if (!listEquals(runs, _runs)) {
       _runs = runs;
-      _layers = polylineLayers(_registration!.ids, runs);
+      _layers = polylineLayers(_ids, runs);
     }
     var points = 0;
     for (final polyline in polylines) {
@@ -161,7 +153,6 @@ class _MapigradePolylineLayerState extends State<MapigradePolylineLayer> {
         _encoded(source, state, polylineGeoJson(features));
       }
     }
-    _apply();
   }
 
   Future<void> _encodeInBackground(
@@ -178,7 +169,7 @@ class _MapigradePolylineLayerState extends State<MapigradePolylineLayer> {
         // Features that were encoded on this isolate meanwhile are newer.
         if (state.waiting != null || identical(features, state.features)) {
           _encoded(source, state, bytes);
-          if (mounted) _apply();
+          if (mounted) setState(() {});
         }
       }
     } finally {
@@ -193,30 +184,21 @@ class _MapigradePolylineLayerState extends State<MapigradePolylineLayer> {
     );
   }
 
-  // Gives the map the style layers and the newest encoding of each source,
-  // once every source that the layers name has an encoding.
-  void _apply() {
-    final registration = _registration;
-    if (registration == null) return;
+  // The style overlay gets the style layers and the newest encoding of each
+  // source, once every source that the layers name has an encoding. Until
+  // then the map keeps what it has.
+  @override
+  Widget build(BuildContext context) {
     for (final state in _sources.values) {
-      if (state.source == null) return;
+      if (state.source == null) return _overlay ?? const SizedBox.shrink();
     }
-    registration.update(
+    return _overlay = styleOverlayWithReservedIds(
       sources: {
         for (final MapEntry(key: source, value: state) in _sources.entries)
-          registration.ids.sourceId(source.index): state.source!,
+          _ids.sourceId(source.index): state.source!,
       },
       layers: _layers,
       placement: widget.placement,
     );
   }
-
-  @override
-  void dispose() {
-    _registration?.remove();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => const SizedBox.shrink();
 }

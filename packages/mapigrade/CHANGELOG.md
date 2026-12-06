@@ -1,3 +1,27 @@
+## Unreleased
+
+- `MapigradeStyleOverlay` adds sources, style layers and style images to the loaded style, written as they would appear in a style document. Put it in the `children` of a `MapigradeMap`. For example, draw GeoJSON points as icons with a `symbol` layer, or add a `raster` source and a layer that draws it:
+
+  ```dart
+  MapigradeStyleOverlay(
+    sources: {'stops': OverlaySource.geoJsonMap(stops)},
+    images: const {'stop': OverlayStyleImage(AssetImage('assets/stop.png'))},
+    layers: const [
+      {
+        'id': 'stops-icon',
+        'type': 'symbol',
+        'source': 'stops',
+        'layout': {'icon-image': 'stop'},
+      },
+    ],
+  )
+  ```
+
+  The map uses your IDs, so `queryRenderedFeatures`, `setFeatureState` and `MapigradeController.style.layerProperty` take them. An ID must not start with `mapigrade-`. Rebuild the widget to change the overlay: the map gets only what changed. The map adds the overlay again after each style load. `placement` sets where the layers go among the style's layers, as for `MapigradePolylineLayer`.
+- `onError` receives a `MapigradeOverlayException` when the map can't add an overlay as given. Its `failure` says why: `idConflict` when the style has one of the IDs, `sourceMissing` when a layer names a source that doesn't exist, `anchorMissing` when the style has no layer with the ID of an `OverlayPlacement.belowLayer`, or `rejected` when MapLibre rejects a source, a layer or an image.
+- `MapigradeController.style.setLayerProperty` completes with an `ArgumentError` for a layer of a `MapigradeStyleOverlay` or a `MapigradePolylineLayer`. Change such a layer by rebuilding its widget.
+- **BREAKING**: when the style has no layer with the ID of an `OverlayPlacement.belowLayer`, `onError` receives a `MapigradeOverlayException` with the failure `anchorMissing` instead of a `MapigradeLoadException`. When the map can't add the sources or layers of a `MapigradePolylineLayer`, `onError` receives a `MapigradeOverlayException` with the failure `rejected` instead of a `MapigradeRenderException`. If your `onError` handles these failures by type, handle `MapigradeOverlayException`.
+
 ## 0.2.0
 
 - First stable release. `MapigradeMap` is a map widget with MapLibre's camera and its touch, trackpad, mouse and keyboard gestures. With it:
