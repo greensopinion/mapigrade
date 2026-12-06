@@ -97,8 +97,16 @@ MapigradeStyleOverlay styleOverlayWithReservedIds({
 ///   replaced, and layers are added, removed and reordered as [layers] says.
 /// - An image is replaced once its new image has loaded.
 ///
-/// A rebuild with equal arguments sends nothing. The layers of style
-/// overlays can't be changed with `MapigradeStyle.setLayerProperty`.
+/// A rebuild with equal arguments sends nothing.
+///
+/// ## Style overlay or `MapigradeStyle`
+///
+/// `MapigradeStyle` changes properties of the layers that the style document
+/// has, and each style load discards its changes. A style overlay adds
+/// sources, layers and images that the style document doesn't have, and the
+/// map adds them again after each style load. The layers of style overlays
+/// can't be changed with `MapigradeStyle.setLayerProperty`: rebuild the style
+/// overlay instead.
 ///
 /// A style overlay that isn't below a map widget throws a [StateError] when
 /// it is inserted into the tree. A value in [sources] or [layers] that can't
