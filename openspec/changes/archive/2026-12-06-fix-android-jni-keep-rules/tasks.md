@@ -48,4 +48,5 @@
 - [x] 6.1 Add a fix entry to `## Unreleased` in `packages/mapigrade/CHANGELOG.md`, following the changelog rule: Android release builds aborted when a map became hidden in 0.2.0. Verify that the entry states the symptom and the version, and names nothing outside the public API
 - [x] 6.2 Run `flutter analyze --fatal-infos` and `flutter test` in the workspace. Verify that both pass
   - Result: `flutter analyze --fatal-infos` found no issues, and `flutter test` passed in `mapigrade`, `flutter_mapigrade`, `demo` and `test_harness`
-- [ ] 6.3 Ask the user for the version number and for approval to publish. Verify that the published archive's `consumer-rules.pro` has the rule of D401
+- [x] 6.3 Ask the user for the version number and for approval to publish. Verify that the published archive's `consumer-rules.pro` has the rule of D401
+  - Result: the user chose the version 0.2.1 and publishes the packages by hand, as `docs/releasing.md` describes. Pull request 55 released 0.2.1 on main. In a clean clone of the release branch, pana gave `mapigrade` 160 of 160 points, `flutter pub publish --dry-run` reported 0 warnings, and the archive's `android/consumer-rules.pro` had the rule of D401
