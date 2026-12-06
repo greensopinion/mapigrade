@@ -120,9 +120,11 @@ final class MapigradeMap extends StatefulWidget {
   final VoidCallback? onStyleLoaded;
 
   /// Called with each failure of the map: a [MapigradeLoadException], a
-  /// [MapigradeRenderException], or a [MapigradeCreateException] when the map
-  /// can't be created, as where `Mapigrade.isSupported` is false. When null,
-  /// failures are reported through [FlutterError.reportError].
+  /// [MapigradeRenderException], a [MapigradeOverlayException] for an overlay
+  /// in [children] that the map can't add to the style as given, or a
+  /// [MapigradeCreateException] when the map can't be created, as where
+  /// `Mapigrade.isSupported` is false. When null, failures are reported
+  /// through [FlutterError.reportError].
   final void Function(MapigradeException exception)? onError;
 
   /// Called for a tap that the map's gesture recognizer recognized. While
@@ -201,6 +203,7 @@ class MapigradeMapState extends State<MapigradeMap> {
         controller,
         this,
         _worldOf,
+        overlays: _host,
         onConflict: _onClaimConflict,
       );
     }
@@ -320,6 +323,7 @@ class MapigradeMapState extends State<MapigradeMap> {
           controller,
           this,
           _worldOf,
+          overlays: _host,
           onConflict: _onClaimConflict,
         );
         if (map != null) setControllerMap(controller, this, map);
@@ -362,6 +366,8 @@ class MapigradeMapState extends State<MapigradeMap> {
         }
       case RenderError(:final message):
         _report(MapigradeRenderException(message));
+      case OverlayFailed():
+        if (_host.exceptionOf(event) case final exception?) _report(exception);
       case MapIdle() || CameraTransitionEnded() || CameraSettled():
         break;
     }
@@ -400,6 +406,7 @@ class MapigradeMapState extends State<MapigradeMap> {
         controller,
         this,
         _worldOf,
+        overlays: _host,
         onConflict: _onClaimConflict,
       );
       if (_map case final map?) setControllerMap(controller, this, map);

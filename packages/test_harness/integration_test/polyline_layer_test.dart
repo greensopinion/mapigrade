@@ -455,13 +455,17 @@ typedef _Sample<T> = ({
 /// the camera, and reads [measure] from a capture of every frame, until
 /// [finished] returns true for the elapsed time and the samples so far. With
 /// [oneCaptureAtATime], a frame is captured only if the capture of an earlier
-/// frame has completed.
+/// frame has completed. With [stepped], [tick] is called only when the
+/// capture of the camera it set before has completed, and a frame is captured
+/// only once the map has displayed a frame for that camera and no other frame
+/// in the three Flutter frames after it.
 Future<List<_Sample<T>>> _record<T>(
   _Map map, {
   required Future<T> Function(_Shot shot, fm.MapCamera? camera) measure,
   required bool Function(Duration elapsed, List<_Sample<T>> samples) finished,
   void Function(Duration elapsed)? tick,
   bool oneCaptureAtATime = false,
+  bool stepped = false,
 }) async {
   final samples = <_Sample<T>>[];
   final captures = <Future<void>>[];
@@ -469,12 +473,38 @@ Future<List<_Sample<T>>> _record<T>(
   Duration? first;
   var index = 0;
   var capturing = false;
+  // With [stepped]: whether the camera of the last tick awaits its capture,
+  // the map frame displayed at that tick, the map frame displayed in the
+  // last Flutter frame, and for how many Flutter frames it has been
+  // displayed.
+  var awaitingCapture = false;
+  int? frameAtTick;
+  int? lastFrameId;
+  var framesDisplayed = 0;
   void frame(Duration timestamp) {
     first ??= timestamp;
     final elapsed = timestamp - first!;
-    tick?.call(elapsed);
+    if (!stepped) {
+      tick?.call(elapsed);
+    } else if (!awaitingCapture && !capturing) {
+      tick?.call(elapsed);
+      awaitingCapture = true;
+      frameAtTick = map.displayedFrameId;
+    }
     SchedulerBinding.instance.addPostFrameCallback((_) {
-      if (done.isCompleted || (oneCaptureAtATime && capturing)) return;
+      if (done.isCompleted || ((oneCaptureAtATime || stepped) && capturing)) {
+        return;
+      }
+      if (stepped) {
+        final displayed = map.displayedFrameId;
+        framesDisplayed = displayed == lastFrameId ? framesDisplayed + 1 : 0;
+        lastFrameId = displayed;
+        if (!awaitingCapture ||
+            displayed == frameAtTick ||
+            framesDisplayed < 3) {
+          return;
+        }
+      }
       capturing = true;
       final i = index++;
       final frameId = map.displayedFrameId;
@@ -483,6 +513,7 @@ Future<List<_Sample<T>>> _record<T>(
         map.capture(1).then((shot) async {
           final captureFrameId = map.displayedFrameId;
           capturing = false;
+          awaitingCapture = false;
           final value = await measure(shot, camera);
           samples.add((
             index: i,
@@ -681,7 +712,7 @@ void main() {
       final features = await map.texture!.queryRenderedFeatures(corners);
       expect(
         features.map((f) => f['source']),
-        contains(startsWith('mapigrade-overlay-')),
+        contains(startsWith('mapigrade-polyline-')),
       );
     });
 
@@ -1353,7 +1384,16 @@ void main() {
       );
       await Future<void>.delayed(const Duration(seconds: 1));
       expect(map.errors, hasLength(1), reason: '${map.errors}');
-      expect(map.errors.single, isA<MapigradeLoadException>());
+      expect(
+        map.errors.single,
+        isA<MapigradeOverlayException>()
+            .having(
+              (e) => e.failure,
+              'failure',
+              MapigradeOverlayFailure.anchorMissing,
+            )
+            .having((e) => e.id, 'id', 'road-label'),
+      );
       expect(map.errors.single.message, contains('road-label'));
     });
 
@@ -1719,11 +1759,14 @@ void main() {
           map.mapController.move(LatLng(0, east / _pxPerDegree), _zoom);
         },
         // A capture can be checked only if no other map frame is displayed
-        // before it completes. Captures started in every Flutter frame wait
-        // for each other, so that on the emulator almost none could be. How
-        // many can varies from run to run, so the pan continues until enough
-        // have been checked, for at most 30 seconds.
+        // before it completes. On the emulator a capture takes longer than
+        // the time between two map frames of a continuous pan, so that only
+        // the three or four captures before the first frames of the pan
+        // could be checked. There the camera moves in steps, each after the
+        // capture of the step before. The pan continues until enough
+        // captures have been checked, for at most 30 seconds.
         oneCaptureAtATime: true,
+        stepped: emulator,
         finished: (elapsed, samples) =>
             elapsed >= const Duration(seconds: 30) ||
             (elapsed >= const Duration(seconds: 2) &&

@@ -9,6 +9,7 @@ import 'camera_projection.dart';
 import 'controller_claim.dart';
 import 'mapigrade_attribution.dart';
 import 'mapigrade_exception.dart';
+import 'overlay_host.dart';
 import 'queried_feature.dart';
 
 /// Controls everything about a map except its camera: in this version, it
@@ -53,6 +54,8 @@ final class MapigradeController {
   );
   Object? get _owner => _claims.owner;
   MapTextureController? _map;
+  // The overlays of the map widget that has the controller.
+  OverlayHost? _overlays;
   // The normalized Web Mercator point at a logical position on the displayed
   // map frame, or null where the frame draws no ground.
   Offset? Function(Offset position)? _worldOf;
@@ -413,15 +416,27 @@ final class MapigradeStyle {
   /// Fails with [MapigradeStyleFailure.notFound] when the loaded style has no
   /// layer [layerId], and with [MapigradeStyleFailure.invalidValue] for a
   /// name that isn't a property of the layer or a value that MapLibre
-  /// rejects. The layers that mapigrade adds for its overlays, whose IDs
-  /// start with `mapigrade-overlay-`, can't be changed: with such a
-  /// [layerId], the `Future` completes with an [ArgumentError].
+  /// rejects. The layers that overlays add, those of a
+  /// `MapigradeStyleOverlay` and of a `MapigradePolylineLayer`, can't be
+  /// changed here, because the map sets them again when the overlay changes
+  /// and after each style load: with the ID of such a layer, the `Future`
+  /// completes with an [ArgumentError]. Rebuild the widget to change them.
   Future<void> setLayerProperty(
     String layerId,
     String name,
     Object? value,
   ) async {
-    _checkLayerId(layerId);
+    _checkName(layerId, 'layerId');
+    if (layerId.startsWith(_overlayLayerPrefix) ||
+        (_controller._overlays?.hasLayer(layerId) ?? false)) {
+      throw ArgumentError.value(
+        layerId,
+        'layerId',
+        'the layer belongs to an overlay, which the map sets again when '
+            'the overlay changes and after each style load; change the layer '
+            'by rebuilding the widget that adds it',
+      );
+    }
     _checkName(name, 'name');
     final valueJson = _encodeValue(value);
     await _controller._styleCall(
@@ -437,7 +452,7 @@ final class MapigradeStyle {
   /// The value of the property [name] of the style layer [layerId], or null
   /// when the layer doesn't set it. Fails as [setLayerProperty] does.
   Future<Object?> layerProperty(String layerId, String name) async {
-    _checkLayerId(layerId);
+    _checkName(layerId, 'layerId');
     _checkName(name, 'name');
     return _controller._styleCall(
       (map) =>
@@ -476,18 +491,6 @@ final class MapigradeStyle {
     }
   }
 
-  static void _checkLayerId(String layerId) {
-    _checkName(layerId, 'layerId');
-    if (layerId.startsWith(_overlayLayerPrefix)) {
-      throw ArgumentError.value(
-        layerId,
-        'layerId',
-        'names a layer of a mapigrade overlay, which the map sets again when '
-            'the overlay changes and after each style load',
-      );
-    }
-  }
-
   static String _encodeValue(Object? value) {
     try {
       return jsonEncode(value);
@@ -497,7 +500,7 @@ final class MapigradeStyle {
   }
 }
 
-const _overlayLayerPrefix = 'mapigrade-overlay-';
+const _overlayLayerPrefix = 'mapigrade-polyline-';
 
 // mln_status values of the FFI's style calls.
 const _mlnStatusInvalidArgument = -1;
@@ -565,9 +568,11 @@ void bindController(
   MapigradeController controller,
   Object owner,
   ViewCamera Function() displayedCamera, {
+  required OverlayHost overlays,
   required void Function(StateError error) onConflict,
 }) {
   _claim(controller, owner, onConflict);
+  controller._overlays = overlays;
   controller._worldOf = (position) =>
       worldPosition(displayedCamera(), position);
 }
@@ -580,9 +585,11 @@ void bindControllerWithWorld(
   MapigradeController controller,
   Object owner,
   Offset? Function(Offset position) worldOf, {
+  required OverlayHost overlays,
   required void Function(StateError error) onConflict,
 }) {
   _claim(controller, owner, onConflict);
+  controller._overlays = overlays;
   controller._worldOf = worldOf;
 }
 
@@ -614,5 +621,6 @@ void setControllerMap(
 void releaseController(MapigradeController controller, Object owner) {
   if (!controller._claims.release(owner)) return;
   controller._setMap(null);
+  controller._overlays = null;
   controller._worldOf = null;
 }

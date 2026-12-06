@@ -5,6 +5,7 @@ import 'src/flyover/flyover_screen.dart';
 import 'src/flyover/recording.dart';
 import 'src/gallery.dart';
 import 'src/inspect/inspect_screen.dart';
+import 'src/overlay/overlay_screen.dart';
 import 'src/pitch/pitch_screen.dart';
 import 'src/polylines/polyline_screen.dart';
 import 'src/screenshot/screenshot.dart';
@@ -34,6 +35,12 @@ final _showcases = [
     'See routes through downtown New York drawn in the map below its 3D '
         'buildings and labels, and draw them on top instead.',
     (context) => const PolylineScreen(),
+  ),
+  Showcase(
+    'Style overlay',
+    'See GeoJSON drawn by the map: a park as a fill layer below the labels '
+        'and places as icons, and change their paint and layout.',
+    (context) => const OverlayScreen(),
   ),
   Showcase(
     'Pitch and markers',

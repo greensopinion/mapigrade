@@ -115,17 +115,44 @@ struct FeatureStateTarget {
   std::optional<std::string> key;
 };
 
-// An overlay command (design D198): the overlay; for kOverlaySetSource and
-// kOverlayRemoveSource the source's index, and for the former its options and
-// GeoJSON text; for kOverlaySetLayers its style layers as JSON objects, the
-// indexes of the sources they name, placement and order key.
+// The pixels and options of an overlay's style image (design D337):
+// premultiplied RGBA8 rows of `width` * 4 bytes, from the top row down.
+struct OverlayImage {
+  std::shared_ptr<const std::string> pixels;
+  int32_t width = 0;
+  int32_t height = 0;
+  float pixel_ratio = 1;
+  bool sdf = false;
+};
+
+// One style layer of an overlay: its ID, the source it names, or empty for a
+// layer without one, and its JSON object.
+struct OverlayLayerSpec {
+  std::string id;
+  std::string source;
+  std::string json;
+
+  bool operator==(const OverlayLayerSpec&) const = default;
+};
+
+// An overlay command (design D198 of the add-mapigrade-polyline-layer change,
+// D335, D337 and D338 of the add-style-overlay change): the overlay `id`, and
+// - kOverlaySetSource: the source `item_id`, its kind and JSON, and for a
+//   GeoJSON source its data, or none to keep the data it has;
+// - kOverlayRemoveSource and kOverlayRemoveImage: the ID `item_id`;
+// - kOverlaySetLayers: the style layers, placement and order key;
+// - kOverlaySetLayerProperties: the layer `item_id`, its new JSON, and the
+//   changed properties as names and JSON values;
+// - kOverlaySetImage: the image `item_id` and its pixels.
 struct OverlayCommand {
   int64_t id = 0;
-  int32_t source_index = 0;
-  int32_t source_options = 0;
+  std::string item_id;
+  SourceKind source_kind = SourceKind::kJson;
+  std::string json;
   GeoJsonText data;
-  std::vector<std::string> layers;
-  std::vector<int32_t> layer_sources;
+  std::vector<OverlayLayerSpec> layers;
+  std::vector<std::pair<std::string, std::string>> properties;
+  OverlayImage image;
   Placement placement;
   OrderKey order;
 };
@@ -152,6 +179,9 @@ struct Command {
     kOverlaySetSource,
     kOverlayRemoveSource,
     kOverlaySetLayers,
+    kOverlaySetLayerProperties,
+    kOverlaySetImage,
+    kOverlayRemoveImage,
     kOverlayRemove,
     kCamera,
     kStyleSet,
@@ -207,25 +237,66 @@ struct Command {
   static Command RemoveFeatureState(FeatureStateTarget feature) {
     return {Kind::kRemoveFeatureState, {}, {}, {}, std::move(feature), {}};
   }
-  static Command OverlaySetSource(int64_t id, int32_t source_index,
-                                  int32_t source_options,
+  static Command ForOverlay(Kind kind, OverlayCommand overlay) {
+    Command command{kind, {}, {}, {}, {}, {}};
+    command.overlay = std::move(overlay);
+    return command;
+  }
+  static Command OverlaySetSource(int64_t id, std::string source_id,
+                                  SourceKind kind, std::string json,
                                   GeoJsonText data) {
-    return {Kind::kOverlaySetSource, {}, {}, {}, {},
-            {id, source_index, source_options, std::move(data), {}, {}, {}, {}}};
+    OverlayCommand overlay;
+    overlay.id = id;
+    overlay.item_id = std::move(source_id);
+    overlay.source_kind = kind;
+    overlay.json = std::move(json);
+    overlay.data = std::move(data);
+    return ForOverlay(Kind::kOverlaySetSource, std::move(overlay));
   }
-  static Command OverlayRemoveSource(int64_t id, int32_t source_index) {
-    return {Kind::kOverlayRemoveSource, {}, {}, {}, {},
-            {id, source_index, 0, nullptr, {}, {}, {}, {}}};
+  static Command OverlayRemoveSource(int64_t id, std::string source_id) {
+    OverlayCommand overlay;
+    overlay.id = id;
+    overlay.item_id = std::move(source_id);
+    return ForOverlay(Kind::kOverlayRemoveSource, std::move(overlay));
   }
-  static Command OverlaySetLayers(int64_t id, std::vector<std::string> layers,
-                                  std::vector<int32_t> layer_sources,
+  static Command OverlaySetLayers(int64_t id,
+                                  std::vector<OverlayLayerSpec> layers,
                                   Placement placement, OrderKey order) {
-    return {Kind::kOverlaySetLayers, {}, {}, {}, {},
-            {id, 0, 0, nullptr, std::move(layers), std::move(layer_sources),
-             std::move(placement), order}};
+    OverlayCommand overlay;
+    overlay.id = id;
+    overlay.layers = std::move(layers);
+    overlay.placement = std::move(placement);
+    overlay.order = order;
+    return ForOverlay(Kind::kOverlaySetLayers, std::move(overlay));
+  }
+  static Command OverlaySetLayerProperties(
+      int64_t id, std::string layer_id, std::string layer_json,
+      std::vector<std::pair<std::string, std::string>> properties) {
+    OverlayCommand overlay;
+    overlay.id = id;
+    overlay.item_id = std::move(layer_id);
+    overlay.json = std::move(layer_json);
+    overlay.properties = std::move(properties);
+    return ForOverlay(Kind::kOverlaySetLayerProperties, std::move(overlay));
+  }
+  static Command OverlaySetImage(int64_t id, std::string image_id,
+                                 OverlayImage image) {
+    OverlayCommand overlay;
+    overlay.id = id;
+    overlay.item_id = std::move(image_id);
+    overlay.image = std::move(image);
+    return ForOverlay(Kind::kOverlaySetImage, std::move(overlay));
+  }
+  static Command OverlayRemoveImage(int64_t id, std::string image_id) {
+    OverlayCommand overlay;
+    overlay.id = id;
+    overlay.item_id = std::move(image_id);
+    return ForOverlay(Kind::kOverlayRemoveImage, std::move(overlay));
   }
   static Command OverlayRemove(int64_t id) {
-    return {Kind::kOverlayRemove, {}, {}, {}, {}, {id, 0, 0, nullptr, {}, {}, {}, {}}};
+    OverlayCommand overlay;
+    overlay.id = id;
+    return ForOverlay(Kind::kOverlayRemove, std::move(overlay));
   }
   static Command ForCamera(CameraCommand camera) {
     Command command{Kind::kCamera, {}, {}, {}, {}, {}};

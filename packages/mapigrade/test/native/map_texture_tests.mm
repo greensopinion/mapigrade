@@ -147,6 +147,41 @@ class FakeSurfaceTarget : public SurfaceRenderTarget {
   }
   int64_t texture_id(int) const override { return 42; }
 
+  // The pixel of the target's texture `dx` pixels east of its center, as
+  // blue, green, red and alpha.
+  std::array<uint8_t, 4> PixelAt(int dx) {
+    id<MTLTexture> source = texture_;
+    std::array<uint8_t, 4> pixel{};
+    if (source == nil) return pixel;
+    MTLTextureDescriptor* descriptor = [MTLTextureDescriptor
+        texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm
+                                     width:1
+                                    height:1
+                                 mipmapped:NO];
+    descriptor.storageMode = MTLStorageModeShared;
+    id<MTLTexture> copy = [Device() newTextureWithDescriptor:descriptor];
+    static id<MTLCommandQueue> queue = [Device() newCommandQueue];
+    id<MTLCommandBuffer> buffer = [queue commandBuffer];
+    id<MTLBlitCommandEncoder> blit = [buffer blitCommandEncoder];
+    [blit copyFromTexture:source
+              sourceSlice:0
+              sourceLevel:0
+             sourceOrigin:MTLOriginMake(source.width / 2 + dx, source.height / 2, 0)
+               sourceSize:MTLSizeMake(1, 1, 1)
+                toTexture:copy
+         destinationSlice:0
+         destinationLevel:0
+        destinationOrigin:MTLOriginMake(0, 0, 0)];
+    [blit endEncoding];
+    [buffer commit];
+    [buffer waitUntilCompleted];
+    [copy getBytes:pixel.data()
+        bytesPerRow:4
+         fromRegion:MTLRegionMake2D(0, 0, 1, 1)
+        mipmapLevel:0];
+    return pixel;
+  }
+
   void WillRender(uint64_t frame_id) override;
 
   void FrameAvailable(int slot) override {
@@ -467,6 +502,7 @@ struct Event {
   double longitude = 0;
   map_texture_frame_view view{};
   double bearing = 0;
+  std::string id;
 };
 std::mutex events_mutex;
 std::vector<Event> events;
@@ -482,7 +518,8 @@ void OnEvent(map_texture_event* event) {
                       event->message == nullptr ? "" : event->message,
                       event->slot, event->seq, event->request_id,
                       event->status, event->latitude, event->longitude,
-                      event->view, event->bearing});
+                      event->view, event->bearing,
+                      event->id == nullptr ? "" : event->id});
   }
   map_texture_event_free(event);
 }
@@ -2441,7 +2478,8 @@ void UnknownEngineFailsCreate() {
 }
 
 // Overlays (designs D198, D199, D201 and D203 of the
-// add-mapigrade-polyline-layer change).
+// add-mapigrade-polyline-layer change, D333 to D342 of the add-style-overlay
+// change).
 
 // A style with an empty GeoJSON source, so that it loads without network
 // access: two non-symbol layers, then two symbol layers.
@@ -2469,10 +2507,20 @@ std::string LineGeoJson(int v) {
          R"(}, "geometry": {"type": "LineString", "coordinates": [[0, -20], [0, 20]]}}]})";
 }
 
+// The IDs that the tests give the layer `index` and the source `index` of the
+// overlay `id`. The core takes any ID (design D333).
+std::string LayerId(int64_t id, int index) {
+  return "o" + std::to_string(id) + "-" + std::to_string(index);
+}
+
+std::string SourceId(int64_t id, int index = 0) {
+  return "o" + std::to_string(id) + "-s" + std::to_string(index);
+}
+
 // The line layer `index` of the overlay `id`, from the source `source`.
 std::string LineLayerJson(int64_t id, int index, const std::string& source,
                           const char* width = "4") {
-  return R"({"id": ")" + map_texture::OverlayLayerId(id, index) +
+  return R"({"id": ")" + LayerId(id, index) +
          R"(", "type": "line", "source": ")" + source +
          R"(", "paint": {"line-width": )" + width + R"(, "line-color": "#0000ff"}})";
 }
@@ -2483,17 +2531,36 @@ std::string LineLayersJson(int64_t id, int count, const char* width = "4") {
   std::string json = "[";
   for (int i = 0; i < count; ++i) {
     if (i > 0) json += ", ";
-    json += LineLayerJson(id, i, map_texture::OverlaySourceId(id, 0), width);
+    json += LineLayerJson(id, i, SourceId(id), width);
   }
   return json + "]";
 }
 
-int32_t SetOverlaySource(int64_t handle, int64_t id, const std::string& geojson,
-                         std::string* error = nullptr, int32_t index = 0,
-                         int32_t options = 0) {
+// The JSON of a GeoJSON source without data, as Dart sends it (design D335).
+std::string GeoJsonSourceJson(bool line_metrics = false) {
+  return std::string(R"({"type": "geojson", "data": {"type": "FeatureCollection", "features": []})") +
+         (line_metrics ? R"(, "lineMetrics": true})" : "}");
+}
+
+int32_t SetJsonSource(int64_t handle, int64_t id, const std::string& source_id,
+                      const std::string& json, std::string* error = nullptr) {
   char* message = nullptr;
   int32_t status = map_texture_overlay_set_source(
-      handle, id, index, options,
+      handle, id, source_id.c_str(), MAP_TEXTURE_SOURCE_JSON, json.c_str(),
+      nullptr, 0, &message);
+  if (error != nullptr) *error = message == nullptr ? "" : message;
+  map_texture_string_free(message);
+  return status;
+}
+
+// Sets the GeoJSON source `index` of the overlay `id` and its data.
+int32_t SetOverlaySource(int64_t handle, int64_t id, const std::string& geojson,
+                         std::string* error = nullptr, int index = 0,
+                         bool line_metrics = false) {
+  char* message = nullptr;
+  int32_t status = map_texture_overlay_set_source(
+      handle, id, SourceId(id, index).c_str(), MAP_TEXTURE_SOURCE_GEOJSON,
+      GeoJsonSourceJson(line_metrics).c_str(),
       reinterpret_cast<const uint8_t*>(geojson.data()),
       static_cast<int64_t>(geojson.size()), &message);
   if (error != nullptr) *error = message == nullptr ? "" : message;
@@ -2541,6 +2608,18 @@ std::vector<std::string> RenderErrors() {
   return messages;
 }
 
+std::vector<Event> OverlayFailures() {
+  return EventsOfType(MAP_TEXTURE_EVENT_OVERLAY_FAILED);
+}
+
+// Waits for `count` overlay reported, then for 200 ms more, and returns the
+// reported.
+std::vector<Event> WaitForOverlayFailures(size_t count) {
+  CHECK(WaitFor([count] { return OverlayFailures().size() >= count; }));
+  Sleep(200);
+  return OverlayFailures();
+}
+
 // A surface map with kOverlayStyle loaded, at kQueryZoom over the meridian.
 int64_t CreateOverlayMap() {
   int64_t handle = CreateMap(false);
@@ -2565,37 +2644,36 @@ void OverlayAppearsInStyleBelowLabels() {
   int64_t handle = CreateOverlayMap();
   CHECK(WaitForLayers(kStyleIds));
   CHECK(SetOverlaySource(handle, 1, LineGeoJson(1)) == MAP_TEXTURE_OK);
-  // Data alone draws nothing and adds nothing.
-  Sleep(100);
+  // A source alone is added with its data, and adds no layer.
+  CHECK(WaitFor([] { return ffi_wrappers::Calls().size() >= 2; }));
   CHECK(LayerIds() == kStyleIds);
-  CHECK(ffi_wrappers::Calls().empty());
   CHECK(SetOverlayLayers(handle, 1, LineLayersJson(1, 2)) == MAP_TEXTURE_OK);
-  CHECK((WaitForLayers({"background", "water", "road", "mapigrade-overlay-1-0",
-                       "mapigrade-overlay-1-1", "road_label", "poi"})));
-  CHECK(OverlaySourceOfLayer("mapigrade-overlay-1-0") == "mapigrade-overlay-1-source-0");
+  CHECK((WaitForLayers({"background", "water", "road", "o1-0", "o1-1",
+                       "road_label", "poi"})));
+  CHECK(OverlaySourceOfLayer("o1-0") == "o1-s0");
   auto calls = ffi_wrappers::Calls();
   REQUIRE(calls.size() == 4);
-  if (calls.size() == 4) {
-    CHECK(calls[0].name == "mln_map_add_geo_json_source");
-    CHECK(calls[0].id == "mapigrade-overlay-1-source-0");
-    CHECK(calls[1].name == "mln_map_set_geo_json_source_data");
-    CHECK(calls[1].id == "mapigrade-overlay-1-source-0");
-    CHECK(calls[2].name == "mln_map_add_style_layer_json");
-    CHECK(calls[2].id == "mapigrade-overlay-1-0");
-    CHECK(calls[2].before == "road_label");
-    CHECK(calls[3].id == "mapigrade-overlay-1-1");
-    CHECK(calls[3].before == "road_label");
-  }
+  CHECK(calls[0].name == "mln_map_add_style_source_json");
+  CHECK(calls[0].id == "o1-s0");
+  CHECK(calls[1].name == "mln_map_set_geo_json_source_data");
+  CHECK(calls[1].id == "o1-s0");
+  // From the top layer down, each before the one above it.
+  CHECK(calls[2].name == "mln_map_add_style_layer_json");
+  CHECK(calls[2].id == "o1-1");
+  CHECK(calls[2].before == "road_label");
+  CHECK(calls[3].id == "o1-0");
+  CHECK(calls[3].before == "o1-1");
   // The map draws it: a rendered query at the line finds the feature.
   {
     SurfaceDart dart(handle);
     REQUIRE(Settled(handle, 1));
     Event hit = Query(handle, QuerySquare(2));
     CHECK(hit.status == 0);
-    CHECK(hit.message.find(R"("source":"mapigrade-overlay-1-source-0")") != std::string::npos);
+    CHECK(hit.message.find(R"("source":"o1-s0")") != std::string::npos);
     CHECK(hit.message.find(R"("v":1)") != std::string::npos);
   }
   CHECK(RenderErrors().empty());
+  CHECK(OverlayFailures().empty());
   map_texture_dispose(handle);
 }
 
@@ -2603,8 +2681,8 @@ void OverlayDataChangeSendsOnlyData() {
   int64_t handle = CreateOverlayMap();
   SetOverlaySource(handle, 1, LineGeoJson(1));
   SetOverlayLayers(handle, 1, LineLayersJson(1, 2));
-  CHECK((WaitForLayers({"background", "water", "road", "mapigrade-overlay-1-0",
-                       "mapigrade-overlay-1-1", "road_label", "poi"})));
+  CHECK((WaitForLayers({"background", "water", "road", "o1-0", "o1-1",
+                       "road_label", "poi"})));
   ffi_wrappers::Reset();
   CHECK(SetOverlaySource(handle, 1, LineGeoJson(2)) == MAP_TEXTURE_OK);
   CHECK(WaitFor([] {
@@ -2614,8 +2692,11 @@ void OverlayDataChangeSendsOnlyData() {
   CHECK((ffi_wrappers::CallNames() ==
          std::vector<std::string>{"mln_map_set_geo_json_source_data"}));
   // The same layers again, with the same placement and order key, submit
-  // nothing.
+  // nothing; neither does the source without data.
   SetOverlayLayers(handle, 1, LineLayersJson(1, 2));
+  CHECK(map_texture_overlay_set_source(
+            handle, 1, "o1-s0", MAP_TEXTURE_SOURCE_GEOJSON,
+            GeoJsonSourceJson().c_str(), nullptr, 0, nullptr) == MAP_TEXTURE_OK);
   Sleep(200);
   CHECK(ffi_wrappers::Calls().size() == 1);
   {
@@ -2625,6 +2706,7 @@ void OverlayDataChangeSendsOnlyData() {
           std::string::npos);
   }
   CHECK(RenderErrors().empty());
+  CHECK(OverlayFailures().empty());
   map_texture_dispose(handle);
 }
 
@@ -2632,20 +2714,18 @@ void OverlayRemoveDeletesLayersThenSource() {
   int64_t handle = CreateOverlayMap();
   SetOverlaySource(handle, 1, LineGeoJson(1));
   SetOverlayLayers(handle, 1, LineLayersJson(1, 2));
-  CHECK((WaitForLayers({"background", "water", "road", "mapigrade-overlay-1-0",
-                       "mapigrade-overlay-1-1", "road_label", "poi"})));
+  CHECK((WaitForLayers({"background", "water", "road", "o1-0", "o1-1",
+                       "road_label", "poi"})));
   ffi_wrappers::Reset();
   CHECK(map_texture_overlay_remove(handle, 1) == MAP_TEXTURE_OK);
   CHECK(WaitForLayers(kStyleIds));
   CHECK(WaitFor([] { return ffi_wrappers::Calls().size() >= 3; }));
   auto calls = ffi_wrappers::Calls();
   REQUIRE(calls.size() == 3);
-  if (calls.size() == 3) {
-    CHECK(calls[0].name == "mln_map_remove_style_layer");
-    CHECK(calls[1].name == "mln_map_remove_style_layer");
-    CHECK(calls[2].name == "mln_map_remove_style_source");
-    CHECK(calls[2].id == "mapigrade-overlay-1-source-0");
-  }
+  CHECK(calls[0].name == "mln_map_remove_style_layer");
+  CHECK(calls[1].name == "mln_map_remove_style_layer");
+  CHECK(calls[2].name == "mln_map_remove_style_source");
+  CHECK(calls[2].id == "o1-s0");
   // Removing a source that a layer still uses fails, so no error means the
   // layers were removed first; and the overlay can be added again under the
   // same ID.
@@ -2653,87 +2733,143 @@ void OverlayRemoveDeletesLayersThenSource() {
   CHECK(RenderErrors().empty());
   SetOverlaySource(handle, 1, LineGeoJson(1));
   SetOverlayLayers(handle, 1, LineLayersJson(1, 1));
-  CHECK((WaitForLayers({"background", "water", "road", "mapigrade-overlay-1-0",
-                       "road_label", "poi"})));
+  CHECK((WaitForLayers({"background", "water", "road", "o1-0", "road_label",
+                       "poi"})));
   CHECK(map_texture_overlay_remove(handle, 2) == MAP_TEXTURE_OK);
   Sleep(100);
   CHECK(RenderErrors().empty());
+  CHECK(OverlayFailures().empty());
   map_texture_dispose(handle);
 }
 
 void InvalidOverlaySourceArgumentsAreRejected() {
   int64_t handle = CreateOverlayMap();
-  std::string error;
-  CHECK(SetOverlaySource(handle, 1, "", &error) == MAP_TEXTURE_ERROR_INVALID_ARGUMENT);
-  CHECK(!error.empty());
-  CHECK(map_texture_overlay_set_source(handle, 1, 0, 0, nullptr, 0, nullptr) ==
-        MAP_TEXTURE_ERROR_INVALID_ARGUMENT);
-  CHECK(SetOverlaySource(handle, 1, LineGeoJson(1), &error, -1) ==
-        MAP_TEXTURE_ERROR_INVALID_ARGUMENT);
-  CHECK(!error.empty());
-  CHECK(SetOverlaySource(handle, 1, LineGeoJson(1), &error, 0, 2) ==
-        MAP_TEXTURE_ERROR_INVALID_ARGUMENT);
-  CHECK(!error.empty());
-  CHECK(map_texture_overlay_remove_source(handle, 1, -1) ==
-        MAP_TEXTURE_ERROR_INVALID_ARGUMENT);
-  CHECK(map_texture_overlay_remove_source(handle, 1, 5) == MAP_TEXTURE_OK);
-  CHECK(SetOverlaySource(handle, 1, LineGeoJson(1), &error) == MAP_TEXTURE_OK);
-  CHECK(error.empty());
+  const std::string json = GeoJsonSourceJson();
+  const std::string data = LineGeoJson(1);
+  const auto* bytes = reinterpret_cast<const uint8_t*>(data.data());
+  const auto length = static_cast<int64_t>(data.size());
+  auto set = [&](const char* source_id, int32_t kind, const char* source_json,
+                 const uint8_t* geojson, int64_t geojson_length) {
+    char* message = nullptr;
+    int32_t status = map_texture_overlay_set_source(
+        handle, 1, source_id, kind, source_json, geojson, geojson_length,
+        &message);
+    // An error message comes with a refusal for the arguments.
+    CHECK((message != nullptr) == (status == MAP_TEXTURE_ERROR_INVALID_ARGUMENT));
+    map_texture_string_free(message);
+    return status;
+  };
+  const int32_t invalid = MAP_TEXTURE_ERROR_INVALID_ARGUMENT;
+  CHECK(set(nullptr, MAP_TEXTURE_SOURCE_GEOJSON, json.c_str(), bytes, length) == invalid);
+  CHECK(set("", MAP_TEXTURE_SOURCE_GEOJSON, json.c_str(), bytes, length) == invalid);
+  CHECK(set("a", -1, json.c_str(), bytes, length) == invalid);
+  CHECK(set("a", 2, json.c_str(), bytes, length) == invalid);
+  CHECK(set("a", MAP_TEXTURE_SOURCE_GEOJSON, nullptr, bytes, length) == invalid);
+  CHECK(set("a", MAP_TEXTURE_SOURCE_GEOJSON, "", bytes, length) == invalid);
+  CHECK(set("a", MAP_TEXTURE_SOURCE_GEOJSON, json.c_str(), bytes, 0) == invalid);
+  CHECK(set("a", MAP_TEXTURE_SOURCE_GEOJSON, json.c_str(), nullptr, length) == invalid);
+  // Only a GeoJSON source takes data.
+  CHECK(set("a", MAP_TEXTURE_SOURCE_JSON, json.c_str(), bytes, length) == invalid);
+  CHECK(map_texture_overlay_set_source(handle, 1, nullptr, 0, nullptr, nullptr, 0,
+                                       nullptr) == invalid);
+  CHECK(map_texture_overlay_remove_source(handle, 1, nullptr) == invalid);
+  CHECK(map_texture_overlay_remove_source(handle, 1, "none") == MAP_TEXTURE_OK);
+  CHECK(set("a", MAP_TEXTURE_SOURCE_GEOJSON, json.c_str(), bytes, length) ==
+        MAP_TEXTURE_OK);
+  CHECK(set("b", MAP_TEXTURE_SOURCE_GEOJSON, json.c_str(), nullptr, 0) ==
+        MAP_TEXTURE_OK);
+  CHECK(set("c", MAP_TEXTURE_SOURCE_JSON, json.c_str(), nullptr, 0) ==
+        MAP_TEXTURE_OK);
   map_texture_dispose(handle);
-  CHECK(SetOverlaySource(handle, 1, LineGeoJson(1)) == MAP_TEXTURE_ERROR_DISPOSED);
+  CHECK(SetOverlaySource(handle, 1, data) == MAP_TEXTURE_ERROR_DISPOSED);
+  CHECK(map_texture_overlay_remove_source(handle, 1, "a") ==
+        MAP_TEXTURE_ERROR_DISPOSED);
+  CHECK(map_texture_overlay_remove(handle, 1) == MAP_TEXTURE_ERROR_DISPOSED);
 }
 
 // MapLibre prepares the GeoJSON in the background (design D224), so GeoJSON
-// that it can't use is reported once the source is installed.
-void InvalidGeoJsonIsReportedAsRenderError() {
+// that it can't use is reported once the source is installed. The overlay's
+// layers stay.
+void InvalidGeoJsonIsReportedAsRejected() {
   int64_t handle = CreateOverlayMap();
   CHECK(WaitForLayers(kStyleIds));
   CHECK(SetOverlaySource(handle, 1, "not geojson") == MAP_TEXTURE_OK);
   CHECK(SetOverlayLayers(handle, 1, LineLayersJson(1, 1)) == MAP_TEXTURE_OK);
-  CHECK(WaitFor([] {
-    for (const std::string& message : RenderErrors()) {
-      if (message.find("mln_map_set_geo_json_source_data") != std::string::npos) {
-        return true;
-      }
-    }
-    return false;
-  }));
+  auto reported = WaitForOverlayFailures(1);
+  REQUIRE(reported.size() == 1);
+  CHECK(reported[0].status == MAP_TEXTURE_OVERLAY_REJECTED);
+  CHECK(reported[0].id == "o1-s0");
+  CHECK(reported[0].message.find("mln_map_set_geo_json_source_data") !=
+        std::string::npos);
+  CHECK((LayerIds() == std::vector<std::string>{"background", "water", "road",
+                                                "o1-0", "road_label", "poi"}));
+  // Valid data afterwards is drawn.
+  CHECK(SetOverlaySource(handle, 1, LineGeoJson(3)) == MAP_TEXTURE_OK);
+  {
+    SurfaceDart dart(handle);
+    CHECK(WaitFor([handle] {
+      return Query(handle, QuerySquare(2)).message.find(R"("v":3)") !=
+             std::string::npos;
+    }));
+  }
+  CHECK(OverlayFailures().size() == 1);
+  CHECK(RenderErrors().empty());
   map_texture_dispose(handle);
 }
 
 void InvalidOverlayLayersAreRejected() {
   int64_t handle = CreateOverlayMap();
-  CHECK(SetOverlayLayers(handle, 1, LineLayersJson(2, 1)) ==
-        MAP_TEXTURE_ERROR_INVALID_ARGUMENT);
-  CHECK(SetOverlayLayers(handle, 1, R"([{"type": "line"}])") ==
-        MAP_TEXTURE_ERROR_INVALID_ARGUMENT);
-  // A layer must name a source of its overlay.
-  CHECK(SetOverlayLayers(handle, 1, "[" + LineLayerJson(1, 0, "s") + "]") ==
-        MAP_TEXTURE_ERROR_INVALID_ARGUMENT);
-  CHECK(SetOverlayLayers(handle, 1,
-                         "[" + LineLayerJson(1, 0, "mapigrade-overlay-1") + "]") ==
-        MAP_TEXTURE_ERROR_INVALID_ARGUMENT);
-  CHECK(SetOverlayLayers(
-            handle, 1,
-            "[" + LineLayerJson(1, 0, map_texture::OverlaySourceId(2, 0)) + "]") ==
-        MAP_TEXTURE_ERROR_INVALID_ARGUMENT);
-  CHECK(SetOverlayLayers(handle, 1, R"([{"id": "mapigrade-overlay-1-0", "type": "line"}])") ==
-        MAP_TEXTURE_ERROR_INVALID_ARGUMENT);
-  CHECK(SetOverlayLayers(handle, 1, "{}") == MAP_TEXTURE_ERROR_INVALID_ARGUMENT);
+  const int32_t invalid = MAP_TEXTURE_ERROR_INVALID_ARGUMENT;
+  CHECK(SetOverlayLayers(handle, 1, R"([{"type": "line"}])") == invalid);
+  CHECK(SetOverlayLayers(handle, 1, R"([{"id": "", "type": "line"}])") == invalid);
+  CHECK(SetOverlayLayers(handle, 1, R"([{"id": 4, "type": "line"}])") == invalid);
+  CHECK(SetOverlayLayers(handle, 1, R"([{"id": "a", "source": 4}])") == invalid);
+  CHECK(SetOverlayLayers(handle, 1, R"([{"id": "a"}, {"id": "a"}])") == invalid);
+  CHECK(SetOverlayLayers(handle, 1, "{}") == invalid);
   CHECK(map_texture_overlay_set_layers(handle, 1, nullptr, 0, nullptr, 0, 0) ==
-        MAP_TEXTURE_ERROR_INVALID_ARGUMENT);
-  CHECK(SetOverlayLayers(handle, 1, LineLayersJson(1, 1), 3) ==
-        MAP_TEXTURE_ERROR_INVALID_ARGUMENT);
-  CHECK(SetOverlayLayers(handle, 1, LineLayersJson(1, 1), 1, nullptr) ==
-        MAP_TEXTURE_ERROR_INVALID_ARGUMENT);
-  CHECK(SetOverlayLayers(handle, 1, LineLayersJson(1, 1), 1, "") ==
-        MAP_TEXTURE_ERROR_INVALID_ARGUMENT);
+        invalid);
+  CHECK(SetOverlayLayers(handle, 1, LineLayersJson(1, 1), 3) == invalid);
+  CHECK(SetOverlayLayers(handle, 1, LineLayersJson(1, 1), 1, nullptr) == invalid);
+  CHECK(SetOverlayLayers(handle, 1, LineLayersJson(1, 1), 1, "") == invalid);
   CHECK(SetOverlayLayers(handle, 1, "[]") == MAP_TEXTURE_OK);
-  CHECK(SetOverlayLayers(handle, 1, LineLayersJson(1, 1), 1, "water") ==
-        MAP_TEXTURE_OK);
+
+  CHECK(map_texture_overlay_set_layer_properties(handle, 1, nullptr, "{}", "{}") ==
+        invalid);
+  CHECK(map_texture_overlay_set_layer_properties(handle, 1, "a", nullptr, "{}") ==
+        invalid);
+  CHECK(map_texture_overlay_set_layer_properties(handle, 1, "a", "{}", nullptr) ==
+        invalid);
+  CHECK(map_texture_overlay_set_layer_properties(handle, 1, "a", "{}", "[]") ==
+        invalid);
+  // Properties of a layer that the overlay doesn't have change nothing.
+  CHECK(map_texture_overlay_set_layer_properties(
+            handle, 1, "a", "{}", R"({"line-width": 2})") == MAP_TEXTURE_OK);
+
+  const std::vector<uint8_t> pixels(2 * 2 * 4, 255);
+  CHECK(map_texture_overlay_set_image(handle, 1, nullptr, pixels.data(), 16, 2, 2,
+                                      1.0, 0) == invalid);
+  CHECK(map_texture_overlay_set_image(handle, 1, "", pixels.data(), 16, 2, 2, 1.0,
+                                      0) == invalid);
+  CHECK(map_texture_overlay_set_image(handle, 1, "i", nullptr, 16, 2, 2, 1.0, 0) ==
+        invalid);
+  CHECK(map_texture_overlay_set_image(handle, 1, "i", pixels.data(), 15, 2, 2, 1.0,
+                                      0) == invalid);
+  CHECK(map_texture_overlay_set_image(handle, 1, "i", pixels.data(), 16, 2, 2, 0.0,
+                                      0) == invalid);
+  CHECK(map_texture_overlay_remove_image(handle, 1, nullptr) == invalid);
+  CHECK(map_texture_overlay_remove_image(handle, 1, "none") == MAP_TEXTURE_OK);
+
   Sleep(100);
   CHECK(LayerIds() == kStyleIds);
+  CHECK(OverlayFailures().empty());
   map_texture_dispose(handle);
+  CHECK(SetOverlayLayers(handle, 1, "[]") == MAP_TEXTURE_ERROR_DISPOSED);
+  CHECK(map_texture_overlay_set_layer_properties(handle, 1, "a", "{}", "{}") ==
+        MAP_TEXTURE_ERROR_DISPOSED);
+  CHECK(map_texture_overlay_set_image(handle, 1, "i", pixels.data(), 16, 2, 2, 1.0,
+                                      0) == MAP_TEXTURE_ERROR_DISPOSED);
+  CHECK(map_texture_overlay_remove_image(handle, 1, "i") ==
+        MAP_TEXTURE_ERROR_DISPOSED);
 }
 
 void OverlaysAtSameAnchorFollowOrderKeyInStyle() {
@@ -2742,45 +2878,48 @@ void OverlaysAtSameAnchorFollowOrderKeyInStyle() {
     SetOverlaySource(handle, id, LineGeoJson(1));
     SetOverlayLayers(handle, id, LineLayersJson(id, 1), 0, nullptr, id, id);
   }
-  CHECK((WaitForLayers({"background", "water", "road", "mapigrade-overlay-1-0",
-                       "mapigrade-overlay-3-0", "road_label", "poi"})));
+  CHECK((WaitForLayers({"background", "water", "road", "o1-0", "o3-0",
+                       "road_label", "poi"})));
   // Added later, between the two by its order key.
   SetOverlaySource(handle, 2, LineGeoJson(1));
   SetOverlayLayers(handle, 2, LineLayersJson(2, 2), 0, nullptr, 2, 2);
-  CHECK((WaitForLayers({"background", "water", "road", "mapigrade-overlay-1-0",
-                       "mapigrade-overlay-2-0", "mapigrade-overlay-2-1",
-                       "mapigrade-overlay-3-0", "road_label", "poi"})));
+  CHECK((WaitForLayers({"background", "water", "road", "o1-0", "o2-0", "o2-1",
+                       "o3-0", "road_label", "poi"})));
   // An order key change moves the layers without adding them again.
   ffi_wrappers::Reset();
   SetOverlayLayers(handle, 1, LineLayersJson(1, 1), 0, nullptr, 9, 1);
-  CHECK((WaitForLayers({"background", "water", "road", "mapigrade-overlay-2-0",
-                       "mapigrade-overlay-2-1", "mapigrade-overlay-3-0",
-                       "mapigrade-overlay-1-0", "road_label", "poi"})));
-  CHECK(!ffi_wrappers::CallNames("mln_map_move_style_layer").empty());
-  CHECK(ffi_wrappers::CallNames("mln_map_add_style_layer_json").empty());
-  CHECK(ffi_wrappers::CallNames("mln_map_add_geo_json_source").empty());
+  CHECK((WaitForLayers({"background", "water", "road", "o2-0", "o2-1", "o3-0",
+                       "o1-0", "road_label", "poi"})));
+  CHECK((ffi_wrappers::CallNames() ==
+         std::vector<std::string>{"mln_map_move_style_layer"}));
   // A placement change moves them too.
   ffi_wrappers::Reset();
   SetOverlayLayers(handle, 2, LineLayersJson(2, 2), 1, "water", 2, 2);
-  CHECK((WaitForLayers({"background", "mapigrade-overlay-2-0",
-                       "mapigrade-overlay-2-1", "water", "road",
-                       "mapigrade-overlay-3-0", "mapigrade-overlay-1-0",
-                       "road_label", "poi"})));
+  CHECK((WaitForLayers({"background", "o2-0", "o2-1", "water", "road", "o3-0",
+                       "o1-0", "road_label", "poi"})));
   CHECK(ffi_wrappers::CallNames("mln_map_add_style_layer_json").empty());
-  // Changed layers are added again, in place.
+  CHECK(ffi_wrappers::CallNames("mln_map_remove_style_layer").empty());
+  // A changed layer is removed and added again, in place; the other layer of
+  // its overlay stays (design D338).
   ffi_wrappers::Reset();
-  SetOverlayLayers(handle, 3, LineLayersJson(3, 1, "8"), 0, nullptr, 3, 3);
+  SetOverlayLayers(handle, 2,
+                   "[" + LineLayerJson(2, 0, SourceId(2), "8") + ", " +
+                       LineLayerJson(2, 1, SourceId(2)) + "]",
+                   1, "water", 2, 2);
   CHECK(WaitFor([] {
     return !ffi_wrappers::CallNames("mln_map_add_style_layer_json").empty();
   }));
-  CHECK((WaitForLayers({"background", "mapigrade-overlay-2-0",
-                       "mapigrade-overlay-2-1", "water", "road",
-                       "mapigrade-overlay-3-0", "mapigrade-overlay-1-0",
-                       "road_label", "poi"})));
-  CHECK((ffi_wrappers::CallNames("mln_map_remove_style_layer") ==
-         std::vector<std::string>{"mln_map_remove_style_layer"}));
+  CHECK((WaitForLayers({"background", "o2-0", "o2-1", "water", "road", "o3-0",
+                       "o1-0", "road_label", "poi"})));
+  auto calls = ffi_wrappers::Calls();
+  REQUIRE(calls.size() == 2);
+  CHECK(calls[0].name == "mln_map_remove_style_layer" && calls[0].id == "o2-0");
+  CHECK(calls[1].name == "mln_map_add_style_layer_json" && calls[1].id == "o2-0" &&
+        calls[1].before == "o2-1");
   Sleep(200);
+  CHECK(ffi_wrappers::Calls().size() == 2);
   CHECK(RenderErrors().empty());
+  CHECK(OverlayFailures().empty());
   map_texture_dispose(handle);
 }
 
@@ -2791,8 +2930,8 @@ void OverlaysAreInstalledAgainAfterStyleLoad() {
     SetOverlaySource(handle, id, LineGeoJson(1));
     SetOverlayLayers(handle, id, LineLayersJson(id, 1), 0, nullptr, id, id);
   }
-  CHECK((WaitForLayers({"background", "water", "road", "mapigrade-overlay-1-0",
-                       "mapigrade-overlay-2-0", "road_label", "poi"})));
+  CHECK((WaitForLayers({"background", "water", "road", "o1-0", "o2-0",
+                       "road_label", "poi"})));
   REQUIRE(Settled(handle, 1));
   {
     std::lock_guard lock(events_mutex);
@@ -2804,20 +2943,20 @@ void OverlaysAreInstalledAgainAfterStyleLoad() {
   SetOverlaySource(handle, 1, LineGeoJson(2));
   SetOverlayLayers(handle, 2, LineLayersJson(2, 1), 2, nullptr, 2, 2);
   CHECK(WaitForStyleLoaded());
-  CHECK((WaitForLayers({"land", "street", "mapigrade-overlay-1-0", "label",
-                       "mapigrade-overlay-2-0"})));
-  CHECK(OverlaySourceOfLayer("mapigrade-overlay-1-0") == "mapigrade-overlay-1-source-0");
+  CHECK((WaitForLayers({"land", "street", "o1-0", "label", "o2-0"})));
+  CHECK(OverlaySourceOfLayer("o1-0") == "o1-s0");
   REQUIRE(Settled(handle, 1));
   Event hit = Query(handle, QuerySquare(2));
-  CHECK(hit.message.find(R"("source":"mapigrade-overlay-1-source-0")") != std::string::npos);
+  CHECK(hit.message.find(R"("source":"o1-s0")") != std::string::npos);
   CHECK(hit.message.find(R"("v":2)") != std::string::npos);
-  CHECK(hit.message.find(R"("source":"mapigrade-overlay-2-source-0")") != std::string::npos);
+  CHECK(hit.message.find(R"("source":"o2-s0")") != std::string::npos);
   // Loading the first style again puts them back below its labels.
   map_texture_load_style_json(handle, kOverlayStyle);
-  CHECK((WaitForLayers({"background", "water", "road", "mapigrade-overlay-1-0",
-                       "road_label", "poi", "mapigrade-overlay-2-0"})));
+  CHECK((WaitForLayers({"background", "water", "road", "o1-0", "road_label",
+                       "poi", "o2-0"})));
   Sleep(200);
   CHECK(RenderErrors().empty());
+  CHECK(OverlayFailures().empty());
   map_texture_dispose(handle);
 }
 
@@ -2829,11 +2968,12 @@ void OverlaySetBeforeStyleLoadsIsInstalledWhenItLoads() {
   Sleep(200);
   // Nothing is placed, and no missing layer is reported, before a style.
   CHECK(ffi_wrappers::CallNames("mln_map_").empty());
-  CHECK(LoadFailures().empty());
+  CHECK(OverlayFailures().empty());
   map_texture_load_style_json(handle, kOverlayStyle);
-  CHECK((WaitForLayers({"background", "mapigrade-overlay-1-0", "water", "road",
-                       "road_label", "poi"})));
+  CHECK((WaitForLayers({"background", "o1-0", "water", "road", "road_label",
+                       "poi"})));
   CHECK(LoadFailures().empty());
+  CHECK(OverlayFailures().empty());
   CHECK(RenderErrors().empty());
   map_texture_dispose(handle);
 }
@@ -2844,29 +2984,30 @@ void MissingBelowLayerIsReportedOncePerStyleLoad() {
   SetOverlayLayers(handle, 1, LineLayersJson(1, 1), 1, "road-label");
   // On top, and reported.
   CHECK((WaitForLayers({"background", "water", "road", "road_label", "poi",
-                       "mapigrade-overlay-1-0"})));
-  CHECK(WaitFor([] { return !LoadFailures().empty(); }));
-  auto reported = LoadFailures();
+                       "o1-0"})));
+  auto reported = WaitForOverlayFailures(1);
   REQUIRE(reported.size() == 1);
-  CHECK(!reported.empty() && reported[0].find("road-label") != std::string::npos);
+  CHECK(reported[0].status == MAP_TEXTURE_OVERLAY_ANCHOR_MISSING);
+  CHECK(reported[0].id == "road-label");
+  CHECK(reported[0].message.find("road-label") != std::string::npos);
   // Later changes don't report it again.
   SetOverlaySource(handle, 1, LineGeoJson(2));
   SetOverlayLayers(handle, 1, LineLayersJson(1, 2), 1, "road-label");
   CHECK((WaitForLayers({"background", "water", "road", "road_label", "poi",
-                       "mapigrade-overlay-1-0", "mapigrade-overlay-1-1"})));
+                       "o1-0", "o1-1"})));
   Sleep(200);
-  CHECK(LoadFailures().size() == 1);
+  CHECK(OverlayFailures().size() == 1);
   // The next style load does.
   map_texture_load_style_json(handle, kOverlayStyle2);
-  CHECK(WaitFor([] { return LoadFailures().size() == 2; }));
+  CHECK(WaitForOverlayFailures(2).size() == 2);
   // A style with the layer places the overlay below it.
   std::string with_label = kOverlayStyle2;
   with_label.replace(with_label.find(R"("id": "label")"), 13, R"("id": "road-label")");
   map_texture_load_style_json(handle, with_label.c_str());
-  CHECK((WaitForLayers({"land", "street", "mapigrade-overlay-1-0",
-                       "mapigrade-overlay-1-1", "road-label"})));
+  CHECK((WaitForLayers({"land", "street", "o1-0", "o1-1", "road-label"})));
   Sleep(200);
-  CHECK(LoadFailures().size() == 2);
+  CHECK(OverlayFailures().size() == 2);
+  CHECK(LoadFailures().empty());
   CHECK(RenderErrors().empty());
   map_texture_dispose(handle);
 }
@@ -2875,27 +3016,34 @@ void MissingBelowLayerIsReportedOncePerStyleLoad() {
 // sends for a list with a gradient polyline.
 void OverlayWithTwoSourcesIsDrawnOnceBothExist() {
   int64_t handle = CreateOverlayMap();
-  const std::string source0 = map_texture::OverlaySourceId(1, 0);
-  const std::string source1 = map_texture::OverlaySourceId(1, 1);
+  const std::string source0 = SourceId(1, 0);
+  const std::string source1 = SourceId(1, 1);
   const std::string both_layers = "[" + LineLayerJson(1, 0, source0) + ", " +
                                   LineLayerJson(1, 1, source1) + "]";
   CHECK(SetOverlaySource(handle, 1, LineGeoJson(1)) == MAP_TEXTURE_OK);
   CHECK(SetOverlayLayers(handle, 1, both_layers) == MAP_TEXTURE_OK);
-  // The layers name a source the overlay doesn't have yet: nothing happens.
-  Sleep(200);
+  // The layers name a source that nothing has: the overlay gets no layer, and
+  // the source is reported once (design D336).
+  auto reported = WaitForOverlayFailures(1);
+  REQUIRE(reported.size() == 1);
+  CHECK(reported[0].status == MAP_TEXTURE_OVERLAY_SOURCE_MISSING);
+  CHECK(reported[0].id == source1);
+  CHECK(reported[0].message.find(source1) != std::string::npos);
   CHECK(LayerIds() == kStyleIds);
-  CHECK(ffi_wrappers::Calls().empty());
-  CHECK(SetOverlaySource(handle, 1, LineGeoJson(2), nullptr, 1,
-                         MAP_TEXTURE_SOURCE_LINE_METRICS) == MAP_TEXTURE_OK);
-  CHECK((WaitForLayers({"background", "water", "road", "mapigrade-overlay-1-0",
-                       "mapigrade-overlay-1-1", "road_label", "poi"})));
+  CHECK((ffi_wrappers::CallNames() ==
+         std::vector<std::string>{"mln_map_add_style_source_json",
+                                  "mln_map_set_geo_json_source_data"}));
+  ffi_wrappers::Reset();
+  CHECK(SetOverlaySource(handle, 1, LineGeoJson(2), nullptr, 1, true) ==
+        MAP_TEXTURE_OK);
+  CHECK((WaitForLayers({"background", "water", "road", "o1-0", "o1-1",
+                       "road_label", "poi"})));
   CHECK((ffi_wrappers::CallNames() ==
          std::vector<std::string>{
-             "mln_map_add_geo_json_source", "mln_map_set_geo_json_source_data",
-             "mln_map_add_geo_json_source", "mln_map_set_geo_json_source_data",
+             "mln_map_add_style_source_json", "mln_map_set_geo_json_source_data",
              "mln_map_add_style_layer_json", "mln_map_add_style_layer_json"}));
-  CHECK(OverlaySourceOfLayer("mapigrade-overlay-1-0") == source0);
-  CHECK(OverlaySourceOfLayer("mapigrade-overlay-1-1") == source1);
+  CHECK(OverlaySourceOfLayer("o1-0") == source0);
+  CHECK(OverlaySourceOfLayer("o1-1") == source1);
   {
     SurfaceDart dart(handle);
     REQUIRE(Settled(handle, 1));
@@ -2910,37 +3058,38 @@ void OverlayWithTwoSourcesIsDrawnOnceBothExist() {
   Sleep(200);
   auto calls = ffi_wrappers::Calls();
   REQUIRE(calls.size() == 1);
-  CHECK(!calls.empty() && calls[0].name == "mln_map_set_geo_json_source_data" &&
+  CHECK(calls[0].name == "mln_map_set_geo_json_source_data" &&
         calls[0].id == source0);
 
   // Layers that name only source 0, then the removal of source 1, as Dart
-  // sends them: the source is removed after the layers that named it.
+  // sends them: the source is removed after the layer that named it, and the
+  // other layer stays.
   ffi_wrappers::Reset();
   CHECK(SetOverlayLayers(handle, 1, LineLayersJson(1, 1)) == MAP_TEXTURE_OK);
-  CHECK(map_texture_overlay_remove_source(handle, 1, 1) == MAP_TEXTURE_OK);
-  CHECK((WaitForLayers({"background", "water", "road", "mapigrade-overlay-1-0",
-                       "road_label", "poi"})));
+  CHECK(map_texture_overlay_remove_source(handle, 1, source1.c_str()) ==
+        MAP_TEXTURE_OK);
+  CHECK((WaitForLayers({"background", "water", "road", "o1-0", "road_label",
+                       "poi"})));
   CHECK(WaitFor([] {
     return !ffi_wrappers::CallNames("mln_map_remove_style_source").empty();
   }));
   Sleep(200);
-  auto names = ffi_wrappers::CallNames();
-  CHECK((names == std::vector<std::string>{
-                      "mln_map_remove_style_layer", "mln_map_remove_style_layer",
-                      "mln_map_add_style_layer_json",
-                      "mln_map_remove_style_source"}));
-  CHECK(ffi_wrappers::Calls().back().id == source1);
+  calls = ffi_wrappers::Calls();
+  REQUIRE(calls.size() == 2);
+  CHECK(calls[0].name == "mln_map_remove_style_layer" && calls[0].id == "o1-1");
+  CHECK(calls[1].name == "mln_map_remove_style_source" && calls[1].id == source1);
   CHECK(RenderErrors().empty());
   // Removing it again changes nothing.
-  CHECK(map_texture_overlay_remove_source(handle, 1, 1) == MAP_TEXTURE_OK);
+  CHECK(map_texture_overlay_remove_source(handle, 1, source1.c_str()) ==
+        MAP_TEXTURE_OK);
   Sleep(200);
-  CHECK(ffi_wrappers::Calls().size() == 4);
+  CHECK(ffi_wrappers::Calls().size() == 2);
 
-  // An option change on an existing index adds the source again, with the
-  // layers that name it removed before and added after.
+  // Changed JSON of a source adds the source again, with the layers that
+  // name it removed before and added after (design D335).
   ffi_wrappers::Reset();
-  CHECK(SetOverlaySource(handle, 1, LineGeoJson(4), nullptr, 0,
-                         MAP_TEXTURE_SOURCE_LINE_METRICS) == MAP_TEXTURE_OK);
+  CHECK(SetOverlaySource(handle, 1, LineGeoJson(4), nullptr, 0, true) ==
+        MAP_TEXTURE_OK);
   CHECK(WaitFor([] {
     return !ffi_wrappers::CallNames("mln_map_add_style_layer_json").empty();
   }));
@@ -2948,10 +3097,10 @@ void OverlayWithTwoSourcesIsDrawnOnceBothExist() {
   CHECK((ffi_wrappers::CallNames() ==
          std::vector<std::string>{
              "mln_map_remove_style_layer", "mln_map_remove_style_source",
-             "mln_map_add_geo_json_source", "mln_map_set_geo_json_source_data",
+             "mln_map_add_style_source_json", "mln_map_set_geo_json_source_data",
              "mln_map_add_style_layer_json"}));
-  CHECK((WaitForLayers({"background", "water", "road", "mapigrade-overlay-1-0",
-                       "road_label", "poi"})));
+  CHECK((WaitForLayers({"background", "water", "road", "o1-0", "road_label",
+                       "poi"})));
   {
     SurfaceDart dart(handle);
     REQUIRE(Settled(handle, 1));
@@ -2969,27 +3118,409 @@ void OverlayWithTwoSourcesIsDrawnOnceBothExist() {
          std::vector<std::string>{"mln_map_remove_style_layer",
                                   "mln_map_remove_style_source"}));
   CHECK(RenderErrors().empty());
+  CHECK(OverlayFailures().size() == 1);
   map_texture_dispose(handle);
 }
 
-void RejectedLayerJsonIsReportedAsRenderError() {
+// A layer that MapLibre rejects is reported once, and its overlay leaves the
+// style until it changes (design D341).
+void RejectedLayerJsonIsReportedAsRejected() {
   int64_t handle = CreateOverlayMap();
   SetOverlaySource(handle, 1, LineGeoJson(1));
   SetOverlayLayers(handle, 1, LineLayersJson(1, 1, R"("wide")"));
-  CHECK(WaitFor([] { return !RenderErrors().empty(); }));
-  // A later reconcile doesn't add the rejected layers again.
+  auto reported = WaitForOverlayFailures(1);
+  // New data doesn't add the rejected layer again.
   SetOverlaySource(handle, 1, LineGeoJson(2));
   Sleep(500);
-  auto errors = RenderErrors();
-  REQUIRE(errors.size() == 1);
-  if (!errors.empty()) {
-    CHECK(errors[0].find("mln_map_add_style_layer_json") != std::string::npos);
-    CHECK(errors[0].find("mapigrade-overlay-1-0") != std::string::npos);
-  }
+  reported = OverlayFailures();
+  REQUIRE(reported.size() == 1);
+  CHECK(reported[0].status == MAP_TEXTURE_OVERLAY_REJECTED);
+  CHECK(reported[0].id == "o1-0");
+  CHECK(reported[0].message.find("mln_map_add_style_layer_json") !=
+        std::string::npos);
+  CHECK(LayerIds() == kStyleIds);
+  CHECK(!ffi_wrappers::CallNames("mln_map_remove_style_source").empty());
   // Valid layers afterwards are installed.
   SetOverlayLayers(handle, 1, LineLayersJson(1, 1));
-  CHECK((WaitForLayers({"background", "water", "road", "mapigrade-overlay-1-0",
+  CHECK((WaitForLayers({"background", "water", "road", "o1-0", "road_label",
+                       "poi"})));
+  {
+    SurfaceDart dart(handle);
+    CHECK(WaitFor([handle] {
+      return Query(handle, QuerySquare(2)).message.find(R"("v":2)") !=
+             std::string::npos;
+    }));
+  }
+  // A source that MapLibre rejects is reported with the source's ID.
+  CHECK(SetJsonSource(handle, 2, "bad", R"({"type": "no-such-type"})") ==
+        MAP_TEXTURE_OK);
+  reported = WaitForOverlayFailures(2);
+  REQUIRE(reported.size() == 2);
+  CHECK(reported[1].status == MAP_TEXTURE_OVERLAY_REJECTED);
+  CHECK(reported[1].id == "bad");
+  CHECK(reported[1].message.find("mln_map_add_style_source_json") !=
+        std::string::npos);
+  CHECK(RenderErrors().empty());
+  map_texture_dispose(handle);
+}
+
+// An overlay with an ID that the style has is left out, and reported once
+// per style load (design D334).
+void CollidingLayerIdLeavesTheOverlayOut() {
+  int64_t handle = CreateOverlayMap();
+  SetOverlaySource(handle, 1, LineGeoJson(1));
+  SetOverlayLayers(handle, 1,
+                   R"([{"id": "road", "type": "line", "source": "o1-s0"}])");
+  // Another overlay is installed.
+  SetOverlaySource(handle, 2, LineGeoJson(1));
+  SetOverlayLayers(handle, 2, LineLayersJson(2, 1));
+  auto reported = WaitForOverlayFailures(1);
+  REQUIRE(reported.size() == 1);
+  CHECK(reported[0].status == MAP_TEXTURE_OVERLAY_ID_CONFLICT);
+  CHECK(reported[0].id == "road");
+  CHECK(reported[0].message.find("\"road\"") != std::string::npos);
+  CHECK((WaitForLayers({"background", "water", "road", "o2-0", "road_label",
+                       "poi"})));
+  // The style's layer is untouched, and nothing of the overlay was added.
+  CHECK(OverlaySourceOfLayer("road") == "s");
+  for (const auto& call : ffi_wrappers::Calls()) {
+    CHECK(call.id != "o1-s0" && call.id != "road");
+  }
+  // A source ID of the style collides too.
+  SetJsonSource(handle, 3, "s", GeoJsonSourceJson());
+  reported = WaitForOverlayFailures(2);
+  REQUIRE(reported.size() == 2);
+  CHECK(reported[1].status == MAP_TEXTURE_OVERLAY_ID_CONFLICT);
+  CHECK(reported[1].id == "s");
+  map_texture_overlay_remove(handle, 3);
+  // A style without the layer gets the overlay.
+  {
+    std::lock_guard lock(events_mutex);
+    events.clear();
+  }
+  map_texture_load_style_json(handle, kOverlayStyle2);
+  CHECK((WaitForLayers({"land", "street", "road", "o2-0", "label"})));
+  CHECK(OverlaySourceOfLayer("road") == "o1-s0");
+  Sleep(200);
+  CHECK(OverlayFailures().empty());
+  CHECK(RenderErrors().empty());
+  map_texture_dispose(handle);
+}
+
+// A raster tile for every tile of zoom 0, red, written once to a temporary
+// directory. Returns the tile URL template.
+std::string RedTileTemplate() {
+  static std::string url = [] {
+    std::string dir = std::string(NSTemporaryDirectory().UTF8String) +
+                      "mapigrade-raster-test";
+    std::string tile_dir = dir + "/0/0";
+    [[NSFileManager defaultManager]
+              createDirectoryAtPath:[NSString stringWithUTF8String:tile_dir.c_str()]
+        withIntermediateDirectories:YES
+                         attributes:nil
+                              error:nil];
+    const int size = 256;
+    std::vector<uint8_t> pixels(size * size * 4);
+    for (int i = 0; i < size * size; ++i) {
+      pixels[i * 4] = 255;
+      pixels[i * 4 + 3] = 255;
+    }
+    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+    CGContextRef context = CGBitmapContextCreate(
+        pixels.data(), size, size, 8, size * 4, space,
+        kCGImageAlphaPremultipliedLast);
+    CGImageRef image = CGBitmapContextCreateImage(context);
+    std::string path = tile_dir + "/0.png";
+    NSURL* file = [NSURL fileURLWithPath:[NSString stringWithUTF8String:path.c_str()]];
+    CGImageDestinationRef destination = CGImageDestinationCreateWithURL(
+        (__bridge CFURLRef)file, CFSTR("public.png"), 1, nullptr);
+    CGImageDestinationAddImage(destination, image, nullptr);
+    CGImageDestinationFinalize(destination);
+    CFRelease(destination);
+    CGImageRelease(image);
+    CGContextRelease(context);
+    CGColorSpaceRelease(space);
+    return "file://" + dir + "/{z}/{x}/{y}.png";
+  }();
+  return url;
+}
+
+std::string RasterSourceJson(const std::string& tiles) {
+  return R"({"type": "raster", "tileSize": 256, "maxzoom": 0, "tiles": [")" +
+         tiles + R"("]})";
+}
+
+std::string RasterLayerJson(const std::string& id, const std::string& source,
+                            const char* opacity = "1") {
+  return R"({"id": ")" + id + R"(", "type": "raster", "source": ")" + source +
+         R"(", "paint": {"raster-fade-duration": 0, "raster-opacity": )" + opacity +
+         R"(, "raster-opacity-transition": {"duration": 0, "delay": 0}}})";
+}
+
+// The pixel of the surface target `dx` physical pixels east of its center,
+// as blue, green, red and alpha.
+using Pixel = std::array<uint8_t, 4>;
+Pixel PixelAt(int dx = 0) { return last_target->PixelAt(dx); }
+
+bool IsColor(const Pixel& pixel, int red, int green, int blue) {
+  return std::abs(pixel[2] - red) < 40 && std::abs(pixel[1] - green) < 40 &&
+         std::abs(pixel[0] - blue) < 40;
+}
+
+// The map draws a raster source added as JSON and a GeoJSON source (design
+// D335).
+void RasterAndGeoJsonSourcesAreDrawn() {
+  int64_t handle = CreateOverlayMap();
+  SurfaceDart dart(handle);
+  REQUIRE(Settled(handle, 1));
+  CHECK(IsColor(PixelAt(), 255, 255, 255));
+  CHECK(SetJsonSource(handle, 1, "radar", RasterSourceJson(RedTileTemplate())) ==
+        MAP_TEXTURE_OK);
+  CHECK(SetOverlaySource(handle, 1, LineGeoJson(1)) == MAP_TEXTURE_OK);
+  CHECK(SetOverlayLayers(handle, 1,
+                         "[" + RasterLayerJson("radar-layer", "radar") + ", " +
+                             LineLayerJson(1, 0, SourceId(1)) + "]") ==
+        MAP_TEXTURE_OK);
+  CHECK((WaitForLayers({"background", "water", "road", "radar-layer", "o1-0",
                        "road_label", "poi"})));
+  CHECK(OverlaySourceOfLayer("radar-layer") == "radar");
+  // The raster beside the line, and the blue line over it at the meridian.
+  CHECK(WaitFor([] { return IsColor(PixelAt(40), 255, 0, 0); }));
+  CHECK(WaitFor([] { return IsColor(PixelAt(), 0, 0, 255); }));
+  auto names = ffi_wrappers::CallNames("mln_map_add_style_source_json");
+  CHECK(names.size() == 2);
+  CHECK(ffi_wrappers::CallNames("mln_map_set_geo_json_source_data").size() == 1);
+  // Without the overlay, the style's background again.
+  map_texture_overlay_remove(handle, 1);
+  CHECK(WaitFor([] { return IsColor(PixelAt(40), 255, 255, 255); }));
+  CHECK(WaitFor([] { return IsColor(PixelAt(), 255, 255, 255); }));
+  CHECK(RenderErrors().empty());
+  CHECK(OverlayFailures().empty());
+  CHECK(LoadFailures().empty());
+  map_texture_dispose(handle);
+}
+
+// A tile of an overlay's source that fails to load is a load failure (design
+// D341). Nothing listens on the port, so the connection is refused.
+void OverlayTileFailureIsReportedAsLoadFailure() {
+  int64_t handle = CreateOverlayMap();
+  SurfaceDart dart(handle);
+  SetJsonSource(handle, 1, "radar",
+                RasterSourceJson("http://127.0.0.1:1/{z}/{x}/{y}.png"));
+  SetOverlayLayers(handle, 1, "[" + RasterLayerJson("radar-layer", "radar") + "]");
+  CHECK(WaitFor([] { return !LoadFailures().empty(); }));
+  auto load_failures = LoadFailures();
+  REQUIRE(!load_failures.empty());
+  CHECK(load_failures[0] ==
+        "Failed to load the tile 0/0/0 of the source \"radar\"");
+  CHECK(OverlayFailures().empty());
+  map_texture_dispose(handle);
+}
+
+// Changed properties of an overlay's layer are set on the layer, which stays
+// in the style (design D338).
+void LayerPropertyChangeKeepsTheLayer() {
+  int64_t handle = CreateOverlayMap();
+  SurfaceDart dart(handle);
+  SetJsonSource(handle, 1, "radar", RasterSourceJson(RedTileTemplate()));
+  SetOverlaySource(handle, 1, LineGeoJson(1));
+  SetOverlayLayers(handle, 1,
+                   "[" + RasterLayerJson("radar-layer", "radar") + ", " +
+                       LineLayerJson(1, 0, SourceId(1)) + "]");
+  CHECK(WaitFor([] { return IsColor(PixelAt(40), 255, 0, 0); }));
+  CHECK(WaitFor([] { return IsColor(PixelAt(), 0, 0, 255); }));
+  ffi_wrappers::Reset();
+
+  CHECK(map_texture_overlay_set_layer_properties(
+            handle, 1, "radar-layer",
+            RasterLayerJson("radar-layer", "radar", "0.5").c_str(),
+            R"({"raster-opacity": 0.5})") == MAP_TEXTURE_OK);
+  // Half of the red over the white background.
+  CHECK(WaitFor([] { return IsColor(PixelAt(40), 255, 128, 128); }));
+  // A filter that excludes the line's feature.
+  std::string filtered = LineLayerJson(1, 0, SourceId(1));
+  filtered.insert(filtered.size() - 1, R"(, "filter": ["==", ["get", "v"], 7])");
+  CHECK(map_texture_overlay_set_layer_properties(
+            handle, 1, "o1-0", filtered.c_str(),
+            R"({"filter": ["==", ["get", "v"], 7]})") == MAP_TEXTURE_OK);
+  CHECK(WaitFor([] { return IsColor(PixelAt(), 255, 128, 128); }));
+  // A removed member is set to null, which restores its default.
+  CHECK(map_texture_overlay_set_layer_properties(
+            handle, 1, "o1-0", LineLayerJson(1, 0, SourceId(1)).c_str(),
+            R"({"filter": null})") == MAP_TEXTURE_OK);
+  CHECK(WaitFor([] { return IsColor(PixelAt(), 0, 0, 255); }));
+  // A zoom range that excludes the camera's zoom, then none.
+  std::string ranged = LineLayerJson(1, 0, SourceId(1));
+  ranged.insert(ranged.size() - 1, R"(, "minzoom": 10, "maxzoom": 12)");
+  CHECK(map_texture_overlay_set_layer_properties(
+            handle, 1, "o1-0", ranged.c_str(),
+            R"({"minzoom": 10, "maxzoom": 12})") == MAP_TEXTURE_OK);
+  CHECK(WaitFor([] { return IsColor(PixelAt(), 255, 128, 128); }));
+  CHECK(map_texture_overlay_set_layer_properties(
+            handle, 1, "o1-0", LineLayerJson(1, 0, SourceId(1)).c_str(),
+            R"({"minzoom": null, "maxzoom": null})") == MAP_TEXTURE_OK);
+  CHECK(WaitFor([] { return IsColor(PixelAt(), 0, 0, 255); }));
+  // A paint property set to null is the default: a black line.
+  std::string plain = LineLayerJson(1, 0, SourceId(1));
+  plain.replace(plain.find(R"(, "line-color": "#0000ff")"), 25, "");
+  CHECK(map_texture_overlay_set_layer_properties(
+            handle, 1, "o1-0", plain.c_str(), R"({"line-color": null})") ==
+        MAP_TEXTURE_OK);
+  CHECK(WaitFor([] { return IsColor(PixelAt(), 0, 0, 0); }));
+  CHECK(map_texture_overlay_set_layer_properties(
+            handle, 1, "o1-0", LineLayerJson(1, 0, SourceId(1)).c_str(),
+            R"({"line-color": "#0000ff"})") == MAP_TEXTURE_OK);
+  CHECK(WaitFor([] { return IsColor(PixelAt(), 0, 0, 255); }));
+  auto calls = ffi_wrappers::Calls();
+  REQUIRE(calls.size() == 9);
+  for (const auto& call : calls) {
+    CHECK(call.name == "mln_map_set_style_layer_property");
+  }
+  CHECK(calls[0].id == "radar-layer" && calls[0].before == "raster-opacity");
+  CHECK(calls[1].id == "o1-0" && calls[1].before == "filter");
+  CHECK((LayerIds() == std::vector<std::string>{"background", "water", "road",
+                                                "radar-layer", "o1-0",
+                                                "road_label", "poi"}));
+
+  // A style load adds the layer with its last properties.
+  map_texture_load_style_json(handle, kOverlayStyle2);
+  CHECK((WaitForLayers({"land", "street", "radar-layer", "o1-0", "label"})));
+  CHECK(WaitFor([] { return IsColor(PixelAt(), 0, 0, 255); }));
+  // Half of the red over the background #eeeeee.
+  CHECK(WaitFor([] { return IsColor(PixelAt(40), 246, 119, 119); }));
+
+  // A property value that MapLibre rejects is reported.
+  CHECK(map_texture_overlay_set_layer_properties(
+            handle, 1, "radar-layer",
+            RasterLayerJson("radar-layer", "radar", R"("opaque")").c_str(),
+            R"({"raster-opacity": "opaque"})") == MAP_TEXTURE_OK);
+  auto reported = WaitForOverlayFailures(1);
+  REQUIRE(reported.size() == 1);
+  CHECK(reported[0].status == MAP_TEXTURE_OVERLAY_REJECTED);
+  CHECK(reported[0].id == "radar-layer");
+  CHECK(reported[0].message.find("mln_map_set_style_layer_property") !=
+        std::string::npos);
+  CHECK(RenderErrors().empty());
+  map_texture_dispose(handle);
+}
+
+constexpr char kPointGeoJson[] =
+    R"({"type": "Feature", "id": 1, "properties": {},)"
+    R"( "geometry": {"type": "Point", "coordinates": [0, 0]}})";
+
+// `size` * `size` premultiplied RGBA pixels of one opaque color.
+std::vector<uint8_t> SolidImage(int size, uint8_t red, uint8_t green,
+                                uint8_t blue) {
+  std::vector<uint8_t> pixels(static_cast<size_t>(size) * size * 4);
+  for (size_t i = 0; i < pixels.size(); i += 4) {
+    pixels[i] = red;
+    pixels[i + 1] = green;
+    pixels[i + 2] = blue;
+    pixels[i + 3] = 255;
+  }
+  return pixels;
+}
+
+int32_t SetSolidImage(int64_t handle, int64_t id, const char* image_id,
+                      uint8_t red, uint8_t green, uint8_t blue) {
+  auto pixels = SolidImage(16, red, green, blue);
+  return map_texture_overlay_set_image(
+      handle, id, image_id, pixels.data(), static_cast<int64_t>(pixels.size()),
+      16, 16, 1.0, 0);
+}
+
+// A symbol layer draws an overlay's image, also after a style switch (design
+// D337).
+void OverlayImageIsDrawnAfterStyleSwitch() {
+  int64_t handle = CreateOverlayMap();
+  SurfaceDart dart(handle);
+  CHECK(SetSolidImage(handle, 1, "pin", 0, 255, 0) == MAP_TEXTURE_OK);
+  CHECK(SetOverlaySource(handle, 1, kPointGeoJson) == MAP_TEXTURE_OK);
+  CHECK(SetOverlayLayers(
+            handle, 1,
+            R"([{"id": "pins", "type": "symbol", "source": "o1-s0",)"
+            R"( "layout": {"icon-image": "pin", "icon-allow-overlap": true}}])",
+            2) == MAP_TEXTURE_OK);
+  CHECK((WaitForLayers({"background", "water", "road", "road_label", "poi",
+                       "pins"})));
+  CHECK(WaitFor([] { return IsColor(PixelAt(), 0, 255, 0); }));
+  // The image before the source and the layer that names it.
+  auto names = ffi_wrappers::CallNames();
+  REQUIRE(!names.empty());
+  CHECK(names[0] == "mln_map_set_style_image");
+  CHECK(ffi_wrappers::Calls()[0].id == "pin");
+
+  // New pixels replace the image without a change to the layer.
+  ffi_wrappers::Reset();
+  CHECK(SetSolidImage(handle, 1, "pin", 255, 0, 255) == MAP_TEXTURE_OK);
+  CHECK(WaitFor([] { return IsColor(PixelAt(), 255, 0, 255); }));
+  CHECK((ffi_wrappers::CallNames() ==
+         std::vector<std::string>{"mln_map_set_style_image"}));
+
+  ffi_wrappers::Reset();
+  map_texture_load_style_json(handle, kOverlayStyle2);
+  CHECK((WaitForLayers({"land", "street", "label", "pins"})));
+  CHECK(WaitFor([] { return IsColor(PixelAt(), 255, 0, 255); }));
+  names = ffi_wrappers::CallNames("mln_map_set_style_image");
+  CHECK(names.size() == 1);
+
+  // A removed image leaves the style.
+  ffi_wrappers::Reset();
+  CHECK(map_texture_overlay_remove_image(handle, 1, "pin") == MAP_TEXTURE_OK);
+  CHECK(WaitFor([] {
+    return !ffi_wrappers::CallNames("mln_map_remove_style_image").empty();
+  }));
+  CHECK(WaitFor([] { return IsColor(PixelAt(), 238, 238, 238); }));
+  CHECK(RenderErrors().empty());
+  CHECK(OverlayFailures().empty());
+  map_texture_dispose(handle);
+}
+
+// The feature state of an overlay's source is set again after the core adds
+// the source (design D342).
+void OverlayFeatureStateSurvivesStyleSwitch() {
+  int64_t handle = CreateOverlayMap();
+  SurfaceDart dart(handle);
+  // State set before the source exists.
+  CHECK(map_texture_set_feature_state(handle, "o1-s0", nullptr, "1",
+                                      R"({"selected":true})") == MAP_TEXTURE_OK);
+  SetOverlaySource(handle, 1, LineGeoJson(1));
+  SetOverlayLayers(handle, 1, LineLayersJson(1, 1));
+  CHECK(WaitFor([handle] {
+    return HasState(Query(handle, QuerySquare(2)), R"({"selected":true})");
+  }));
+  CHECK(map_texture_set_feature_state(handle, "o1-s0", nullptr, "1",
+                                      R"({"hover":true})") == MAP_TEXTURE_OK);
+  CHECK(WaitFor([handle] {
+    return HasState(Query(handle, QuerySquare(2)),
+                    R"({"hover":true,"selected":true})");
+  }));
+  {
+    std::lock_guard lock(events_mutex);
+    events.clear();
+  }
+  map_texture_load_style_json(handle, kOverlayStyle2);
+  CHECK(WaitForStyleLoaded());
+  CHECK((WaitForLayers({"land", "street", "o1-0", "label"})));
+  CHECK(WaitFor([handle] {
+    return HasState(Query(handle, QuerySquare(2)),
+                    R"({"hover":true,"selected":true})");
+  }));
+  // New data keeps the state, and so does a replaced source.
+  SetOverlaySource(handle, 1, LineGeoJson(2));
+  CHECK(WaitFor([handle] {
+    Event hit = Query(handle, QuerySquare(2));
+    return hit.message.find(R"("v":2)") != std::string::npos &&
+           HasState(hit, R"({"hover":true,"selected":true})");
+  }));
+  SetOverlaySource(handle, 1, LineGeoJson(3), nullptr, 0, true);
+  CHECK(WaitFor([handle] {
+    Event hit = Query(handle, QuerySquare(2));
+    return hit.message.find(R"("v":3)") != std::string::npos &&
+           HasState(hit, R"({"hover":true,"selected":true})");
+  }));
+  CHECK(RenderErrors().empty());
+  CHECK(OverlayFailures().empty());
   map_texture_dispose(handle);
 }
 
@@ -4017,8 +4548,7 @@ void OverlaysSurviveSleep() {
   SetOverlaySource(handle, 1, LineGeoJson(1));
   SetOverlayLayers(handle, 1, LineLayersJson(1, 1));
   const std::vector<std::string> with_overlay = {
-      "background", "water", "road", "mapigrade-overlay-1-0", "road_label",
-      "poi"};
+      "background", "water", "road", "o1-0", "road_label", "poi"};
   CHECK(WaitForLayers(with_overlay));
   REQUIRE(Settled(handle, 1));
   int style_loads = CountOfType(MAP_TEXTURE_EVENT_STYLE_LOADED);
@@ -4029,8 +4559,7 @@ void OverlaysSurviveSleep() {
   REQUIRE(Settled(handle, 1));
   CHECK(LayerIds() == with_overlay);
   Event hit = Query(handle, QuerySquare(2));
-  CHECK(hit.message.find(R"("source":"mapigrade-overlay-1-source-0")") !=
-        std::string::npos);
+  CHECK(hit.message.find(R"("source":"o1-s0")") != std::string::npos);
   CHECK(CountOfType(MAP_TEXTURE_EVENT_STYLE_LOADED) == style_loads);
   CHECK(RenderErrors().empty());
   map_texture_dispose(handle);
@@ -4576,7 +5105,7 @@ void OverlayDataUpdateEmitsNoAttribution() {
   REQUIRE(Settled(handle, 1));
   CHECK(WaitFor([] {
     auto ids = LayerIds();
-    return std::count(ids.begin(), ids.end(), "mapigrade-overlay-1-0") == 1;
+    return std::count(ids.begin(), ids.end(), "o1-0") == 1;
   }));
   REQUIRE(Settled(handle, 1));
   int lists = ffi_wrappers::SourceListCalls();
@@ -4729,8 +5258,7 @@ int main(int argc, char** argv) {
        OverlayRemoveDeletesLayersThenSource},
       {"InvalidOverlaySourceArgumentsAreRejected",
        InvalidOverlaySourceArgumentsAreRejected},
-      {"InvalidGeoJsonIsReportedAsRenderError",
-       InvalidGeoJsonIsReportedAsRenderError},
+      {"InvalidGeoJsonIsReportedAsRejected", InvalidGeoJsonIsReportedAsRejected},
       {"InvalidOverlayLayersAreRejected", InvalidOverlayLayersAreRejected},
       {"OverlaysAtSameAnchorFollowOrderKeyInStyle",
        OverlaysAtSameAnchorFollowOrderKeyInStyle},
@@ -4742,8 +5270,18 @@ int main(int argc, char** argv) {
        MissingBelowLayerIsReportedOncePerStyleLoad},
       {"OverlayWithTwoSourcesIsDrawnOnceBothExist",
        OverlayWithTwoSourcesIsDrawnOnceBothExist},
-      {"RejectedLayerJsonIsReportedAsRenderError",
-       RejectedLayerJsonIsReportedAsRenderError},
+      {"RejectedLayerJsonIsReportedAsRejected",
+       RejectedLayerJsonIsReportedAsRejected},
+      {"CollidingLayerIdLeavesTheOverlayOut",
+       CollidingLayerIdLeavesTheOverlayOut},
+      {"RasterAndGeoJsonSourcesAreDrawn", RasterAndGeoJsonSourcesAreDrawn},
+      {"LayerPropertyChangeKeepsTheLayer", LayerPropertyChangeKeepsTheLayer},
+      {"OverlayTileFailureIsReportedAsLoadFailure",
+       OverlayTileFailureIsReportedAsLoadFailure},
+      {"OverlayImageIsDrawnAfterStyleSwitch",
+       OverlayImageIsDrawnAfterStyleSwitch},
+      {"OverlayFeatureStateSurvivesStyleSwitch",
+       OverlayFeatureStateSurvivesStyleSwitch},
       {"OwnedMapRendersItsInitialCamera", OwnedMapRendersItsInitialCamera},
       {"OwnedMapRejectsInvalidStart", OwnedMapRejectsInvalidStart},
       {"CameraCommandsAreRefusedWhenDartOwnsTheCamera",

@@ -9,6 +9,7 @@ The demo isn't published, and there are no built apps to download: build it from
 - **Flyover**: a `MapigradeMap` flies along three stages of the Tour de France Femmes avec Zwift 2026 at a pitch, over terrain and hillshade from Mapterhorn, with the route, the pins and the frame rates. The video in the repository's README is a recording of it.
 - **Inspect features**: tap the map to highlight the feature on top with feature state, and see its style layer, source, ID and properties, and the other features at the tap.
 - **Polylines**: routes through downtown New York drawn in the map below its 3D buildings and labels, or on top.
+- **Style overlay**: Stanley Park as a GeoJSON fill layer below the labels and places in Vancouver as icons, added to the style by `MapigradeStyleOverlay`.
 - **Pitch and markers**: a `MapigradeMap` of San Francisco Bay, without `flutter_map`, that you tilt and turn by gesture, with upright pins, wind arrows on the ground, taps and long presses.
 - **Terrain**: Vancouver and the North Shore mountains in 3D, with terrain from Mapterhorn and pins that stay on the summits. A slider changes the terrain exaggeration and a switch hides the hillshade, without a style reload.
 

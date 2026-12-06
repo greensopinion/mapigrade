@@ -120,22 +120,46 @@ TEST(FactoriesSetTheirFields) {
   CHECK(!Command::Sleep(false).keep_displayed);
 
   auto data = std::make_shared<const std::string>("{}");
-  Command source = Command::OverlaySetSource(7, 2, 3, data);
+  Command source = Command::OverlaySetSource(
+      7, "route", map_texture::SourceKind::kGeoJson, "{\"type\":\"geojson\"}", data);
   CHECK(source.kind == Kind::kOverlaySetSource);
-  CHECK(source.overlay.id == 7 && source.overlay.source_index == 2 &&
-        source.overlay.source_options == 3 && source.overlay.data == data);
-  Command remove_source = Command::OverlayRemoveSource(7, 2);
+  CHECK(source.overlay.id == 7 && source.overlay.item_id == "route" &&
+        source.overlay.source_kind == map_texture::SourceKind::kGeoJson &&
+        source.overlay.json == "{\"type\":\"geojson\"}" &&
+        source.overlay.data == data);
+  Command remove_source = Command::OverlayRemoveSource(7, "route");
   CHECK(remove_source.kind == Kind::kOverlayRemoveSource);
-  CHECK(remove_source.overlay.id == 7 && remove_source.overlay.source_index == 2 &&
+  CHECK(remove_source.overlay.id == 7 && remove_source.overlay.item_id == "route" &&
         remove_source.overlay.data == nullptr);
   Placement below{PlacementKind::kBelowLayer, "road"};
-  Command layers = Command::OverlaySetLayers(7, {"{}", "{}"}, {0, 1}, below, {5, 7});
+  Command layers = Command::OverlaySetLayers(
+      7, {{"a", "route", "{}"}, {"b", "", "{}"}}, below, {5, 7});
   CHECK(layers.kind == Kind::kOverlaySetLayers);
   CHECK(layers.overlay.id == 7 && layers.overlay.layers.size() == 2 &&
-        (layers.overlay.layer_sources == std::vector<int32_t>{0, 1}));
+        layers.overlay.layers[0].id == "a" &&
+        layers.overlay.layers[0].source == "route");
   CHECK(layers.overlay.placement.kind == PlacementKind::kBelowLayer &&
         layers.overlay.placement.below_layer_id == "road");
   CHECK((layers.overlay.order == map_texture::OrderKey{5, 7}));
+  Command properties = Command::OverlaySetLayerProperties(
+      7, "a", "{\"id\":\"a\"}", {{"line-width", "2"}});
+  CHECK(properties.kind == Kind::kOverlaySetLayerProperties);
+  CHECK(properties.overlay.id == 7 && properties.overlay.item_id == "a" &&
+        properties.overlay.json == "{\"id\":\"a\"}" &&
+        properties.overlay.properties.size() == 1 &&
+        properties.overlay.properties[0].first == "line-width");
+  map_texture::OverlayImage pin;
+  pin.pixels = data;
+  pin.width = 2;
+  pin.sdf = true;
+  Command image = Command::OverlaySetImage(7, "pin", pin);
+  CHECK(image.kind == Kind::kOverlaySetImage);
+  CHECK(image.overlay.id == 7 && image.overlay.item_id == "pin" &&
+        image.overlay.image.pixels == data && image.overlay.image.width == 2 &&
+        image.overlay.image.sdf);
+  Command remove_image = Command::OverlayRemoveImage(7, "pin");
+  CHECK(remove_image.kind == Kind::kOverlayRemoveImage);
+  CHECK(remove_image.overlay.id == 7 && remove_image.overlay.item_id == "pin");
   Command remove_overlay = Command::OverlayRemove(7);
   CHECK(remove_overlay.kind == Kind::kOverlayRemove && remove_overlay.overlay.id == 7);
 
@@ -174,9 +198,12 @@ TEST(OnlyResizesAreCoalesced) {
       Command::ReduceMemoryUse(),
       Command::SetFeatureState({"s", {}, "1", {}}, "{}"),
       Command::RemoveFeatureState({"s", {}, {}, {}}),
-      Command::OverlaySetSource(1, 0, 0, data),
-      Command::OverlayRemoveSource(1, 0),
-      Command::OverlaySetLayers(1, {}, {}, {}, {}),
+      Command::OverlaySetSource(1, "s", map_texture::SourceKind::kGeoJson, "{}", data),
+      Command::OverlayRemoveSource(1, "s"),
+      Command::OverlaySetLayers(1, {}, {}, {}),
+      Command::OverlaySetLayerProperties(1, "a", "{}", {}),
+      Command::OverlaySetImage(1, "i", {}),
+      Command::OverlayRemoveImage(1, "i"),
       Command::OverlayRemove(1),
       Command::ForCamera({}),
       Command::ForStyle(Kind::kStyleSet, {}),

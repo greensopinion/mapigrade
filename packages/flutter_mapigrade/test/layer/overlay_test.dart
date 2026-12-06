@@ -38,8 +38,7 @@ class _FakeController implements MapTextureController {
   final sourceRemoves = <(int, int)>[];
   // The overlay calls in order, as `<name> <overlay ID>[ <source index>]`.
   final log = <String>[];
-  final backgroundGates = <Completer<void>>[];
-  bool background = false;
+  final properties = <(String, String)>[];
   MapTextureException? dataFailure;
 
   @override
@@ -50,8 +49,9 @@ class _FakeController implements MapTextureController {
   FrameCamera? get selectedFrame => null;
   @override
   Stream<FrameCamera> get readyFrames => const Stream.empty();
+  final mapEvents = StreamController<MapEvent>.broadcast(sync: true);
   @override
-  Stream<MapEvent> get events => const Stream.empty();
+  Stream<MapEvent> get events => mapEvents.stream;
 
   @override
   ValueListenable<List<String>> get attribution => _attribution;
@@ -83,38 +83,40 @@ class _FakeController implements MapTextureController {
   @override
   void setOverlaySource(
     int overlayId,
-    int sourceIndex,
-    Uint8List geoJson, {
-    required bool lineMetrics,
+    String sourceId, {
+    required String sourceJson,
+    required bool geoJson,
+    Uint8List? data,
   }) {
     if (dataFailure case final failure?) throw failure;
-    log.add('set_source $overlayId $sourceIndex');
-    data.add((
+    final source = int.parse(sourceId.split('-').last);
+    expect(sourceId, 'mapigrade-polyline-$overlayId-source-$source');
+    expect(geoJson, isTrue);
+    log.add('set_source $overlayId $source');
+    this.data.add((
       id: overlayId,
-      source: sourceIndex,
-      lineMetrics: lineMetrics,
-      bytes: geoJson,
+      source: source,
+      lineMetrics: (jsonDecode(sourceJson) as Map)['lineMetrics'] == true,
+      bytes: data!,
     ));
   }
 
   @override
-  Future<void> setOverlaySourceInBackground(
-    int overlayId,
-    int sourceIndex,
-    Uint8List Function() encode, {
-    required bool lineMetrics,
-  }) async {
-    final bytes = encode();
-    final gate = Completer<void>();
-    backgroundGates.add(gate);
-    await gate.future;
-    setOverlaySource(overlayId, sourceIndex, bytes, lineMetrics: lineMetrics);
+  void removeOverlaySource(int overlayId, String sourceId) {
+    final source = int.parse(sourceId.split('-').last);
+    log.add('remove_source $overlayId $source');
+    sourceRemoves.add((overlayId, source));
   }
 
   @override
-  void removeOverlaySource(int overlayId, int sourceIndex) {
-    log.add('remove_source $overlayId $sourceIndex');
-    sourceRemoves.add((overlayId, sourceIndex));
+  void setOverlayLayerProperties(
+    int overlayId,
+    String layerId, {
+    required String layerJson,
+    required String propertiesJson,
+  }) {
+    log.add('set_layer_properties $overlayId $layerId');
+    properties.add((layerId, propertiesJson));
   }
 
   @override
@@ -382,6 +384,41 @@ void main() {
       expect((fake.layers.length, fake.data.length), afterChange);
     });
 
+    testWidgets('a camera move sends nothing', (tester) async {
+      final controller = MapController();
+      await tester.pumpWidget(
+        MediaQuery(
+          data: const MediaQueryData(size: Size(800, 600)),
+          child: Directionality(
+            textDirection: TextDirection.ltr,
+            child: FlutterMap(
+              mapController: controller,
+              options: const MapOptions(
+                initialCenter: LatLng(49.25, -123.1),
+                initialZoom: 10,
+              ),
+              children: [
+                MapTextureLayer(
+                  style: StyleSource.url('https://example.com/style.json'),
+                  createController: create,
+                  children: [
+                    MapigradePolylineLayer(polylines: [_polyline()]),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await _settle(tester);
+      final sent = fake.log.length;
+      for (var i = 1; i <= 5; i++) {
+        controller.move(LatLng(49.25, -123.1 + i * 0.01), 10);
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(fake.log, hasLength(sent));
+    });
+
     testWidgets('a points change sends data and no layers', (tester) async {
       await tester.pumpWidget(
         app([
@@ -403,7 +440,8 @@ void main() {
       expect(fake.data.map((d) => _pointCount(d.bytes)), [2, 3]);
     });
 
-    testWidgets('a dashes change sends layers', (tester) async {
+    testWidgets('a dashes change sets the property of the layers, which '
+        'stay', (tester) async {
       await tester.pumpWidget(
         app([
           MapigradePolylineLayer(polylines: [_polyline()]),
@@ -420,10 +458,17 @@ void main() {
         ]),
       );
 
-      expect(fake.layers, hasLength(2));
-      expect(fake.layers.last.layersJson, contains('line-dasharray'));
-      expect(fake.layers.first.layersJson, isNot(contains('line-dasharray')));
-      expect(fake.layers.last.id, fake.layers.first.id);
+      expect(fake.layers, hasLength(1));
+      expect(fake.layers.single.layersJson, isNot(contains('line-dasharray')));
+      expect(fake.properties, isNotEmpty);
+      expect(
+        fake.properties.map((p) => p.$1),
+        everyElement(startsWith('mapigrade-polyline-1-')),
+      );
+      expect(
+        fake.properties.map((p) => p.$2),
+        contains(contains('line-dasharray')),
+      );
     });
 
     testWidgets('a placement change sends layers and no data', (tester) async {
@@ -471,11 +516,11 @@ void main() {
       final layers = jsonDecode(fake.layers.single.layersJson) as List;
       expect(
         [for (final l in layers) (l as Map)['id']],
-        ['mapigrade-overlay-1-0', 'mapigrade-overlay-1-1'],
+        ['mapigrade-polyline-1-0', 'mapigrade-polyline-1-1'],
       );
       expect(
         {for (final l in layers) (l as Map)['source']},
-        {'mapigrade-overlay-1-source-0'},
+        {'mapigrade-polyline-1-source-0'},
       );
       expect(fake.data.single.source, 0);
       expect(fake.data.single.lineMetrics, isFalse);
@@ -512,10 +557,10 @@ void main() {
       expect(
         [for (final l in layers) (l as Map)['source']],
         [
-          'mapigrade-overlay-1-source-0',
-          'mapigrade-overlay-1-source-0',
-          'mapigrade-overlay-1-source-1',
-          'mapigrade-overlay-1-source-1',
+          'mapigrade-polyline-1-source-0',
+          'mapigrade-polyline-1-source-0',
+          'mapigrade-polyline-1-source-1',
+          'mapigrade-polyline-1-source-1',
         ],
       );
 
@@ -640,6 +685,40 @@ void main() {
       ]);
     });
 
+    testWidgets('reports a placement layer that the style lacks as an '
+        'overlay exception with anchorMissing', (tester) async {
+      await tester.pumpWidget(
+        app([
+          MapigradePolylineLayer(
+            polylines: [_polyline()],
+            placement: const OverlayPlacement.belowLayer('no-such-layer'),
+          ),
+        ]),
+      );
+      await _settle(tester);
+      fake.mapEvents.add(
+        const OverlayFailed(2, 'no-such-layer', 'the style has no such layer'),
+      );
+      fake.mapEvents.add(const OverlayFailed(3, 'x', 'rejected'));
+      // The plain source of the polyline layer.
+      fake.mapEvents.add(
+        const OverlayFailed(1, 'mapigrade-polyline-1-source-0', 'missing'),
+      );
+
+      expect(errors, const [
+        MapigradeOverlayException(
+          MapigradeOverlayFailure.anchorMissing,
+          'no-such-layer',
+          'the style has no such layer',
+        ),
+        MapigradeOverlayException(
+          MapigradeOverlayFailure.rejected,
+          'x',
+          'rejected',
+        ),
+      ]);
+    });
+
     testWidgets('reports a data failure as a render error that names the '
         'operation', (tester) async {
       fake.dataFailure = const MapTextureException('bad GeoJSON');
@@ -658,25 +737,40 @@ void main() {
   });
 
   group('background encoding', () {
+    late List<Completer<void>> gates;
+    final defaultEncode = polylineBackgroundEncode;
+
+    setUp(() {
+      gates = [];
+      polylineBackgroundEncode = (encode) async {
+        final bytes = encode();
+        final gate = Completer<void>();
+        gates.add(gate);
+        await gate.future;
+        return bytes;
+      };
+    });
+    tearDown(() => polylineBackgroundEncode = defaultEncode);
+
     Widget big(int points) =>
         MapigradePolylineLayer(polylines: [_polyline(points: _points(points))]);
 
     List<int> sent() => [for (final d in fake.data) _pointCount(d.bytes)];
 
     Future<void> release(WidgetTester tester, int index) async {
-      fake.backgroundGates[index].complete();
+      gates[index].complete();
       await _settle(tester);
     }
 
-    testWidgets('data above the threshold is sent from the background, and '
+    testWidgets('data above the threshold is encoded in the background, and '
         'data below it is not', (tester) async {
       await tester.pumpWidget(app([big(polylineBackgroundPointThreshold)]));
       await _settle(tester);
-      expect(fake.backgroundGates, isEmpty);
+      expect(gates, isEmpty);
       expect(sent(), [polylineBackgroundPointThreshold]);
 
       await tester.pumpWidget(app([big(polylineBackgroundPointThreshold + 1)]));
-      expect(fake.backgroundGates, hasLength(1));
+      expect(gates, hasLength(1));
       expect(sent(), [polylineBackgroundPointThreshold]);
       await release(tester, 0);
       expect(sent(), [
@@ -685,32 +779,56 @@ void main() {
       ]);
     });
 
-    testWidgets('updates during a running call are replaced by the newest, '
-        'and never sent before older data', (tester) async {
+    testWidgets('the layers are sent with the first data, not before it', (
+      tester,
+    ) async {
+      await tester.pumpWidget(app([big(polylineBackgroundPointThreshold + 1)]));
+      await _settle(tester);
+      expect(fake.log, isEmpty);
+      await release(tester, 0);
+      expect(fake.log, ['set_source 1 0', 'set_layers 1']);
+    });
+
+    testWidgets('updates during a running encoding are replaced by the '
+        'newest, and never sent before older data', (tester) async {
       const n = polylineBackgroundPointThreshold;
       await tester.pumpWidget(app([big(n + 1)]));
       await _settle(tester);
       await tester.pumpWidget(app([big(n + 2)]));
       await tester.pumpWidget(app([big(n + 3)]));
       await tester.pumpWidget(app([big(n + 4)]));
-      expect(fake.backgroundGates, hasLength(1));
+      expect(gates, hasLength(1));
       expect(sent(), isEmpty);
 
       await release(tester, 0);
       expect(sent(), [n + 1]);
-      expect(fake.backgroundGates, hasLength(2));
+      expect(gates, hasLength(2));
 
-      // A small update waits for the call that is running.
-      await tester.pumpWidget(app([big(7)]));
-      expect(sent(), [n + 1]);
       await release(tester, 1);
-      expect(sent(), [n + 1, n + 4, 7]);
-      expect(fake.backgroundGates, hasLength(2));
+      expect(sent(), [n + 1, n + 4]);
+      expect(gates, hasLength(2));
     });
 
-    testWidgets('a gradient source is removed after its running call', (
+    testWidgets('a small update during a running encoding is sent at once, '
+        'and the older data of the encoding is not sent after it', (
       tester,
     ) async {
+      const n = polylineBackgroundPointThreshold;
+      await tester.pumpWidget(app([big(n + 1)]));
+      await _settle(tester);
+      await release(tester, 0);
+      await tester.pumpWidget(app([big(n + 2)]));
+      expect(gates, hasLength(2));
+
+      await tester.pumpWidget(app([big(7)]));
+      expect(sent(), [n + 1, 7]);
+      await release(tester, 1);
+      expect(sent(), [n + 1, 7]);
+      expect(gates, hasLength(2));
+    });
+
+    testWidgets('a gradient source that goes during its encoding is never '
+        'sent', (tester) async {
       const n = polylineBackgroundPointThreshold;
       await tester.pumpWidget(
         app([
@@ -723,33 +841,33 @@ void main() {
         ]),
       );
       await _settle(tester);
-      expect(fake.backgroundGates, hasLength(2));
+      expect(gates, hasLength(2));
       await tester.pumpWidget(app([big(n + 1)]));
-      expect(fake.sourceRemoves, isEmpty);
       await release(tester, 0);
       await release(tester, 1);
-      expect(fake.log, [
-        'set_layers 1',
-        'set_layers 1',
-        'set_source 1 0',
-        'set_source 1 1',
-        'remove_source 1 1',
-      ]);
-      expect(fake.backgroundGates, hasLength(3));
+      expect(fake.log, ['set_source 1 0', 'set_layers 1']);
+      expect(
+        (jsonDecode(fake.layers.single.layersJson) as List).map(
+          (l) => (l as Map)['source'],
+        ),
+        everyElement('mapigrade-polyline-1-source-0'),
+      );
+      expect(gates, hasLength(3));
       await release(tester, 2);
       expect(fake.log.last, 'set_source 1 0');
-      expect(sent(), [n, 2, n + 1]);
+      expect(sent(), [n, n + 1]);
+      expect(fake.sourceRemoves, isEmpty);
     });
 
-    testWidgets('removal waits for the call that is running', (tester) async {
+    testWidgets('a layer removed during its first encoding sends nothing', (
+      tester,
+    ) async {
       await tester.pumpWidget(app([big(polylineBackgroundPointThreshold + 1)]));
       await _settle(tester);
       await tester.pumpWidget(app(const []));
-      expect(fake.removes, isEmpty);
-
       await release(tester, 0);
-      expect(fake.removes, [1]);
-      expect(fake.backgroundGates, hasLength(1));
+      expect(fake.log, isEmpty);
+      expect(gates, hasLength(1));
     });
   });
 

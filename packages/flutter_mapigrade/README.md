@@ -28,6 +28,7 @@ It runs on Android, iOS and macOS.
 - [A base layer](#place-the-layer-and-its-overlays) that takes a style URL or a style JSON document, including styles and PMTiles files in Flutter assets
 - [Overlay layers](#place-the-layer-and-its-overlays) that stay aligned with the map
 - [Polylines](#draw-polylines) that the map draws among the style's layers
+- [Sources, layers and images](#add-sources-and-layers-to-the-style) that the application adds to the style
 - [Feature queries and feature state](#query-and-highlight-features)
 - [Style properties](#change-style-properties) that change without a style load
 - [Attribution](#show-attribution) of the loaded style
@@ -185,6 +186,42 @@ To switch from `PolylineLayer` and `Polyline`, change the class names to `Mapigr
 - Replace `pattern` with `dashes`. `StrokePattern.dashed` takes lengths in logical pixels, and `dashes` takes multiples of the line's width, so divide each length by the width. In place of `StrokePattern.dotted`, give a dash of length 0 with a round `strokeCap`.
 - Replace `colorsStop` with `gradientStops`, and check each gradient.
 
+## Add sources and layers to the style
+
+```dart
+MapigradeLayer(
+  style: style,
+  children: [
+    MapigradeStyleOverlay(
+      sources: {
+        'stops': OverlaySource.geoJsonMap(stops, options: {'cluster': true}),
+      },
+      images: const {
+        'stop': OverlayStyleImage(AssetImage('assets/stop.png')),
+      },
+      layers: const [
+        {
+          'id': 'stops-icon',
+          'type': 'symbol',
+          'source': 'stops',
+          'layout': {'icon-image': 'stop'},
+        },
+      ],
+    ),
+  ],
+)
+```
+
+- A `MapigradeStyleOverlay` adds sources, style layers and style images to the loaded style, as they would appear in a style document. `OverlaySource.json` takes a source of any type, such as `raster` or `vector`.
+- The IDs are the application's: queries, feature state and `MapigradeStyle.layerProperty` take them. They must not start with `mapigrade-`, and two style overlays of one map must not share an ID.
+- A layer's `source` names a source of the style overlay, of another style overlay, or of the style.
+- `placement` sets where the layers go among the style's layers, as for polylines.
+- Rebuild the style overlay to change it. The map gets only what changed: a changed `paint` or `layout` property doesn't replace the layer.
+- A GeoJSON source sends its data when the data isn't the identical object that it sent last. Pass a new object for new data.
+- The map adds the style overlay again after each style load.
+- `onError` receives a `MapigradeOverlayException` when the style has one of the IDs, when a layer names a source that doesn't exist, or when MapLibre rejects a source or a layer.
+- Use `MapigradeStyle` to change the layers of the style document, and a style overlay for the layers that the application adds.
+
 ## Query and highlight features
 
 ```dart
@@ -301,7 +338,7 @@ FlutterMap(
 
 ## Handle errors
 
-- `onError` receives a `MapigradeLoadException` when the style or a resource that the style needs fails to load, a `MapigradeRenderException` when rendering fails, and a `MapigradeCreateException` when the map can't be created. Without `onError`, the layer reports these failures through `FlutterError.reportError`.
+- `onError` receives a `MapigradeLoadException` when the style or a resource that the style needs fails to load, a `MapigradeRenderException` when rendering fails, a `MapigradeOverlayException` when the map can't add a polyline layer or a style overlay to the style as given, and a `MapigradeCreateException` when the map can't be created. Without `onError`, the layer reports these failures through `FlutterError.reportError`.
 - A style call or a query that fails completes its `Future` with a `MapigradeStyleException` or a `MapigradeQueryException`.
 - A call on a controller whose layer isn't in the tree fails with a `StateError`.
 
@@ -331,7 +368,6 @@ The app calls nothing for any of the following.
 - No pitch: the layer takes the center, the zoom and the rotation of the `flutter_map` camera. For a map with pitch and 3D terrain, use `MapigradeMap` of the [`mapigrade`](https://pub.dev/packages/mapigrade) package, without `flutter_map`.
 - The map and the layer's children follow a gesture about one Flutter frame behind the `flutter_map` camera.
 - No map on web, Linux or Windows: `MapigradeLayer.isSupported` is false there. We haven't built an app for Linux or Windows.
-- No API that adds sources or layers to a style, except polylines. Add them to the style document.
 - Feature queries cover rendered features at a position or in a rectangle. The package has no query of a source's features.
 - While the camera moves, a feature query matches labels and icons where MapLibre placed them last, which can differ from where the displayed frame draws them.
 - In an add-to-app host on iOS or macOS that loads Flutter from a framework other than the main bundle's `App.framework`, `asset://` URLs fail.

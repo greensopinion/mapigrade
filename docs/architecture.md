@@ -85,30 +85,33 @@ Feature state is set and removed with commands in the ordered queue. Because a q
 
 ## Overlays
 
-A `MapigradePolylineLayer` draws nothing in Flutter. It gives its polylines to the map as an overlay: GeoJSON sources and the style layers that draw them, which the map adds to the style among the style's own layers (designs D197 to D199 of the add-mapigrade-polyline-layer change). Below the polyline translation (`lib/src/polyline/polyline_translation.dart`), no code refers to lines.
+A `MapigradeStyleOverlay` draws nothing in Flutter. It gives the map an overlay: sources, style layers and style images with the application's IDs, which the map adds to the style among the style's own layers (designs D197 to D199 of the add-mapigrade-polyline-layer change, D333 to D342 of the add-style-overlay change). A `MapigradePolylineLayer` translates its polylines (`lib/src/polyline/polyline_translation.dart`) to GeoJSON sources and line layers with IDs that start with `mapigrade-polyline-`, and builds a `MapigradeStyleOverlay` with them (design D345). Below the polyline translation, no code refers to lines.
 
 ```
  Dart (main isolate)                                       map thread
  ───────────────────                                       ──────────
- MapigradePolylineLayer
-   translation: runs, layer JSON, GeoJSON per source
-   OverlayRegistration (OverlayHost, from MapTextureLayer)
-     setSource ──► map_texture_overlay_set_source:
-                   mln_geojson_source_data_create on the
-                   calling thread (or in Isolate.run) ──► ordered queue ──► kept overlay state
-     setLayers ──► map_texture_overlay_set_layers ───────► ordered queue ──►   (sources, layers,
-     remove    ──► map_texture_overlay_remove(_source) ──► ordered queue ──►    placement, order key)
+ MapigradeStyleOverlay
+   OverlayRegistration (OverlayHost, from MapTextureLayer or MapigradeMap)
+     update: compare with what the map has
+       images  ──► map_texture_overlay_set_image ─────────► ordered queue ──► OverlayState
+       sources ──► map_texture_overlay_set_source ────────► ordered queue ──►   (sources, layers,
+       layers  ──► map_texture_overlay_set_layers, or       ordered queue ──►    images, placement,
+                   map_texture_overlay_set_layer_properties                      order key)
+       removed ──► map_texture_overlay_remove_source,       ordered queue ──►
+                   map_texture_overlay_remove_image
+     remove    ──► map_texture_overlay_remove ────────────► ordered queue ──►
                                                                           SyncOverlays: query the
-                                                                            style's layer list, plan
-                                                                            the commands (ComputeAnchor,
-                                                                            PlanLayers), submit them
+                                                                            style's layers, sources
+                                                                            and images, plan the
+                                                                            operations (OverlayState::
+                                                                            Plan), submit them
 ```
 
-`MapTextureLayer` provides an `OverlayHost` to its children and wraps each child in an `OverlayChildIndex`, whose index is the first part of an overlay's order key (design D200). The host keeps the overlays until the controller exists and then sends them. The polyline layer sends a source only when its features changed, and the style layers only when the run structure, the placement or the order key changed (design D196). Above 20,000 points, the GeoJSON encoding and the `set_source` call run in `Isolate.run` (design D202). The map thread sends the GeoJSON text with `mln_map_set_geo_json_source_data`, and MapLibre parses and tiles it in the background (design D224).
+`MapTextureLayer` and `MapigradeMap` provide an `OverlayHost` to their children and wrap each child in an `OverlayChildIndex`, whose index is the first part of an overlay's order key (design D200). The host keeps the overlays until the controller exists and then sends them. A registration sends only what differs from what the map has: a GeoJSON source when its data isn't the identical object, another source or an image when it isn't equal, the layer list when a layer was added, removed or reordered or the placement or the order key changed, and otherwise only the changed `paint` and `layout` properties of each layer. The host refuses an ID that another overlay of the map has. Because Flutter builds the replacement of a keyed widget before it removes the old one, a registration with such an ID waits until the end of the frame, and its widget throws a `StateError` from its next build if the other overlay still has the ID (design D334). Above 20,000 points, the polyline layer encodes its GeoJSON to bytes on a background isolate (design D339). The map thread sends GeoJSON text with `mln_map_set_geo_json_source_data`, and MapLibre parses and tiles it in the background (design D224).
 
-Commands only change the map thread's kept state of each overlay (`MapTexture::Overlay` in `src/core/map_texture.h`). After the commands of a loop iteration, and again before `MaybeRender` requests a frame, `SyncOverlays` queries `mln_map_list_style_layers` when the overlays changed or a style has loaded, and makes the style match the kept state: `ComputeAnchor` (`src/core/overlay.h`) resolves each placement to the layer the overlay's layers go before, and `PlanLayers` plans the layer additions, moves and removals. A layer list queried before a later style command or style load is dropped and queried again (design D199).
+Commands only change the map thread's kept state of each overlay (`OverlayState` in `src/core/overlay_state.h`). After the commands of a loop iteration, and again before `MaybeRender` requests a frame, `SyncOverlays` queries the style when the overlays changed or a style has loaded, and `OverlayState::Plan` plans the operations that make the style match the kept state: `ComputeAnchor` (`src/core/overlay.h`) resolves each placement to the layer the overlay's layers go before, and `PlanLayers` plans the layer additions, moves and removals. An overlay whose ID the style has, or whose layer names a source that neither the style nor an overlay has, is left out of the plan and reported with `MAP_TEXTURE_EVENT_OVERLAY_FAILED`, once for each style load. A layer list queried before a later style command or style load is dropped and queried again (design D199).
 
-A style load removes every runtime source and layer. `OnEvents` counts style loads (`style_loads_`) and wakes the map thread, which installs every overlay again in the new style from the GeoJSON text it kept, without a round trip to Dart (designs D201 and D224). The FFI also removes every feature's state when a style loads, so the map thread keeps the net state of the feature-state commands (`src/core/feature_state.h`) and sets it again at the same point (design D249 of the port-ffi-gesture-recognizer change). A failed overlay command is reported as a render error that names the operation (design D203).
+A style load removes every runtime source and layer. `OnEvents` counts style loads (`style_loads_`) and wakes the map thread, which installs every overlay again in the new style from the GeoJSON text it kept, without a round trip to Dart (designs D201 and D224). The FFI also removes every feature's state when a style loads, so the map thread keeps the net state of the feature-state commands (`src/core/feature_state.h`) and sets it again at the same point (design D249 of the port-ffi-gesture-recognizer change). A failed overlay operation is reported with `MAP_TEXTURE_EVENT_OVERLAY_FAILED` and the status `rejected`, which Dart reports as a `MapigradeOverlayException` (design D203, D340).
 
 ## `MapigradeMap`
 

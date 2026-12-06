@@ -58,9 +58,13 @@ Alternative: generated IDs, with the widget rewriting `"source": "route"` to a g
 
 ### D334: Collisions between style overlays are checked in Dart; collisions with the style in the core
 
-`OverlayHost` keeps the IDs of every registration. A registration whose IDs another registration has throws a `StateError` from `initState` or `didUpdateWidget`. A style overlay releases its IDs in `deactivate` and takes them again in `activate`, so that a widget removed and another inserted in the same frame (`dispose` runs at the end of the frame) don't collide, and a widget moved with a `GlobalKey` keeps its IDs.
+`OverlayHost` keeps the IDs of every registration. A registration whose IDs another registration has waits until the frame has ended, and if the other registration still has an ID then, its style overlay throws a `StateError` from its next build. A style overlay releases its IDs in `deactivate` and takes them again in `activate`, so that a widget removed and another inserted in the same frame (`dispose` runs at the end of the frame) don't collide, and a widget moved with a `GlobalKey` keeps its IDs.
+
+Result (task 3.3): release in `deactivate` covers only some replacements. When a keyed child of a multi-child widget is replaced, Flutter inserts the new widget (`initState`) before it deactivates the old one, so a `StateError` thrown from `initState` or `didUpdateWidget` would be raised for a valid replacement. The check therefore runs in a post-frame callback, after `dispose` of the removed widgets. A registration that waits sends nothing to the map. Release in `deactivate` and retake in `activate` stay, so that a replacement which Flutter deactivates first is sent in the same frame.
 
 The core checks collisions with the style when it plans the installation after a style load, against the layer list it already queries, the source list (`mln_map_list_style_sources`), and, for each overlay image, `mln_map_get_style_image`. An overlay that collides is left out of the plan for that style load, and the core emits one failure event with the ID. The core adds an overlay's images, then its sources, then its layers, so the image check runs before the core adds the first overlay image of that style load.
+
+Result (task 1.1, FFI 0.202612.2, 2026-12-05): mln-rs raises `MLN_RUNTIME_EVENT_MAP_STYLE_LOADED` before the sprite has loaded. With a sprite whose server answered after 500 ms, `MAP_SPRITE_REQUESTED` and `MAP_STYLE_LOADED` arrived 2 ms after `mln_map_set_style_json`, `mln_map_get_style_image` then found no image of the sprite, and it found the image after `MAP_SPRITE_LOADED`, 530 ms later. The core therefore counts the sprite events of a style load (`MAP_SPRITE_REQUESTED`, `MAP_SPRITE_LOADED`, `MAP_SPRITE_ERROR`), and an overlay that has images is planned only once every requested sprite has loaded or failed. An overlay without images doesn't wait.
 
 Alternative: the core resolves collisions between overlays too. Rejected: it would find them only on the map thread, after the call, and report them through `onError`, far from the widget that caused them.
 
@@ -72,6 +76,8 @@ The core keeps each source as a kind and a JSON text:
 - `geojson`: added with `mln_map_add_style_source_json` and the JSON `{"type": "geojson", "data": {"type": "FeatureCollection", "features": []}, ...options}`, then given its data with `mln_map_set_geo_json_source_data`. A data change only sets the data. An options change replaces the source.
 
 This replaces `mln_map_add_geo_json_source` for polyline sources as well: `lineMetrics` becomes an option member. `promoteId` and `filter`, which the typed options lack, then work.
+
+Result (task 1.2): `mln_map_add_style_source_json` with `{"type": "geojson", "data": <empty feature collection>, "promoteId": ..., "lineMetrics": true}` followed by `mln_map_set_geo_json_source_data` completed with `MLN_STATUS_OK`. The core tests of task 2.2 and the polyline tests check drawing and queries on this path. MapLibre completes an add of an existing source ID with `MLN_STATUS_ALREADY_EXISTS`, an invalid source with `MLN_STATUS_INVALID_ARGUMENT`, and a layer whose source doesn't exist with a diagnostic that names the source.
 
 Alternative: `mln_map_add_geo_json_source` with typed options, extended field by field. Rejected: every GeoJSON option the style specification adds needs a change in mapigrade.
 
@@ -104,6 +110,8 @@ Alternative: the core compares the layer JSON. Rejected: the core has only the s
 
 `OverlaySource.geoJsonMap` is encoded with `jsonEncode` and UTF-8 on the UI isolate; `geoJsonText` is UTF-8 encoded; `geoJsonBytes` is passed as it is. `OverlayHost` sends a source's data when its object isn't `identical` to the last one sent, and keeps the existing behavior that the newest data replaces data that is waiting while an earlier call runs. Style overlays have no background-isolate option: sending a `Map` to another isolate copies it on the sending isolate, so encoding in the background would save little (to verify, see Risks). An application with large data passes `geoJsonText` or `geoJsonBytes` that it encoded where it likes.
 
+Result (task 1.3, Dart 3.13.4 on an Apple M2 Max, a 5.6 MB feature collection of 9,000 lines as a `Map`, 5 runs each in JIT and AOT): `jsonEncode` and UTF-8 encoding on the calling isolate took 92 to 103 ms. The call of `Isolate.run` with the captured `Map` blocked the calling isolate for 34 to 91 ms, which is the copy of the `Map`. A background encode would save between 10% and 65% of the time the UI isolate is blocked, and the UI isolate would still miss frames, so style overlays have no background option. `geoJsonBytes` from the application's own isolate blocks the UI isolate only for the copy of the bytes.
+
 `MapigradePolylineLayer` keeps its background encoding above 20,000 points: it encodes to bytes on its own isolate and passes them to `OverlaySource.geoJsonBytes`.
 
 ### D340: Where each error is reported
@@ -122,11 +130,15 @@ Debug-only assertions were rejected for these checks: the checks cost O(number o
 
 The core emits overlay failures as a new event, `MAP_TEXTURE_EVENT_OVERLAY_FAILED`, with a failure code and the ID, and MapLibre's diagnostic for `rejected`. The map widgets map it to `MapigradeOverlayException`. Overlay command failures that are reported as `MapigradeRenderException` today, and the missing anchor that is reported as `MapigradeLoadException`, move to it. Load failures of overlay tiles stay `MapigradeLoadException`; whether they reach the failure handler today is to be checked (see Risks).
 
+Result (task 1.4): tile load failures of a `raster` source reached no failure handler. With tiles that answered HTTP 500 or whose server refused the connection, mln-rs wrote `Failed to load a tile` to its log and raised no `MAP_LOADING_FAILED`. A tile that answered 404 raised nothing, and nothing was logged: MapLibre treats it as a tile without content. mln-rs raises `MLN_RUNTIME_EVENT_MAP_TILE_ACTION` with the operation `MLN_TILE_OPERATION_ERROR`, the source ID and the tile ID for each failed tile, without the cause. The core subscribes to this event and emits `MAP_TEXTURE_EVENT_LOADING_FAILED` with the source ID and the tile's z/x/y for tiles of overlay sources. It doesn't report failed tiles of the style's own sources, whose behavior this change leaves as it is.
+
 The exception is for every overlay, not only style overlays: a polyline layer's missing anchor is the same failure, and naming it after style overlays would leak that the polyline layer runs on one.
 
 ### D342: Feature state set again after an overlay source is added
 
 `RestoreFeatureStates()` stays at the style load for the style's own sources. When the core adds an overlay source, after a style load or to replace it, it sets the stored state of that source ID (`FeatureStateStore` entries whose `source_id` equals it) after the add completes. The feature-state fence counts these submissions as it counts the others.
+
+Result (task 1.2): MapLibre keeps feature state that is set before its source exists: `mln_map_get_feature_state` returned the state after the source was added. `mln_map_set_geo_json_source_data` keeps the state. `mln_map_remove_style_source` removes it, as the FFI documents: after removing and adding the source, the state was `{}`. The FFI documents only that the state is kept until its source leaves the style, so the core doesn't rely on the first result: it sets the stored state after every add of an overlay source.
 
 ### D343: Attribution with overlay sources
 

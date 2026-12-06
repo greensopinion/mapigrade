@@ -1,6 +1,7 @@
 /// Renders a MapLibre Native map into a Flutter `Texture` on the GPU:
 /// `MapigradeMap`, a map widget with MapLibre's gestures and camera, the types
-/// that map widgets take and report, and [MapigradePolylineLayer].
+/// that map widgets take and report, [MapigradePolylineLayer] and
+/// [MapigradeStyleOverlay].
 library;
 
 export 'package:latlong2/latlong.dart' show LatLng;
@@ -30,6 +31,8 @@ export 'src/mapigrade_exception.dart'
         MapigradeCreateException,
         MapigradeException,
         MapigradeLoadException,
+        MapigradeOverlayException,
+        MapigradeOverlayFailure,
         MapigradeQueryException,
         MapigradeRenderException,
         MapigradeStyleException,
@@ -40,4 +43,8 @@ export 'src/overlay_placement.dart' show OverlayPlacement;
 export 'src/polyline/mapigrade_polyline.dart' show MapigradePolyline;
 export 'src/polyline/mapigrade_polyline_layer.dart' show MapigradePolylineLayer;
 export 'src/queried_feature.dart' show QueriedFeature;
+export 'src/style_overlay/mapigrade_style_overlay.dart'
+    show MapigradeStyleOverlay;
+export 'src/style_overlay/overlay_source.dart' show OverlaySource;
+export 'src/style_overlay/overlay_style_image.dart' show OverlayStyleImage;
 export 'src/style_source.dart' show StyleSource;

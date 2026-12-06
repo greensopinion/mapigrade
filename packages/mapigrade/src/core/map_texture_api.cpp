@@ -401,38 +401,35 @@ int32_t map_texture_style_get(int64_t handle, int64_t request_id,
 }
 
 int32_t map_texture_overlay_set_source(int64_t handle, int64_t overlay_id,
-                                       int32_t source_index,
-                                       int32_t source_options,
+                                       const char* source_id, int32_t kind,
+                                       const char* source_json,
                                        const uint8_t* geojson, int64_t length,
                                        char** out_error) {
   if (out_error != nullptr) *out_error = nullptr;
-  const char* invalid = nullptr;
-  if (source_index < 0) {
-    invalid = "the source index is negative";
-  } else if ((source_options & ~map_texture::kSourceOptionsMask) != 0) {
-    invalid = "unknown source options";
-  } else if (geojson == nullptr || length <= 0) {
-    invalid = "the GeoJSON is empty";
-  }
-  if (invalid != nullptr) {
+  if (const char* invalid = map_texture::abi::InvalidOverlaySource(
+          source_id, kind, source_json, geojson, length)) {
     if (out_error != nullptr) *out_error = strdup(invalid);
     return MAP_TEXTURE_ERROR_INVALID_ARGUMENT;
   }
   auto texture = Find(handle);
   if (!texture) return MAP_TEXTURE_ERROR_DISPOSED;
-  texture->OverlaySetSource(
-      overlay_id, source_index, source_options,
-      std::make_shared<const std::string>(reinterpret_cast<const char*>(geojson),
-                                          static_cast<size_t>(length)));
+  map_texture::GeoJsonText data;
+  if (geojson != nullptr) {
+    data = std::make_shared<const std::string>(
+        reinterpret_cast<const char*>(geojson), static_cast<size_t>(length));
+  }
+  texture->OverlayCommand(map_texture::Command::OverlaySetSource(
+      overlay_id, source_id, static_cast<map_texture::SourceKind>(kind),
+      source_json, std::move(data)));
   return MAP_TEXTURE_OK;
 }
 
 int32_t map_texture_overlay_remove_source(int64_t handle, int64_t overlay_id,
-                                          int32_t source_index) {
-  if (source_index < 0) return MAP_TEXTURE_ERROR_INVALID_ARGUMENT;
+                                          const char* source_id) {
+  if (source_id == nullptr) return MAP_TEXTURE_ERROR_INVALID_ARGUMENT;
   auto texture = Find(handle);
   if (!texture) return MAP_TEXTURE_ERROR_DISPOSED;
-  texture->OverlayRemoveSource(overlay_id, source_index);
+  texture->OverlayCommand(map_texture::Command::OverlayRemoveSource(overlay_id, source_id));
   return MAP_TEXTURE_OK;
 }
 
@@ -441,22 +438,64 @@ int32_t map_texture_overlay_set_layers(int64_t handle, int64_t overlay_id,
                                        int32_t placement_kind,
                                        const char* below_layer_id,
                                        int64_t order_child, int64_t order_seq) {
-  auto layers = map_texture::abi::OverlayLayersOf(overlay_id, layers_json,
-                                                  placement_kind, below_layer_id);
+  auto layers = map_texture::abi::OverlayLayersOf(layers_json, placement_kind,
+                                                  below_layer_id);
   if (!layers) return MAP_TEXTURE_ERROR_INVALID_ARGUMENT;
   auto texture = Find(handle);
   if (!texture) return MAP_TEXTURE_ERROR_DISPOSED;
-  texture->OverlaySetLayers(overlay_id, std::move(layers->layers),
-                            std::move(layers->sources),
-                            std::move(layers->placement),
-                            {order_child, order_seq});
+  texture->OverlayCommand(map_texture::Command::OverlaySetLayers(
+      overlay_id, std::move(layers->layers), std::move(layers->placement),
+      {order_child, order_seq}));
+  return MAP_TEXTURE_OK;
+}
+
+int32_t map_texture_overlay_set_layer_properties(int64_t handle,
+                                                 int64_t overlay_id,
+                                                 const char* layer_id,
+                                                 const char* layer_json,
+                                                 const char* properties_json) {
+  auto properties = map_texture::abi::OverlayLayerPropertiesOf(properties_json);
+  if (!properties || layer_id == nullptr || layer_json == nullptr) {
+    return MAP_TEXTURE_ERROR_INVALID_ARGUMENT;
+  }
+  auto texture = Find(handle);
+  if (!texture) return MAP_TEXTURE_ERROR_DISPOSED;
+  texture->OverlayCommand(map_texture::Command::OverlaySetLayerProperties(
+      overlay_id, layer_id, layer_json, std::move(*properties)));
+  return MAP_TEXTURE_OK;
+}
+
+int32_t map_texture_overlay_set_image(int64_t handle, int64_t overlay_id,
+                                      const char* image_id,
+                                      const uint8_t* pixels, int64_t length,
+                                      int32_t width, int32_t height,
+                                      double pixel_ratio, int32_t sdf) {
+  if (image_id == nullptr || image_id[0] == '\0') {
+    return MAP_TEXTURE_ERROR_INVALID_ARGUMENT;
+  }
+  auto image = map_texture::abi::OverlayImageOf(pixels, length, width, height,
+                                                pixel_ratio, sdf);
+  if (!image) return MAP_TEXTURE_ERROR_INVALID_ARGUMENT;
+  auto texture = Find(handle);
+  if (!texture) return MAP_TEXTURE_ERROR_DISPOSED;
+  texture->OverlayCommand(
+      map_texture::Command::OverlaySetImage(overlay_id, image_id, std::move(*image)));
+  return MAP_TEXTURE_OK;
+}
+
+int32_t map_texture_overlay_remove_image(int64_t handle, int64_t overlay_id,
+                                         const char* image_id) {
+  if (image_id == nullptr) return MAP_TEXTURE_ERROR_INVALID_ARGUMENT;
+  auto texture = Find(handle);
+  if (!texture) return MAP_TEXTURE_ERROR_DISPOSED;
+  texture->OverlayCommand(map_texture::Command::OverlayRemoveImage(overlay_id, image_id));
   return MAP_TEXTURE_OK;
 }
 
 int32_t map_texture_overlay_remove(int64_t handle, int64_t overlay_id) {
   auto texture = Find(handle);
   if (!texture) return MAP_TEXTURE_ERROR_DISPOSED;
-  texture->OverlayRemove(overlay_id);
+  texture->OverlayCommand(map_texture::Command::OverlayRemove(overlay_id));
   return MAP_TEXTURE_OK;
 }
 
@@ -619,6 +658,7 @@ void map_texture_reduce_memory_use_for_testing(void) {
 void map_texture_event_free(map_texture_event* event) {
   if (event == nullptr) return;
   std::free(event->message);
+  std::free(event->id);
   std::free(event);
 }
 

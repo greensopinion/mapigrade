@@ -72,6 +72,7 @@ Widget _app(
   LatLng center = _center,
   double rotation = 0,
   LayerAlignment alignment = const LayerAlignment.prediction(),
+  List<Widget> children = const [],
 }) => MaterialApp(
   home: Align(
     alignment: Alignment.topLeft,
@@ -96,6 +97,7 @@ Widget _app(
               onController: (texture) => map.texture = texture,
               onStyleLoaded: () => map.stylesLoaded++,
               onChildCamera: (_, camera) => map.displayedCamera = camera,
+              children: children,
             ),
           ],
         ),
@@ -124,6 +126,7 @@ Future<_Map> _show(
   LatLng center = _center,
   double rotation = 0,
   LayerAlignment alignment = const LayerAlignment.prediction(),
+  List<Widget> children = const [],
 }) async {
   final map = _Map(MapigradeController(), GlobalKey());
   await tester.pumpWidget(
@@ -133,6 +136,7 @@ Future<_Map> _show(
       center: center,
       rotation: rotation,
       alignment: alignment,
+      children: children,
     ),
   );
   await _until(tester, () => map.texture != null, 'the map');
@@ -150,6 +154,9 @@ Future<_Map> _show(
   await tester.pump();
   return map;
 }
+
+/// The map of the test that runs.
+late _Map _current;
 
 Set<Object?> _ids(List<QueriedFeature> features) => {
   for (final f in features) f.id,
@@ -554,6 +561,113 @@ void main() {
       await expectColor(tester, map, east, lightDefaultColor);
       await expectColor(tester, map, west, selectedColor);
       expect((await highlightAt(map, west)).state, {'selected': true});
+    });
+
+    // Scenarios "State on a style overlay's source kept across a style
+    // switch" and "State on a replaced overlay source" (add-style-overlay
+    // change).
+    testWidgets("state on a style overlay's source is kept across a style "
+        'switch and when the source is replaced', (tester) async {
+      const first = LatLng(0.035, -0.04);
+      const second = LatLng(0.035, 0.04);
+      const green = [0, 160, 0];
+      final data = <String, Object?>{
+        'type': 'FeatureCollection',
+        'features': [
+          for (final (id, point) in [('p1', first), ('p2', second)])
+            {
+              'type': 'Feature',
+              'geometry': {
+                'type': 'Point',
+                'coordinates': [point.longitude, point.latitude],
+              },
+              'properties': {'id': id},
+            },
+        ],
+      };
+      MapigradeStyleOverlay overlay(Map<String, Object?> options) =>
+          MapigradeStyleOverlay(
+            sources: {
+              'points': OverlaySource.geoJsonMap(data, options: options),
+            },
+            layers: const [
+              {
+                'id': 'points-circle',
+                'type': 'circle',
+                'source': 'points',
+                'paint': {
+                  'circle-radius': 8,
+                  'circle-color': [
+                    'case',
+                    [
+                      'boolean',
+                      ['feature-state', 'selected'],
+                      false,
+                    ],
+                    '#ff0000',
+                    '#00a000',
+                  ],
+                },
+              },
+            ],
+            placement: const OverlayPlacement.top(),
+          );
+      Future<Map<String, Object?>> stateOf(LatLng point) async {
+        final features = await _current.controller.queryRenderedFeatures(
+          _current.at(point),
+          radius: 2,
+          layerIds: ['points-circle'],
+        );
+        return features.single.state;
+      }
+
+      final map = await _show(
+        tester,
+        style: featureQueryStyle(dark: true),
+        children: [
+          overlay({'promoteId': 'id'}),
+        ],
+      );
+      _current = map;
+      await expectColor(tester, map, first, green);
+      map.controller.setFeatureState(
+        sourceId: 'points',
+        id: 'p1',
+        state: {'selected': true},
+      );
+      await expectColor(tester, map, first, selectedColor);
+      await expectColor(tester, map, second, green);
+
+      await tester.pumpWidget(
+        _app(
+          map,
+          style: featureQueryStyle(),
+          children: [
+            overlay({'promoteId': 'id'}),
+          ],
+        ),
+      );
+      await _until(tester, () => map.stylesLoaded >= 2, 'the light style');
+      await expectColor(tester, map, east, lightDefaultColor);
+      await expectColor(tester, map, first, selectedColor);
+      await expectColor(tester, map, second, green);
+      expect(await stateOf(first), {'selected': true});
+
+      // Other options replace the source.
+      await tester.pumpWidget(
+        _app(
+          map,
+          style: featureQueryStyle(),
+          children: [
+            overlay({'promoteId': 'id', 'tolerance': 0.5}),
+          ],
+        ),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      await expectColor(tester, map, first, selectedColor);
+      await expectColor(tester, map, second, green);
+      expect(await stateOf(first), {'selected': true});
+      expect(await stateOf(second), isEmpty);
     });
 
     // Calls that reach the map before the same render (design D354 of the

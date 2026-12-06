@@ -1,7 +1,9 @@
 // Tests of overlay_state.h.
 #include <algorithm>
+#include <map>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "check.h"
@@ -9,36 +11,68 @@
 
 using map_texture::Command;
 using map_texture::OrderKey;
+using map_texture::OverlayFailure;
+using map_texture::OverlayImage;
+using map_texture::OverlayLayerSpec;
 using map_texture::OverlayOp;
 using map_texture::OverlayPlan;
 using map_texture::OverlayState;
 using map_texture::Placement;
 using map_texture::PlacementKind;
+using map_texture::SourceKind;
 using map_texture::StyleLayer;
+using map_texture::StyleSnapshot;
 
 namespace {
 
-const std::vector<StyleLayer> kStyle = {
-    {"background", "background"}, {"roads", "line"}, {"labels", "symbol"}};
+using Strings = std::vector<std::string>;
 
-void Apply(OverlayState& state, Command command) {
-  state.Apply(command.kind, command.overlay);
+const StyleSnapshot kStyle = {
+    {{"background", "background"}, {"roads", "line"}, {"labels", "symbol"}},
+    {"openmaptiles"}};
+
+const Placement kTop = {PlacementKind::kTop, ""};
+
+std::vector<OverlayOp> Apply(OverlayState& state, Command command) {
+  return state.Apply(command.kind, command.overlay);
 }
 
-void SetSource(OverlayState& state, int64_t id, int32_t index,
-               const char* data, int32_t options = 0) {
-  Apply(state, Command::OverlaySetSource(
-                   id, index, options, std::make_shared<const std::string>(data)));
+std::vector<OverlayOp> SetJsonSource(OverlayState& state, int64_t id,
+                                     const char* source_id,
+                                     const char* json = "{raster}") {
+  return Apply(state, Command::OverlaySetSource(id, source_id, SourceKind::kJson,
+                                                json, nullptr));
+}
+
+// `data` null keeps the source's data.
+std::vector<OverlayOp> SetGeoJson(OverlayState& state, int64_t id,
+                                  const char* source_id, const char* data,
+                                  const char* json = "{geojson}") {
+  return Apply(state,
+               Command::OverlaySetSource(
+                   id, source_id, SourceKind::kGeoJson, json,
+                   data ? std::make_shared<const std::string>(data) : nullptr));
+}
+
+// A layer whose JSON is its ID, or `json`.
+OverlayLayerSpec Layer(const char* id, const char* source = "s",
+                       const char* json = nullptr) {
+  return {id, source, json ? json : id};
 }
 
 void SetLayers(OverlayState& state, int64_t id,
-               std::vector<std::string> layers,
-               std::vector<int32_t> layer_sources = {0},
-               Placement placement = {PlacementKind::kTop, ""},
+               std::vector<OverlayLayerSpec> layers, Placement placement = kTop,
                OrderKey order = {}) {
-  Apply(state, Command::OverlaySetLayers(id, std::move(layers),
-                                         std::move(layer_sources),
-                                         std::move(placement), order));
+  auto now = Apply(state, Command::OverlaySetLayers(id, std::move(layers),
+                                                    std::move(placement), order));
+  CHECK(now.empty());
+}
+
+std::vector<OverlayOp> SetImage(OverlayState& state, int64_t id,
+                                const char* image_id, const char* pixels = "p") {
+  OverlayImage image;
+  image.pixels = std::make_shared<const std::string>(pixels);
+  return Apply(state, Command::OverlaySetImage(id, image_id, std::move(image)));
 }
 
 std::string Op(const OverlayOp& op) {
@@ -47,380 +81,759 @@ std::string Op(const OverlayOp& op) {
       return "remove layer " + op.id;
     case OverlayOp::Kind::kRemoveSource:
       return "remove source " + op.id;
-    case OverlayOp::Kind::kReportMissingAnchor:
-      return "missing " + op.id;
+    case OverlayOp::Kind::kRemoveImage:
+      return "remove image " + op.id;
+    case OverlayOp::Kind::kReport:
+      return "report " + std::to_string(static_cast<int>(op.failure)) + " " +
+             op.id;
+    case OverlayOp::Kind::kSetImage:
+      return "image " + op.id + " " + *op.image.pixels;
     case OverlayOp::Kind::kAddSource:
-      return "add source " + op.id + " options " +
-             std::to_string(op.source_options);
+      return "add source " + op.id + " " + op.json;
     case OverlayOp::Kind::kSetSourceData:
       return "data " + op.id + " " + *op.data;
+    case OverlayOp::Kind::kRestoreFeatureState:
+      return "restore " + op.id;
     case OverlayOp::Kind::kAddLayer:
-      return "add layer " + op.id + " " + op.layer_json + " before " +
-             op.before + " version " + std::to_string(op.layers_version);
+      return "add layer " + op.id + " " + op.json + " before " + op.before;
     case OverlayOp::Kind::kMoveLayer:
       return "move layer " + op.id + " before " + op.before;
+    case OverlayOp::Kind::kSetLayerProperty:
+      return "property " + op.id + " " + op.name + "=" + op.json;
   }
   return "";
 }
 
-std::vector<std::string> Ops(const OverlayPlan& plan) {
-  std::vector<std::string> ops;
-  for (const OverlayOp& op : plan.ops) ops.push_back(Op(op));
-  return ops;
+Strings Ops(const std::vector<OverlayOp>& ops) {
+  Strings out;
+  for (const OverlayOp& op : ops) out.push_back(Op(op));
+  return out;
 }
 
-// The style's layers after the plan's layer operations.
-std::vector<StyleLayer> Perform(std::vector<StyleLayer> layers,
-                                const OverlayPlan& plan) {
-  auto insert = [&](StyleLayer layer, const std::string& before) {
-    auto at = std::find_if(layers.begin(), layers.end(),
-                           [&](const StyleLayer& l) { return l.id == before; });
-    layers.insert(before.empty() ? layers.end() : at, std::move(layer));
-  };
+Strings Ops(const OverlayPlan& plan) { return Ops(plan.ops); }
+
+// The style after the plan's layer and source operations.
+StyleSnapshot Perform(StyleSnapshot style, const OverlayPlan& plan) {
+  auto& layers = style.layers;
   auto erase = [&](const std::string& id) {
     std::erase_if(layers, [&](const StyleLayer& l) { return l.id == id; });
   };
   for (const OverlayOp& op : plan.ops) {
     if (op.kind == OverlayOp::Kind::kRemoveLayer) {
       erase(op.id);
-    } else if (op.kind == OverlayOp::Kind::kAddLayer) {
+    } else if (op.kind == OverlayOp::Kind::kAddLayer ||
+               op.kind == OverlayOp::Kind::kMoveLayer) {
       erase(op.id);
-      insert({op.id, "line"}, op.before);
-    } else if (op.kind == OverlayOp::Kind::kMoveLayer) {
-      erase(op.id);
-      insert({op.id, "line"}, op.before);
+      auto at = std::find_if(layers.begin(), layers.end(),
+                             [&](const StyleLayer& l) { return l.id == op.before; });
+      layers.insert(op.before.empty() ? layers.end() : at, {op.id, "line"});
+    } else if (op.kind == OverlayOp::Kind::kAddSource) {
+      style.sources.insert(op.id);
+    } else if (op.kind == OverlayOp::Kind::kRemoveSource) {
+      style.sources.erase(op.id);
     }
   }
-  return layers;
+  return style;
 }
 
-std::vector<std::string> Ids(const std::vector<StyleLayer>& layers) {
-  std::vector<std::string> ids;
-  for (const StyleLayer& layer : layers) ids.push_back(layer.id);
+Strings Ids(const StyleSnapshot& style) {
+  Strings ids;
+  for (const StyleLayer& layer : style.layers) ids.push_back(layer.id);
   return ids;
 }
 
-using Strings = std::vector<std::string>;
+// The version that the plan's operation on `id` names.
+uint64_t VersionOf(const OverlayPlan& plan, const std::string& id) {
+  for (const OverlayOp& op : plan.ops) {
+    if (op.id == id && op.version != 0) return op.version;
+  }
+  return 0;
+}
 
-// Installs overlay 1 with a source and two top layers in kStyle, and returns
-// the style's layers after.
-std::vector<StyleLayer> Install(OverlayState& state) {
-  SetSource(state, 1, 0, "a");
-  SetLayers(state, 1, {"L0", "L1"});
+// Installs overlay 1 with the source "s" and the top layers "a" and "b" in
+// kStyle, and returns the style after.
+StyleSnapshot Install(OverlayState& state) {
+  SetJsonSource(state, 1, "s");
+  SetLayers(state, 1, {Layer("a"), Layer("b")});
   state.StyleLoaded();
   return Perform(kStyle, state.Plan(kStyle));
 }
 
-TEST(OverlaysNeedNoLayerListBeforeStyleLoads) {
+TEST(OverlaysNeedNoStyleListsBeforeStyleLoads) {
   OverlayState state;
-  SetSource(state, 1, 0, "a");
-  SetLayers(state, 1, {"L0"});
-  CHECK(!state.NeedsLayerList());
+  SetJsonSource(state, 1, "s");
+  SetLayers(state, 1, {Layer("a")});
+  CHECK(!state.NeedsStyleLists());
   state.StyleLoaded();
-  CHECK(state.NeedsLayerList());
-  state.LayerListRequested();
-  CHECK(!state.NeedsLayerList());
-}
-
-TEST(OverlaysWithoutWorkNeedNoLayerList) {
-  OverlayState state;
-  state.StyleLoaded();
-  CHECK(!state.NeedsLayerList());
-  Apply(state, Command::OverlayRemove(7));
-  CHECK(!state.NeedsLayerList());
-  Apply(state, Command::OverlayRemoveSource(7, 0));
-  CHECK(!state.NeedsLayerList());
+  CHECK(state.NeedsStyleLists());
+  state.StyleListsRequested();
+  CHECK(!state.NeedsStyleLists());
   state.MarkDirty();
-  CHECK(!state.NeedsLayerList());
+  CHECK(state.NeedsStyleLists());
 }
 
-TEST(InstallAddsSourceThenDataThenLayers) {
+TEST(OverlaysWithoutWorkNeedNoStyleLists) {
   OverlayState state;
-  SetSource(state, 1, 0, "a", 1);
-  SetLayers(state, 1, {"L0", "L1"});
   state.StyleLoaded();
-  CHECK(!state.LayersSubmitted());
+  CHECK(!state.NeedsStyleLists());
+  CHECK(Apply(state, Command::OverlayRemove(7)).empty());
+  CHECK(Apply(state, Command::OverlayRemoveSource(7, "s")).empty());
+  CHECK(Apply(state, Command::OverlayRemoveImage(7, "i")).empty());
+  CHECK(Apply(state, Command::OverlaySetLayerProperties(7, "a", "{}", {}))
+            .empty());
+  state.MarkDirty();
+  CHECK(!state.NeedsStyleLists());
+  CHECK(state.Plan(kStyle).ops.empty());
+}
+
+// Application IDs are used as given (design D333).
+
+TEST(InstallAddsSourceThenLayersWithTheirIds) {
+  OverlayState state;
+  CHECK(SetJsonSource(state, 1, "radar", "{raster}").empty());
+  SetLayers(state, 1, {Layer("radar-low", "radar"), Layer("radar-high", "radar")});
+  state.StyleLoaded();
   OverlayPlan plan = state.Plan(kStyle);
-  CHECK((Ops(plan) == Strings{
-             "add source mapigrade-overlay-1-source-0 options 1",
-             "data mapigrade-overlay-1-source-0 a",
-             "add layer mapigrade-overlay-1-0 L0 before  version 1",
-             "add layer mapigrade-overlay-1-1 L1 before  version 1"}));
-  CHECK(state.LayersSubmitted());
-  std::vector<StyleLayer> layers = Perform(kStyle, plan);
-  CHECK((Ids(layers) == Strings{"background", "roads", "labels",
-                                "mapigrade-overlay-1-0",
-                                "mapigrade-overlay-1-1"}));
-  CHECK(state.Plan(layers).ops.empty());
+  CHECK((Ops(plan) == Strings{"add source radar {raster}", "restore radar",
+                              "add layer radar-high radar-high before ",
+                              "add layer radar-low radar-low before radar-high"}));
+  for (const OverlayOp& op : plan.ops) {
+    if (op.kind == OverlayOp::Kind::kAddSource ||
+        op.kind == OverlayOp::Kind::kAddLayer) {
+      CHECK(op.overlay_id == 1 && op.version != 0);
+    }
+  }
+  StyleSnapshot style = Perform(kStyle, plan);
+  CHECK((Ids(style) == Strings{"background", "roads", "labels", "radar-low",
+                               "radar-high"}));
+  // Planned against the result, nothing is left to do.
+  CHECK(state.Plan(style).ops.empty());
+  CHECK((state.SourceKinds() ==
+         std::map<std::string, SourceKind>{{"radar", SourceKind::kJson}}));
 }
 
-TEST(OverlayWithoutLayersIsNotInstalled) {
+TEST(SourceSetAgainWithTheSameJsonChangesNothing) {
   OverlayState state;
-  SetSource(state, 1, 0, "a");
+  StyleSnapshot style = Install(state);
+  state.StyleListsRequested();
+  CHECK(SetJsonSource(state, 1, "s").empty());
+  CHECK(!state.NeedsStyleLists());
+  // Data for a source that isn't a GeoJSON source is ignored.
+  CHECK(Apply(state, Command::OverlaySetSource(
+                         1, "s", SourceKind::kJson, "{raster}",
+                         std::make_shared<const std::string>("d")))
+            .empty());
+  CHECK(!state.NeedsStyleLists());
+  CHECK(state.Plan(style).ops.empty());
+}
+
+TEST(ChangedSourceJsonReplacesTheSourceAndItsLayers) {
+  OverlayState state;
+  StyleSnapshot style = Install(state);
+  CHECK(SetJsonSource(state, 1, "s", "{raster 2}").empty());
+  CHECK(state.NeedsStyleLists());
+  OverlayPlan plan = state.Plan(style);
+  CHECK((Ops(plan) == Strings{"remove layer a", "remove layer b",
+                              "remove source s", "add source s {raster 2}",
+                              "restore s", "add layer b b before ",
+                              "add layer a a before b"}));
+  style = Perform(style, plan);
+  CHECK((Ids(style) == Strings{"background", "roads", "labels", "a", "b"}));
+  // The kind changes with the same JSON.
+  SetGeoJson(state, 1, "s", "d", "{raster 2}");
+  plan = state.Plan(style);
+  CHECK(plan.ops.size() == 8);
+  // A source that is no longer a GeoJSON source gets no data.
+  SetJsonSource(state, 1, "s", "{raster 2}");
+  CHECK((Ops(state.Plan(Perform(style, plan))) ==
+         Strings{"remove layer a", "remove layer b", "remove source s",
+                 "add source s {raster 2}", "restore s", "add layer b b before ",
+                 "add layer a a before b"}));
+}
+
+// GeoJSON sources (design D335).
+
+TEST(GeoJsonSourceIsAddedThenGetsItsData) {
+  OverlayState state;
+  CHECK(SetGeoJson(state, 1, "s", "d1").empty());
+  SetLayers(state, 1, {Layer("a")});
   state.StyleLoaded();
-  CHECK(state.Plan(kStyle).ops.empty());
+  OverlayPlan plan = state.Plan(kStyle);
+  CHECK((Ops(plan) == Strings{"add source s {geojson}", "restore s", "data s d1",
+                              "add layer a a before "}));
+  StyleSnapshot style = Perform(kStyle, plan);
+  state.StyleListsRequested();
+  // New data of the installed source is set at once, with the source's
+  // version.
+  auto now = SetGeoJson(state, 1, "s", "d2");
+  CHECK((Ops(now) == Strings{"data s d2"}));
+  CHECK(!now.empty() && now[0].overlay_id == 1 &&
+        now[0].version == VersionOf(plan, "s"));
+  CHECK(!state.NeedsStyleLists());
+  CHECK(state.Plan(style).ops.empty());
+  // No data keeps the data.
+  CHECK(SetGeoJson(state, 1, "s", nullptr).empty());
+  CHECK(!state.NeedsStyleLists());
+  CHECK((state.SourceKinds() ==
+         std::map<std::string, SourceKind>{{"s", SourceKind::kGeoJson}}));
 }
 
-TEST(OverlayIsInstalledOnceItsSourcesExist) {
+TEST(GeoJsonSourceWithoutDataGetsNone) {
   OverlayState state;
-  SetLayers(state, 1, {"L0"}, {0, 1});
-  SetSource(state, 1, 0, "a");
+  SetGeoJson(state, 1, "s", nullptr);
   state.StyleLoaded();
+  CHECK((Ops(state.Plan(kStyle)) ==
+         Strings{"add source s {geojson}", "restore s"}));
+}
+
+TEST(DataBeforeTheSourceIsInstalledWaitsForThePlan) {
+  OverlayState state;
+  state.StyleLoaded();
+  CHECK(SetGeoJson(state, 1, "s", "d1").empty());
+  CHECK(SetGeoJson(state, 1, "s", "d2").empty());
+  CHECK(state.NeedsStyleLists());
+  OverlayPlan plan = state.Plan(kStyle);
+  CHECK((Ops(plan) == Strings{"add source s {geojson}", "restore s", "data s d2"}));
+  StyleSnapshot style = Perform(kStyle, plan);
+  // Changed options and data: the data waits for the source's replacement.
+  state.StyleListsRequested();
+  CHECK(SetGeoJson(state, 1, "s", "d3", "{geojson 2}").empty());
+  CHECK(state.NeedsStyleLists());
+  CHECK((Ops(state.Plan(style)) ==
+         Strings{"remove source s", "add source s {geojson 2}", "restore s",
+                 "data s d3"}));
+}
+
+TEST(ChangedGeoJsonOptionsKeepTheData) {
+  OverlayState state;
+  state.StyleLoaded();
+  SetGeoJson(state, 1, "s", "d1");
+  StyleSnapshot style = Perform(kStyle, state.Plan(kStyle));
+  SetGeoJson(state, 1, "s", nullptr, "{geojson 2}");
+  CHECK((Ops(state.Plan(style)) ==
+         Strings{"remove source s", "add source s {geojson 2}", "restore s",
+                 "data s d1"}));
+}
+
+// Source dependencies (design D336).
+
+TEST(LayersOfAStyleSourceAreAddedWithoutASource) {
+  OverlayState state;
+  SetLayers(state, 1, {Layer("a", "openmaptiles"), Layer("bg", "")});
+  state.StyleLoaded();
+  CHECK((Ops(state.Plan(kStyle)) ==
+         Strings{"add layer bg bg before ", "add layer a a before bg"}));
+}
+
+TEST(LayersOfAStyleSourceStayWhenAnotherLayerChanges) {
+  OverlayState state;
+  SetLayers(state, 1, {Layer("a", "openmaptiles"), Layer("bg", "")});
+  state.StyleLoaded();
+  StyleSnapshot style = Perform(kStyle, state.Plan(kStyle));
+  SetLayers(state, 1, {Layer("a", "openmaptiles"), Layer("bg", "", "bg2")});
+  CHECK((Ops(state.Plan(style)) ==
+         Strings{"remove layer bg", "add layer bg bg2 before "}));
+  // The removed overlay's layers are all that is left to remove.
+  state.StyleListsRequested();
+  Apply(state, Command::OverlayRemove(1));
+  CHECK(state.NeedsStyleLists());
+  // An overlay that the state doesn't have leaves the change pending.
+  Apply(state, Command::OverlayRemove(9));
+  CHECK(state.NeedsStyleLists());
+}
+
+TEST(LayersWaitForTheSourceOfAnotherOverlay) {
+  OverlayState state;
+  SetLayers(state, 1, {Layer("a", "shared")});
+  state.StyleLoaded();
+  OverlayPlan plan = state.Plan(kStyle);
+  CHECK((Ops(plan) == Strings{"report 1 shared"}));
+  CHECK(!plan.ops.empty() && plan.ops[0].failure == OverlayFailure::kSourceMissing);
+  // Reported once.
+  state.MarkDirty();
   CHECK(state.Plan(kStyle).ops.empty());
-  SetSource(state, 1, 1, "b");
-  CHECK((Ops(state.Plan(kStyle)) == Strings{
-             "add source mapigrade-overlay-1-source-0 options 0",
-             "data mapigrade-overlay-1-source-0 a",
-             "add source mapigrade-overlay-1-source-1 options 0",
-             "data mapigrade-overlay-1-source-1 b",
-             "add layer mapigrade-overlay-1-0 L0 before  version 1"}));
+
+  SetJsonSource(state, 2, "shared");
+  plan = state.Plan(kStyle);
+  CHECK((Ops(plan) == Strings{"add source shared {raster}", "restore shared",
+                              "add layer a a before "}));
+  StyleSnapshot style = Perform(kStyle, plan);
+  CHECK(state.Plan(style).ops.empty());
+
+  // The source leaves: the layer first, then the source.
+  Apply(state, Command::OverlayRemoveSource(2, "shared"));
+  plan = state.Plan(style);
+  CHECK((Ops(plan) == Strings{"remove layer a", "remove source shared"}));
+  style = Perform(style, plan);
+  CHECK((Ids(style) == Ids(kStyle)));
+  // The source returns: so does the layer.
+  SetJsonSource(state, 2, "shared");
+  CHECK((Ops(state.Plan(style)) ==
+         Strings{"add source shared {raster}", "restore shared",
+                 "add layer a a before "}));
 }
 
-TEST(NewDataIsSentAfterTheLayers) {
+TEST(OverlayMissingOneSourceGetsNoLayers) {
   OverlayState state;
-  std::vector<StyleLayer> layers = Install(state);
-  SetSource(state, 1, 0, "b");
-  CHECK(state.NeedsLayerList());
-  CHECK((Ops(state.Plan(layers)) ==
-         Strings{"data mapigrade-overlay-1-source-0 b"}));
-  CHECK(state.Plan(layers).ops.empty());
+  SetJsonSource(state, 1, "s");
+  SetLayers(state, 1, {Layer("a", "s"), Layer("b", "other"), Layer("c", "more")});
+  state.StyleLoaded();
+  // The overlay's own source is added; the first missing source is reported.
+  CHECK((Ops(state.Plan(kStyle)) ==
+         Strings{"report 1 other", "add source s {raster}", "restore s"}));
 }
 
-TEST(ChangedLayersReplaceTheOldOnes) {
+TEST(SourceOfAnOverlayThatIsNotInstalledIsNotReported) {
   OverlayState state;
-  std::vector<StyleLayer> layers = Install(state);
-  SetLayers(state, 1, {"M0"});
-  CHECK(!state.LayersSubmitted());
-  OverlayPlan plan = state.Plan(layers);
-  CHECK((Ops(plan) == Strings{
-             "remove layer mapigrade-overlay-1-1",
-             "remove layer mapigrade-overlay-1-0",
-             "add layer mapigrade-overlay-1-0 M0 before  version 2"}));
-  CHECK(state.LayersSubmitted());
-  CHECK(state.Plan(Perform(layers, plan)).ops.empty());
+  // Overlay 2 has the source, and a layer ID that the style has.
+  SetJsonSource(state, 2, "shared");
+  SetLayers(state, 2, {Layer("roads", "shared")});
+  SetLayers(state, 1, {Layer("a", "shared")});
+  state.StyleLoaded();
+  CHECK((Ops(state.Plan(kStyle)) == Strings{"report 0 roads"}));
+}
+
+TEST(SourceThatAnotherOverlayInstalledIsNotAStyleSource) {
+  OverlayState state;
+  SetJsonSource(state, 2, "shared");
+  SetLayers(state, 1, {Layer("a", "shared")});
+  state.StyleLoaded();
+  StyleSnapshot style = Perform(kStyle, state.Plan(kStyle));
+  CHECK(style.sources.count("shared") == 1);
+  // Overlay 2 leaves: the style's list still has its source, which doesn't
+  // make the layer's source exist.
+  // The removal of a source's overlay is reported at the next style load.
+  Apply(state, Command::OverlayRemove(2));
+  OverlayPlan plan = state.Plan(style);
+  CHECK((Ops(plan) == Strings{"remove layer a", "remove source shared"}));
+  state.MarkDirty();
+  CHECK(state.Plan(Perform(style, plan)).ops.empty());
+  state.StyleLoaded();
+  CHECK((Ops(state.Plan(kStyle)) == Strings{"report 1 shared"}));
+}
+
+// ID collisions with the style (design D334).
+
+TEST(LayerIdOfTheStyleIsAConflict) {
+  OverlayState state;
+  SetJsonSource(state, 1, "s");
+  SetLayers(state, 1, {Layer("a"), Layer("roads")});
+  SetJsonSource(state, 2, "t");
+  state.StyleLoaded();
+  OverlayPlan plan = state.Plan(kStyle);
+  // Nothing of overlay 1 is added; overlay 2 is.
+  CHECK((Ops(plan) ==
+         Strings{"report 0 roads", "add source t {raster}", "restore t"}));
+  CHECK(!plan.ops.empty() && plan.ops[0].failure == OverlayFailure::kIdConflict);
+  state.MarkDirty();
+  CHECK(state.Plan(Perform(kStyle, plan)).ops.empty());
+  // The next style has no such layer.
+  state.StyleLoaded();
+  StyleSnapshot other = {{{"background", "background"}}, {}};
+  plan = state.Plan(other);
+  CHECK((Ops(plan) == Strings{"add source s {raster}", "restore s",
+                              "add source t {raster}", "restore t",
+                              "add layer roads roads before ",
+                              "add layer a a before roads"}));
+  // Its own layers in the style's list are no conflict.
+  state.MarkDirty();
+  CHECK(state.Plan(Perform(other, plan)).ops.empty());
+}
+
+TEST(SourceIdOfTheStyleIsAConflict) {
+  OverlayState state;
+  SetJsonSource(state, 1, "openmaptiles");
+  SetLayers(state, 1, {Layer("a", "openmaptiles")});
+  state.StyleLoaded();
+  CHECK((Ops(state.Plan(kStyle)) == Strings{"report 0 openmaptiles"}));
+}
+
+TEST(ConflictAfterInstallRemovesTheOverlay) {
+  OverlayState state;
+  StyleSnapshot style = Install(state);
+  // The overlay gains a layer with an ID of the style.
+  SetLayers(state, 1, {Layer("a"), Layer("b"), Layer("labels")});
+  CHECK((Ops(state.Plan(style)) ==
+         Strings{"report 0 labels", "remove layer a", "remove layer b",
+                 "remove source s"}));
+}
+
+// Style images (design D337).
+
+TEST(ImagesAreCheckedOncePerStyleLoadAfterTheSpritesSettle) {
+  OverlayState state;
+  SetImage(state, 1, "pin");
+  CHECK(state.TakeImagesToCheck().empty());
+  state.SetSpritesSettled(false);
+  state.StyleLoaded();
+  CHECK(state.TakeImagesToCheck().empty());
+  state.StyleListsRequested();
+  state.SetSpritesSettled(false);
+  CHECK(!state.NeedsStyleLists());
+  state.SetSpritesSettled(true);
+  CHECK(state.NeedsStyleLists());
+  CHECK((state.TakeImagesToCheck() == Strings{"pin"}));
+  CHECK(state.TakeImagesToCheck().empty());
+  state.StyleLoaded();
+  CHECK((state.TakeImagesToCheck() == Strings{"pin"}));
+}
+
+TEST(OverlayWaitsForItsImagesToBeChecked) {
+  OverlayState state;
+  SetJsonSource(state, 1, "s");
+  SetLayers(state, 1, {Layer("a")});
+  CHECK(SetImage(state, 1, "pin", "p1").empty());
+  state.StyleLoaded();
+  // Not asked for yet, then pending.
+  CHECK(state.Plan(kStyle).ops.empty());
+  CHECK((state.TakeImagesToCheck() == Strings{"pin"}));
+  CHECK(state.Plan(kStyle).ops.empty());
+  state.StyleListsRequested();
+  state.ImageChecked("other", false);
+  CHECK(!state.NeedsStyleLists());
+  state.ImageChecked("pin", false);
+  CHECK(state.NeedsStyleLists());
+  OverlayPlan plan = state.Plan(kStyle);
+  CHECK((Ops(plan) == Strings{"image pin p1", "add source s {raster}",
+                              "restore s", "add layer a a before "}));
+  CHECK(!plan.ops.empty() && plan.ops[0].overlay_id == 1 &&
+        plan.ops[0].version != 0);
+  StyleSnapshot style = Perform(kStyle, plan);
+  CHECK(state.Plan(style).ops.empty());
+  // The installed image isn't checked again.
+  CHECK(state.TakeImagesToCheck().empty());
+
+  // New pixels of the installed image are set at once.
+  state.StyleListsRequested();
+  auto now = SetImage(state, 1, "pin", "p2");
+  CHECK((Ops(now) == Strings{"image pin p2"}));
+  CHECK(!state.NeedsStyleLists());
+  CHECK(state.Plan(style).ops.empty());
+
+  // A second image: the overlay stays while the image is checked.
+  CHECK(SetImage(state, 1, "flag", "f").empty());
+  CHECK(state.Plan(style).ops.empty());
+  CHECK((state.TakeImagesToCheck() == Strings{"flag"}));
+  CHECK(state.Plan(style).ops.empty());
+  state.ImageChecked("flag", false);
+  CHECK((Ops(state.Plan(style)) == Strings{"image flag f"}));
+
+  Apply(state, Command::OverlayRemoveImage(1, "pin"));
+  CHECK((Ops(state.Plan(style)) == Strings{"remove image pin"}));
+  // An image that the overlay doesn't have.
+  state.StyleListsRequested();
+  Apply(state, Command::OverlayRemoveImage(1, "pin"));
+  CHECK(!state.NeedsStyleLists());
+}
+
+TEST(OverlayWithSomethingInstalledStaysWhileAnImageIsChecked) {
+  OverlayState state;
+  state.StyleLoaded();
+  // Overlay 1 has a source; overlay 2 only layers of the style's source;
+  // overlay 3 only an image.
+  SetJsonSource(state, 1, "s");
+  SetLayers(state, 2, {Layer("a", "openmaptiles")});
+  SetImage(state, 3, "pin");
+  state.TakeImagesToCheck();
+  state.ImageChecked("pin", false);
+  StyleSnapshot style = Perform(kStyle, state.Plan(kStyle));
+  CHECK((Ids(style) == Strings{"background", "roads", "labels", "a"}));
+  // Each gets an image that isn't checked yet: nothing is removed.
+  SetImage(state, 2, "flag-2");
+  SetImage(state, 3, "flag-3");
+  CHECK(state.Plan(style).ops.empty());
+  // An overlay with nothing installed waits.
+  SetJsonSource(state, 4, "t");
+  SetImage(state, 4, "flag-4");
+  CHECK(state.Plan(style).ops.empty());
+  CHECK((state.TakeImagesToCheck() == Strings{"flag-2", "flag-3", "flag-4"}));
+  for (const char* id : {"flag-2", "flag-3", "flag-4"}) {
+    state.ImageChecked(id, false);
+  }
+  CHECK((Ops(state.Plan(style)) ==
+         Strings{"image flag-2 p", "image flag-3 p", "image flag-4 p",
+                 "add source t {raster}", "restore t"}));
+  // The image is all that is left to remove.
+  for (int64_t id : {1, 2, 4}) Apply(state, Command::OverlayRemove(id));
+  Apply(state, Command::OverlayRemoveImage(3, "flag-3"));
+  style = Perform(style, state.Plan(style));
+  Apply(state, Command::OverlayRemove(3));
+  CHECK(state.NeedsStyleLists());
+  CHECK((Ops(state.Plan(style)) == Strings{"remove image pin"}));
+}
+
+TEST(ImageIdOfTheStyleIsAConflict) {
+  OverlayState state;
+  SetJsonSource(state, 1, "s");
+  SetImage(state, 1, "pin");
+  state.StyleLoaded();
+  CHECK((state.TakeImagesToCheck() == Strings{"pin"}));
+  state.ImageChecked("pin", true);
+  CHECK((Ops(state.Plan(kStyle)) == Strings{"report 0 pin"}));
+  // The next style has no such image.
+  state.StyleLoaded();
+  CHECK((state.TakeImagesToCheck() == Strings{"pin"}));
+  state.ImageChecked("pin", false);
+  CHECK((Ops(state.Plan(kStyle)) ==
+         Strings{"image pin p", "add source s {raster}", "restore s"}));
+}
+
+TEST(ImageOfAnotherOverlayIsNotSetAtOnce) {
+  OverlayState state;
+  state.StyleLoaded();
+  SetImage(state, 1, "pin", "p1");
+  state.TakeImagesToCheck();
+  state.ImageChecked("pin", false);
+  CHECK((Ops(state.Plan(kStyle)) == Strings{"image pin p1"}));
+  // Overlay 2 sets an image with the ID that overlay 1 installed.
+  state.StyleListsRequested();
+  CHECK(SetImage(state, 2, "pin", "p2").empty());
+  CHECK(state.NeedsStyleLists());
+  CHECK((Ops(state.Plan(kStyle)) == Strings{"image pin p2"}));
+}
+
+// Layer changes (design D338).
+
+TEST(PropertiesOfAnInstalledLayerAreSetAtOnce) {
+  OverlayState state;
+  StyleSnapshot style = Install(state);
+  state.StyleListsRequested();
+  auto now = Apply(state, Command::OverlaySetLayerProperties(
+                              1, "b", "b2",
+                              {{"line-color", "\"red\""}, {"minzoom", "3"}}));
+  CHECK((Ops(now) ==
+         Strings{"property b line-color=\"red\"", "property b minzoom=3"}));
+  CHECK(now.size() == 2 && now[0].overlay_id == 1 && now[0].version != 0 &&
+        now[0].version == now[1].version);
+  // The layer isn't removed or added.
+  CHECK(!state.NeedsStyleLists());
+  state.MarkDirty();
+  CHECK(state.Plan(style).ops.empty());
+  // A style load adds the layer with its new JSON.
+  state.StyleLoaded();
+  CHECK((Ops(state.Plan(kStyle)) ==
+         Strings{"add source s {raster}", "restore s", "add layer b b2 before ",
+                 "add layer a a before b"}));
+  // A layer that the overlay doesn't have.
+  state.StyleListsRequested();
+  CHECK(Apply(state, Command::OverlaySetLayerProperties(1, "z", "z2", {{"a", "1"}}))
+            .empty());
+  CHECK(!state.NeedsStyleLists());
+}
+
+TEST(PropertiesOfALayerThatIsNotInstalledWaitForThePlan) {
+  OverlayState state;
+  SetJsonSource(state, 1, "s");
+  SetLayers(state, 1, {Layer("a")});
+  state.StyleLoaded();
+  state.StyleListsRequested();
+  CHECK(Apply(state, Command::OverlaySetLayerProperties(1, "a", "a2", {{"p", "1"}}))
+            .empty());
+  CHECK(state.NeedsStyleLists());
+  StyleSnapshot style = Perform(kStyle, state.Plan(kStyle));
+  CHECK((Ids(style) == Strings{"background", "roads", "labels", "a"}));
+
+  // The layer is replaced, and before the plan runs its properties change:
+  // the plan adds the layer with the last JSON.
+  SetLayers(state, 1, {Layer("a", "s", "a3")});
+  CHECK(Apply(state, Command::OverlaySetLayerProperties(1, "a", "a4", {{"p", "2"}}))
+            .empty());
+  CHECK((Ops(state.Plan(style)) ==
+         Strings{"remove layer a", "add layer a a4 before "}));
+}
+
+TEST(ChangedLayerIsReplacedAndTheOthersStay) {
+  OverlayState state;
+  StyleSnapshot style = Install(state);
+  SetLayers(state, 1, {Layer("a", "s", "a2"), Layer("b")});
+  OverlayPlan plan = state.Plan(style);
+  CHECK((Ops(plan) == Strings{"remove layer a", "add layer a a2 before b"}));
+  style = Perform(style, plan);
+  CHECK((Ids(style) == Strings{"background", "roads", "labels", "a", "b"}));
+
+  // A layer leaves, one arrives.
+  SetLayers(state, 1, {Layer("b"), Layer("c")});
+  plan = state.Plan(style);
+  CHECK((Ops(plan) == Strings{"remove layer a", "add layer c c before "}));
+  style = Perform(style, plan);
+  CHECK((Ids(style) == Strings{"background", "roads", "labels", "b", "c"}));
+
+  // The same layers: nothing to do.
+  SetLayers(state, 1, {Layer("b"), Layer("c")});
+  CHECK(state.Plan(style).ops.empty());
 }
 
 TEST(UnchangedLayersWithNewPlacementAreMoved) {
   OverlayState state;
-  std::vector<StyleLayer> layers = Install(state);
-  SetLayers(state, 1, {"L0", "L1"}, {0}, {PlacementKind::kBelowLayer, "roads"});
-  OverlayPlan plan = state.Plan(layers);
-  CHECK((Ops(plan) == Strings{
-             "move layer mapigrade-overlay-1-0 before roads",
-             "move layer mapigrade-overlay-1-1 before roads"}));
-  CHECK((Ids(Perform(layers, plan)) ==
-         Strings{"background", "mapigrade-overlay-1-0",
-                 "mapigrade-overlay-1-1", "roads", "labels"}));
+  StyleSnapshot style = Install(state);
+  SetLayers(state, 1, {Layer("a"), Layer("b")},
+            {PlacementKind::kBelowLayer, "labels"});
+  OverlayPlan plan = state.Plan(style);
+  CHECK((Ops(plan) ==
+         Strings{"move layer b before labels", "move layer a before b"}));
+  CHECK((Ids(Perform(style, plan)) ==
+         Strings{"background", "roads", "a", "b", "labels"}));
 }
 
-TEST(ChangedSourceOptionsAddTheSourceAgainWithoutItsLayers) {
+TEST(OverlaysAtOneAnchorAreAddedInOrder) {
   OverlayState state;
-  std::vector<StyleLayer> layers = Install(state);
-  SetSource(state, 1, 0, "b", 1);
-  OverlayPlan plan = state.Plan(layers);
-  CHECK((Ops(plan) == Strings{
-             "remove layer mapigrade-overlay-1-0",
-             "remove layer mapigrade-overlay-1-1",
-             "remove source mapigrade-overlay-1-source-0",
-             "add source mapigrade-overlay-1-source-0 options 1",
-             "data mapigrade-overlay-1-source-0 b",
-             "add layer mapigrade-overlay-1-0 L0 before  version 1",
-             "add layer mapigrade-overlay-1-1 L1 before  version 1"}));
-  CHECK(state.Plan(Perform(layers, plan)).ops.empty());
-}
-
-TEST(RemovedOverlayLosesLayersThenSources) {
-  OverlayState state;
-  std::vector<StyleLayer> layers = Install(state);
-  SetSource(state, 1, 1, "b");
-  layers = Perform(layers, state.Plan(layers));
-  Apply(state, Command::OverlayRemoveSource(1, 1));
-  Apply(state, Command::OverlayRemove(1));
-  CHECK(state.NeedsLayerList());
-  OverlayPlan plan = state.Plan(layers);
-  CHECK((Ops(plan) == Strings{
-             "remove layer mapigrade-overlay-1-0",
-             "remove layer mapigrade-overlay-1-1",
-             "remove source mapigrade-overlay-1-source-0",
-             "remove source mapigrade-overlay-1-source-1"}));
-  CHECK(Ids(Perform(layers, plan)) == Ids(kStyle));
-  CHECK(state.LayersSubmitted());
-  CHECK(state.Plan(kStyle).ops.empty());
-}
-
-TEST(RemovedSourceIsRemovedAfterTheLayers) {
-  OverlayState state;
-  std::vector<StyleLayer> layers = Install(state);
-  SetSource(state, 1, 1, "b");
-  layers = Perform(layers, state.Plan(layers));
-  Apply(state, Command::OverlayRemoveSource(1, 1));
-  Apply(state, Command::OverlayRemoveSource(1, 5));
-  SetLayers(state, 1, {"M0"});
-  CHECK((Ops(state.Plan(layers)) == Strings{
-             "remove layer mapigrade-overlay-1-1",
-             "remove layer mapigrade-overlay-1-0",
-             "add layer mapigrade-overlay-1-0 M0 before  version 2",
-             "remove source mapigrade-overlay-1-source-1"}));
-}
-
-TEST(OverlayMissingASourceIsUninstalled) {
-  OverlayState state;
-  std::vector<StyleLayer> layers = Install(state);
-  Apply(state, Command::OverlayRemoveSource(1, 0));
-  OverlayPlan plan = state.Plan(layers);
-  CHECK((Ops(plan) == Strings{
-             "remove layer mapigrade-overlay-1-0",
-             "remove layer mapigrade-overlay-1-1",
-             "remove source mapigrade-overlay-1-source-0"}));
-  SetSource(state, 1, 0, "b");
-  CHECK((Ops(state.Plan(Perform(layers, plan))) == Strings{
-             "add source mapigrade-overlay-1-source-0 options 0",
-             "data mapigrade-overlay-1-source-0 b",
-             "add layer mapigrade-overlay-1-0 L0 before  version 1",
-             "add layer mapigrade-overlay-1-1 L1 before  version 1"}));
-}
-
-TEST(UnshownOverlayRemovesItsSubmittedSources) {
-  OverlayState state;
-  std::vector<StyleLayer> layers = Install(state);
-  SetSource(state, 1, 1, "b");
-  layers = Perform(layers, state.Plan(layers));
-  SetLayers(state, 1, {"M0", "M1"}, {0, 2});
-  CHECK((Ops(state.Plan(layers)) == Strings{
-             "remove layer mapigrade-overlay-1-0",
-             "remove layer mapigrade-overlay-1-1",
-             "remove source mapigrade-overlay-1-source-0",
-             "remove source mapigrade-overlay-1-source-1"}));
-  CHECK(state.Plan(kStyle).ops.empty());
-}
-
-TEST(OverlayRemovedBeforeInstallRemovesNothing) {
-  OverlayState state;
-  SetSource(state, 1, 0, "a");
-  SetLayers(state, 1, {"L0"});
-  Apply(state, Command::OverlayRemove(1));
+  SetJsonSource(state, 1, "s");
+  SetLayers(state, 2, {Layer("late")}, kTop, {2, 0});
+  SetLayers(state, 1, {Layer("early")}, kTop, {1, 0});
   state.StyleLoaded();
-  CHECK(!state.NeedsLayerList());
-  CHECK(state.Plan(kStyle).ops.empty());
+  CHECK((Ids(Perform(kStyle, state.Plan(kStyle))) ==
+         Strings{"background", "roads", "labels", "early", "late"}));
 }
 
-TEST(SourceRemovedBeforeInstallRemovesNothing) {
+TEST(MissingAnchorIsReportedOncePerStyleLoad) {
   OverlayState state;
-  std::vector<StyleLayer> layers = Install(state);
-  SetSource(state, 1, 1, "b");
-  Apply(state, Command::OverlayRemoveSource(1, 1));
-  CHECK(state.Plan(layers).ops.empty());
+  SetJsonSource(state, 1, "s");
+  SetLayers(state, 1, {Layer("a")}, {PlacementKind::kBelowLayer, "gone"});
+  state.StyleLoaded();
+  OverlayPlan plan = state.Plan(kStyle);
+  CHECK((Ops(plan) == Strings{"report 2 gone", "add source s {raster}",
+                              "restore s", "add layer a a before "}));
+  CHECK(!plan.ops.empty() && plan.ops[0].failure == OverlayFailure::kAnchorMissing);
+  StyleSnapshot style = Perform(kStyle, plan);
+  state.MarkDirty();
+  CHECK(state.Plan(style).ops.empty());
+  state.StyleLoaded();
+  CHECK(Ops(state.Plan(kStyle)).front() == "report 2 gone");
 }
 
-TEST(OverlayWithoutLayersAnyMoreIsUninstalled) {
+// Removal.
+
+TEST(RemovedOverlayLosesLayersThenSourcesThenImages) {
   OverlayState state;
-  std::vector<StyleLayer> layers = Install(state);
-  SetLayers(state, 1, {}, {0});
-  CHECK((Ops(state.Plan(layers)) == Strings{
-             "remove layer mapigrade-overlay-1-0",
-             "remove layer mapigrade-overlay-1-1",
-             "remove source mapigrade-overlay-1-source-0"}));
+  SetImage(state, 1, "pin");
+  StyleSnapshot style = Install(state);
+  state.TakeImagesToCheck();
+  state.ImageChecked("pin", false);
+  style = Perform(style, state.Plan(style));
+  CHECK((Ids(style) == Strings{"background", "roads", "labels", "a", "b"}));
+  state.StyleListsRequested();
+  Apply(state, Command::OverlayRemove(1));
+  CHECK(state.NeedsStyleLists());
+  OverlayPlan plan = state.Plan(style);
+  CHECK((Ops(plan) == Strings{"remove layer a", "remove layer b",
+                              "remove source s", "remove image pin"}));
+  style = Perform(style, plan);
+  CHECK((Ids(style) == Ids(kStyle)));
+  // Nothing is left to do or to remove.
+  state.MarkDirty();
+  CHECK(!state.NeedsStyleLists());
+  CHECK(state.SourceKinds().empty());
+}
+
+TEST(RemovedSourceIsRemovedAfterItsLayers) {
+  OverlayState state;
+  StyleSnapshot style = Install(state);
+  state.StyleListsRequested();
+  Apply(state, Command::OverlayRemoveSource(1, "s"));
+  CHECK(state.NeedsStyleLists());
+  CHECK((Ops(state.Plan(style)) ==
+         Strings{"remove layer a", "remove layer b", "remove source s"}));
+  // A source that the overlay doesn't have.
+  state.StyleListsRequested();
+  Apply(state, Command::OverlayRemoveSource(1, "s"));
+  CHECK(!state.NeedsStyleLists());
 }
 
 TEST(StyleLoadInstallsTheOverlaysAgain) {
   OverlayState state;
   Install(state);
-  state.LayerListRequested();
+  state.StyleListsRequested();
   state.StyleLoaded();
-  CHECK(state.NeedsLayerList());
-  CHECK((Ops(state.Plan(kStyle)) == Strings{
-             "add source mapigrade-overlay-1-source-0 options 0",
-             "data mapigrade-overlay-1-source-0 a",
-             "add layer mapigrade-overlay-1-0 L0 before  version 1",
-             "add layer mapigrade-overlay-1-1 L1 before  version 1"}));
+  CHECK(state.NeedsStyleLists());
+  CHECK((Ops(state.Plan(kStyle)) ==
+         Strings{"add source s {raster}", "restore s", "add layer b b before ",
+                 "add layer a a before b"}));
 }
 
-TEST(StyleLoadForgetsSourcesToRemove) {
+TEST(StyleLoadForgetsWhatToRemove) {
   OverlayState state;
   Install(state);
   Apply(state, Command::OverlayRemove(1));
   state.StyleLoaded();
-  CHECK(!state.NeedsLayerList());
+  CHECK(!state.NeedsStyleLists());
   CHECK(state.Plan(kStyle).ops.empty());
 }
 
-TEST(RejectedLayersAreRemovedUntilTheyChange) {
+// Rejections (design D341).
+
+TEST(RejectedOverlayIsRemovedUntilItChanges) {
   OverlayState state;
-  std::vector<StyleLayer> layers = Install(state);
-  state.LayerListRequested();
-  state.LayersRejected(1, 1);
-  CHECK(state.NeedsLayerList());
-  OverlayPlan plan = state.Plan(layers);
-  CHECK((Ops(plan) == Strings{"remove layer mapigrade-overlay-1-0",
-                              "remove layer mapigrade-overlay-1-1"}));
-  layers = Perform(layers, plan);
-  CHECK(state.Plan(layers).ops.empty());
-  SetLayers(state, 1, {"M0"});
-  CHECK((Ops(state.Plan(layers)) == Strings{
-             "add layer mapigrade-overlay-1-0 M0 before  version 2"}));
+  SetJsonSource(state, 1, "s");
+  SetLayers(state, 1, {Layer("a"), Layer("b")});
+  SetJsonSource(state, 2, "t");
+  state.StyleLoaded();
+  OverlayPlan plan = state.Plan(kStyle);
+  StyleSnapshot style = Perform(kStyle, plan);
+  state.StyleListsRequested();
+
+  // MapLibre rejects the layer "b": reported once, with a new plan.
+  uint64_t version = VersionOf(plan, "b");
+  CHECK(state.Rejected(1, "b", version));
+  CHECK(state.NeedsStyleLists());
+  CHECK(!state.Rejected(1, "b", version));
+  CHECK(!state.Rejected(1, "a", VersionOf(plan, "a")));
+  // The overlay leaves the style, and the other overlay stays.
+  plan = state.Plan(style);
+  CHECK((Ops(plan) ==
+         Strings{"remove layer a", "remove layer b", "remove source s"}));
+  style = Perform(style, plan);
+  state.MarkDirty();
+  CHECK(state.Plan(style).ops.empty());
+
+  // A change installs it again.
+  SetLayers(state, 1, {Layer("a"), Layer("b", "s", "b2")});
+  plan = state.Plan(style);
+  CHECK((Ops(plan) == Strings{"add source s {raster}", "restore s",
+                              "add layer b b2 before ", "add layer a a before b"}));
+  CHECK(state.Rejected(1, "b", VersionOf(plan, "b")));
 }
 
-TEST(RejectionOfOtherLayersVersionIsIgnored) {
+TEST(RejectionOfAnotherVersionIsIgnored) {
   OverlayState state;
-  std::vector<StyleLayer> layers = Install(state);
-  SetLayers(state, 1, {"M0"});
-  layers = Perform(layers, state.Plan(layers));
-  state.LayerListRequested();
-  state.LayersRejected(1, 1);
-  state.LayersRejected(2, 2);
-  CHECK(!state.NeedsLayerList());
-  CHECK(state.Plan(layers).ops.empty());
+  SetJsonSource(state, 1, "s");
+  SetLayers(state, 1, {Layer("a")});
+  SetImage(state, 1, "pin");
+  state.StyleLoaded();
+  state.TakeImagesToCheck();
+  state.ImageChecked("pin", false);
+  OverlayPlan plan = state.Plan(kStyle);
+  uint64_t layer = VersionOf(plan, "a");
+  uint64_t source = VersionOf(plan, "s");
+  uint64_t image = VersionOf(plan, "pin");
+  CHECK(layer != 0 && source != 0 && image != 0);
+  state.StyleListsRequested();
+  // An overlay, an item or a version that the state doesn't have.
+  CHECK(!state.Rejected(9, "a", layer));
+  CHECK(!state.Rejected(1, "z", layer));
+  CHECK(!state.Rejected(1, "a", layer + 100));
+  CHECK(!state.Rejected(1, "s", source + 100));
+  CHECK(!state.Rejected(1, "pin", image + 100));
+  CHECK(!state.NeedsStyleLists());
+  // A source and an image are rejected as a layer is.
+  CHECK(state.Rejected(1, "s", source));
+  SetJsonSource(state, 1, "s", "{raster 2}");
+  CHECK(!state.Rejected(1, "s", source));
+  CHECK(state.Rejected(1, "pin", image));
 }
 
 TEST(StyleLoadEndsARejection) {
   OverlayState state;
-  Install(state);
-  state.LayersRejected(1, 1);
-  state.StyleLoaded();
-  CHECK((Ops(state.Plan(kStyle)) == Strings{
-             "add source mapigrade-overlay-1-source-0 options 0",
-             "data mapigrade-overlay-1-source-0 a",
-             "add layer mapigrade-overlay-1-0 L0 before  version 1",
-             "add layer mapigrade-overlay-1-1 L1 before  version 1"}));
-}
-
-TEST(MissingAnchorIsReportedOncePerStyleLoad) {
-  OverlayState state;
-  SetSource(state, 1, 0, "a");
-  SetLayers(state, 1, {"L0"}, {0}, {PlacementKind::kBelowLayer, "nope"});
+  SetJsonSource(state, 1, "s");
+  SetLayers(state, 1, {Layer("a")});
   state.StyleLoaded();
   OverlayPlan plan = state.Plan(kStyle);
-  CHECK((Ops(plan) == Strings{
-             "missing nope",
-             "add source mapigrade-overlay-1-source-0 options 0",
-             "data mapigrade-overlay-1-source-0 a",
-             "add layer mapigrade-overlay-1-0 L0 before  version 1"}));
-  SetSource(state, 1, 0, "b");
-  CHECK((Ops(state.Plan(Perform(kStyle, plan))) ==
-         Strings{"data mapigrade-overlay-1-source-0 b"}));
+  CHECK(state.Rejected(1, "a", VersionOf(plan, "a")));
   state.StyleLoaded();
-  CHECK(Ops(state.Plan(kStyle)).front() == "missing nope");
-}
-
-TEST(OverlaysAtOneAnchorAreAddedInOrder) {
-  OverlayState state;
-  SetSource(state, 1, 0, "a");
-  SetLayers(state, 1, {"A"}, {0}, {}, {0, 2});
-  SetSource(state, 2, 0, "b");
-  SetLayers(state, 2, {"B"}, {0}, {}, {0, 1});
-  state.StyleLoaded();
-  OverlayPlan plan = state.Plan(kStyle);
-  CHECK((Ops(plan) == Strings{
-             "add source mapigrade-overlay-1-source-0 options 0",
-             "data mapigrade-overlay-1-source-0 a",
-             "add source mapigrade-overlay-2-source-0 options 0",
-             "data mapigrade-overlay-2-source-0 b",
-             "add layer mapigrade-overlay-1-0 A before labels version 1",
-             "add layer mapigrade-overlay-2-0 B before mapigrade-overlay-1-0 "
-             "version 1"}));
-  CHECK((Ids(Perform(kStyle, plan)) ==
-         Strings{"background", "roads", "mapigrade-overlay-2-0",
-                 "mapigrade-overlay-1-0", "labels"}));
+  plan = state.Plan(kStyle);
+  CHECK((Ops(plan) == Strings{"add source s {raster}", "restore s",
+                              "add layer a a before "}));
+  // Rejected again after the style load: reported again.
+  CHECK(state.Rejected(1, "a", VersionOf(plan, "a")));
 }
 
 }  // namespace

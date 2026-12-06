@@ -10,8 +10,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';
 
 const _ids = OverlayIds(7);
-const _source = 'mapigrade-overlay-7-source-0';
-const _gradientSource = 'mapigrade-overlay-7-source-1';
+const _source = 'mapigrade-polyline-7-source-0';
+const _gradientSource = 'mapigrade-polyline-7-source-1';
 
 typedef _Json = Map<String, dynamic>;
 
@@ -90,8 +90,8 @@ void main() {
 
     final layers = _layers(t);
     expect(layers.map((l) => l['id']), [
-      'mapigrade-overlay-7-0',
-      'mapigrade-overlay-7-1',
+      'mapigrade-polyline-7-0',
+      'mapigrade-polyline-7-1',
     ]);
     final [border, line] = layers;
     for (final l in layers) {
@@ -140,7 +140,7 @@ void main() {
       final layers = _layers(t);
       expect(layers, hasLength(8));
       expect(layers.map((l) => l['id']), [
-        for (var n = 0; n < 8; n++) 'mapigrade-overlay-7-$n',
+        for (var n = 0; n < 8; n++) 'mapigrade-polyline-7-$n',
       ]);
       expect(layers[5]['filter'], [
         '==',
