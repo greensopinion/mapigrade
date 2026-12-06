@@ -21,6 +21,7 @@
 - `onError` receives a `MapigradeOverlayException` when the map can't add an overlay as given. Its `failure` says why: `idConflict` when the style has one of the IDs, `sourceMissing` when a layer names a source that doesn't exist, `anchorMissing` when the style has no layer with the ID of an `OverlayPlacement.belowLayer`, or `rejected` when MapLibre rejects a source, a layer or an image.
 - `MapigradeController.style.setLayerProperty` completes with an `ArgumentError` for a layer of a `MapigradeStyleOverlay` or a `MapigradePolylineLayer`. Change such a layer by rebuilding its widget.
 - **BREAKING**: when the style has no layer with the ID of an `OverlayPlacement.belowLayer`, `onError` receives a `MapigradeOverlayException` with the failure `anchorMissing` instead of a `MapigradeLoadException`. When the map can't add the sources or layers of a `MapigradePolylineLayer`, `onError` receives a `MapigradeOverlayException` with the failure `rejected` instead of a `MapigradeRenderException`. If your `onError` handles these failures by type, handle `MapigradeOverlayException`.
+- Fixed: an Android release build of an app ended its process when a map became hidden, for example under an opaque route or in an `IndexedStack` child that isn't shown, in 0.2.0. If you added a keep rule for `com.greensopinion.mapigrade.MapSurface` to your app as a workaround, you can remove it.
 
 ## 0.2.0
 

@@ -65,6 +65,31 @@ jmethodID map_surface_release = nullptr;
 jmethodID map_surface_push = nullptr;
 jmethodID map_surface_close_image = nullptr;
 jmethodID map_surface_release_readers = nullptr;
+
+struct MethodLookup {
+  jmethodID* id;
+  const char* name;
+  const char* signature;
+};
+
+// The methods of MapSurface that this file calls. nativeInit looks up each
+// one, and scripts/check_jni_methods.py reads the class and the entries
+// between the two markers to check a shrunk APK. Keep each entry on one line.
+// clang-format off
+// JNI-LOOKUPS-BEGIN
+constexpr char kMapSurfaceClass[] = "com/greensopinion/mapigrade/MapSurface";
+constexpr MethodLookup kMapSurfaceMethods[] = {
+    {&map_surface_init, "<init>", "(Lio/flutter/view/TextureRegistry;J)V"},
+    {&map_surface_id, "id", "()J"},
+    {&map_surface_resize, "resize", "(II)Landroid/view/Surface;"},
+    {&map_surface_release, "release", "()V"},
+    {&map_surface_push, "push", "(Landroid/media/Image;)V"},
+    {&map_surface_close_image, "closeImage", "(Landroid/media/Image;)V"},
+    {&map_surface_release_readers, "releaseReaders", "(Landroid/media/Image;)V"},
+};
+// JNI-LOOKUPS-END
+// clang-format on
+
 std::mutex cache_dir_mutex;
 std::string cache_dir;
 // Dart can load this library without the plugin, which skips it where maps
@@ -648,26 +673,30 @@ Java_com_greensopinion_mapigrade_MapigradePlugin_nativeInit(
     jstring cache_dir) {
   using namespace map_texture;
   if (map_surface_class == nullptr) {
-    jclass surface_class =
-        env->FindClass("com/greensopinion/mapigrade/MapSurface");
+    jclass surface_class = env->FindClass(kMapSurfaceClass);
     if (CheckException(env, "FindClass(MapSurface)") || surface_class == nullptr) {
+      return 0;
+    }
+    // A method is missing when the application's code shrinker removed or
+    // renamed it. Calling a null method id aborts the process, so the plugin
+    // creates no maps instead.
+    bool found_all = true;
+    for (const MethodLookup& lookup : kMapSurfaceMethods) {
+      *lookup.id =
+          env->GetMethodID(surface_class, lookup.name, lookup.signature);
+      // A failed lookup leaves a NoSuchMethodError pending.
+      if (CheckException(env, "GetMethodID") || *lookup.id == nullptr) {
+        LOGE("%s has no method %s%s; the plugin can't create maps",
+             kMapSurfaceClass, lookup.name, lookup.signature);
+        found_all = false;
+      }
+    }
+    if (!found_all) {
+      env->DeleteLocalRef(surface_class);
       return 0;
     }
     map_surface_class = static_cast<jclass>(env->NewGlobalRef(surface_class));
     env->DeleteLocalRef(surface_class);
-    map_surface_init = env->GetMethodID(map_surface_class, "<init>",
-                                        "(Lio/flutter/view/TextureRegistry;J)V");
-    map_surface_id = env->GetMethodID(map_surface_class, "id", "()J");
-    map_surface_resize = env->GetMethodID(map_surface_class, "resize",
-                                          "(II)Landroid/view/Surface;");
-    map_surface_release = env->GetMethodID(map_surface_class, "release", "()V");
-    map_surface_push =
-        env->GetMethodID(map_surface_class, "push", "(Landroid/media/Image;)V");
-    map_surface_close_image = env->GetMethodID(
-        map_surface_class, "closeImage", "(Landroid/media/Image;)V");
-    map_surface_release_readers =
-        env->GetMethodID(map_surface_class, "releaseReaders",
-                         "(Landroid/media/Image;)V");
   }
   {
     const char* path = env->GetStringUTFChars(cache_dir, nullptr);

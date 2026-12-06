@@ -3,7 +3,11 @@
 # a runner without a MapLibre Native FFI build (design
 # D106 of the publish-readiness change). It archives the macOS application and
 # checks that the plugin's framework exports every native function that Dart
-# binds (design D307 of the dynamic-darwin-product change).
+# binds (design D307 of the dynamic-darwin-product change). It checks that the
+# classes of the release APK, which R8 shrinks, have every method that the
+# native library looks up or implements, and the emulator job runs the
+# integration tests on a debug build that R8 shrinks (designs D404 and D405 of
+# the fix-android-jni-keep-rules change).
 name: Consumer build
 
 on:
@@ -22,6 +26,7 @@ on:
       - packages/flutter_mapigrade/.pubignore
       - packages/test_harness/**
       - scripts/consumer_build.sh
+      - scripts/check_jni_methods.py
       - scripts/fetch_ffi_release.sh
       - scripts/copy_ffi_notices.sh
       - scripts/merge_notices.py
@@ -48,6 +53,7 @@ on:
       - packages/flutter_mapigrade/.pubignore
       - packages/test_harness/**
       - scripts/consumer_build.sh
+      - scripts/check_jni_methods.py
       - scripts/fetch_ffi_release.sh
       - scripts/copy_ffi_notices.sh
       - scripts/merge_notices.py
@@ -233,7 +239,7 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -no-snapshot -noaudio -no-boot-anim -gpu swiftshader_indirect
           working-directory: packages/test_harness
-          script: SHARD=${{ matrix.shard }}/3 ../../scripts/emulator_integration_tests.sh
+          script: MINIFY=true SHARD=${{ matrix.shard }}/3 ../../scripts/emulator_integration_tests.sh
       # A Gradle daemon process that is still running holds the cache's lock file.
       - name: Stop Gradle
         if: always() && steps.gradle-cache.outputs.cache-hit != 'true' && hashFiles('packages/test_harness/build/app/outputs/flutter-apk/app-debug.apk') != ''
