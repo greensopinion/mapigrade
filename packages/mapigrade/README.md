@@ -388,8 +388,8 @@ The app calls nothing for any of the following.
 
 The package contains no native libraries of MapLibre Native FFI. The first build on a machine downloads them:
 
-- **Android:** the runtime AAR `org.maplibre.nativeffi:maplibre-native-ffi-runtime-android` from Maven Central, 67 MB. The `android/build.gradle.kts` that `flutter create` writes already includes `mavenCentral()`.
-- **iOS and macOS:** `MaplibreNativeC.xcframework.zip` from the FFI's GitHub release, 63 MB. Swift Package Manager checks it against the checksum that the package states.
+- **Android:** the archive `maplibre-native-c-<preset>.tar.gz` of each of four Android presets, 22 to 24 MB each, from a GitHub release of this repository. Gradle checks each against the checksum that the package states.
+- **iOS and macOS:** `MaplibreNativeC.xcframework.zip`, 63 MB, from a GitHub release of this repository. Swift Package Manager checks it against the checksum that the package states.
 
 Gradle and Swift Package Manager cache the downloads for later builds.
 
