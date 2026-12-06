@@ -1,5 +1,8 @@
 ## Unreleased
 
+- Fixed: a new map sometimes displayed only the style's background layer for about 1.5 s before it displayed tiles that were in the tile cache, in 0.2.1 and earlier ([#51](https://github.com/greensopinion/mapigrade/issues/51)). It happened to the first map after the device restarted or after the cache had not been read for a while, and the delay increased with the size of the tile cache.
+- The first map that writes to an existing tile cache after the update takes longer once, while it adds two indexes to the cache. An earlier version of the package still reads the cache.
+
 ## 0.2.1
 
 - `MapigradeStyleOverlay` adds sources, style layers and style images to the loaded style, written as they would appear in a style document. Put it in the `children` of a `MapigradeLayer`. For example, draw GeoJSON points as icons with a `symbol` layer, or add a `raster` source and a layer that draws it:

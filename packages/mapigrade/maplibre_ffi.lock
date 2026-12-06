@@ -11,41 +11,41 @@
 # build, a build of MAPLIBRE_FFI_COMMIT whose assets are a prerelease of
 # greensopinion/mapigrade. Only a prerelease of the packages may have a hosted
 # pin.
-MAPLIBRE_FFI_PIN=release
+MAPLIBRE_FFI_PIN=hosted
 # The upstream release's version, without the tag's leading v. Empty for a
 # hosted pin.
-MAPLIBRE_FFI_VERSION=0.202612.2
+MAPLIBRE_FFI_VERSION=
 # The hosted build's release tag. Empty for a release pin.
-MAPLIBRE_FFI_HOSTED_TAG=
+MAPLIBRE_FFI_HOSTED_TAG=maplibre-native-ffi-5c36fd1
 # The URL of the release's assets; an asset's URL is this URL, a slash and the
 # asset's name.
-MAPLIBRE_FFI_ASSETS_URL=https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.2
+MAPLIBRE_FFI_ASSETS_URL=https://github.com/greensopinion/mapigrade/releases/download/maplibre-native-ffi-5c36fd1
 # The xcframework zip and its `swift package compute-checksum` value, which is
 # its SHA-256. scripts/update_ffi_pins.sh writes both into
 # darwin/mapigrade/Package.swift.
-MAPLIBRE_FFI_XCFRAMEWORK_URL=https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.2/MaplibreNativeC.xcframework.zip
-MAPLIBRE_FFI_XCFRAMEWORK_CHECKSUM=f68260437dfd6e44bf43ac040201df00a764218c4d1c8e16142e36ccdc7378ee
+MAPLIBRE_FFI_XCFRAMEWORK_URL=https://github.com/greensopinion/mapigrade/releases/download/maplibre-native-ffi-5c36fd1/MaplibreNativeC.xcframework.zip
+MAPLIBRE_FFI_XCFRAMEWORK_CHECKSUM=e97c41ef8903d9b840982d088b93dc2ef3502463c79b5cbfc62446fd026f5220
 # For a hosted pin, the SHA-256 of the Android archive
 # maplibre-native-c-<preset>.tar.gz of each preset of
 # MAPLIBRE_FFI_ANDROID_PRESETS, as <preset>:<sha256>, space-separated. The
 # Android build downloads and checks these archives. Empty for a release pin,
 # whose Android build uses the runtime AAR from Maven Central, and for a hosted
 # build without Android archives.
-MAPLIBRE_FFI_ANDROID_CHECKSUMS=""
+MAPLIBRE_FFI_ANDROID_CHECKSUMS="android-arm:7ba97e501818762be771d2591d89aaa2c823a586a5ae9bd3e8f52f3d9879570d android-arm64:d6f4e09ab69ef923410f0c34f78eb71737f55df8a39b17733c6a344c53e8102c android-x86:0f3784ff8437846d7cc2adeaf91ab4cac9131b240417c8b1555028fde7f7923b android-x64:a426354fce6431b8d1415d1331effd3cfc9ac2dcc2b3fe6747f6f586cf80295c"
 # The repository and commit of the FFI source. With a release, the commit is
 # the release tag's, which artifact.json in the release's tarballs states as
 # gitSha. scripts/build_maplibre_ffi.sh builds this commit locally, and
 # scripts/build_hosted_ffi.sh makes a hosted build of it.
-MAPLIBRE_FFI_REPO=https://github.com/maplibre/maplibre-native-ffi.git
-MAPLIBRE_FFI_COMMIT=94468d5ad5f7e7481e0190f885ea7a83cbd98611
+MAPLIBRE_FFI_REPO=https://github.com/greensopinion/maplibre-native-ffi.git
+MAPLIBRE_FFI_COMMIT=5c36fd145fb1d1ce62976c4c034227cf57caa1db
 # The mln-rs commit that MAPLIBRE_FFI_COMMIT records for its third_party/mln-rs
 # submodule. scripts/build_maplibre_ffi.sh fails when it differs.
-MAPLIBRE_MLN_RS_COMMIT=91a4796e0ae848fae752d2f274bbd17a883a47ee
+MAPLIBRE_MLN_RS_COMMIT=feb4ad9cc360257783e02e83110517cf9be304bf
 # Every preset of the pinned build whose library applications contain, Apple
 # and Android, as the pinned build names them: scripts/fetch_ffi_release.sh
 # downloads their tarballs, and scripts/copy_ffi_notices.sh copies their
 # notices (design D269 of the hosted-ffi-builds change).
-MAPLIBRE_FFI_PINNED_PRESETS="ios-arm64 ios-maccatalyst-arm64 ios-simulator-arm64 macos-arm64 macos-x64 tvos-arm64 tvos-simulator-arm64 visionos-arm64 visionos-simulator-arm64 android-arm android-arm64 android-x64 android-x86"
+MAPLIBRE_FFI_PINNED_PRESETS="macos-arm64 macos-x64 ios-arm64 ios-simulator-arm64 ios-maccatalyst-arm64 tvos-arm64 visionos-arm64 tvos-simulator-arm64 visionos-simulator-arm64 android-arm android-arm64 android-x86 android-x64"
 # The presets that scripts/build_maplibre_ffi.sh builds locally by default,
 # named as at MAPLIBRE_FFI_COMMIT: the Apple presets that make up the local
 # MaplibreNativeC.xcframework, one slice each, and the Android presets, each
