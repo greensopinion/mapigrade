@@ -53,8 +53,10 @@ On iOS and macOS the package supports Swift Package Manager only.
 ### Install
 
 ```sh
-flutter pub add flutter_mapigrade flutter_map latlong2
+flutter pub add flutter_mapigrade:0.2.2-beta.1 flutter_map latlong2
 ```
+
+Version 0.2.2-beta.1 is a prerelease, so pub chooses it only with its version. It uses a build of MapLibre Native FFI that MapLibre didn't publish; see [Native libraries](#native-libraries).
 
 The package depends on [`mapigrade`](https://pub.dev/packages/mapigrade), which contains the native code and the types that the layer shares with it, such as `MapigradeController` and `MapigradePolyline`. `flutter_mapigrade` exports these types, so an app imports only `package:flutter_mapigrade/flutter_mapigrade.dart`. Both packages always have the same version.
 
@@ -374,10 +376,10 @@ The app calls nothing for any of the following.
 
 ## Native libraries
 
-Neither package contains the native libraries of MapLibre Native FFI. The first build on a machine downloads them:
+Neither package contains the native libraries of MapLibre Native FFI. The first build on a machine downloads them. Version 0.2.2-beta.1 uses a build of MapLibre Native FFI that MapLibre didn't publish: the FFI of release 0.202612.2 with a fix in mln-rs that no FFI release has yet. We host the build as the assets of the GitHub release [`maplibre-native-ffi-7ccfde7`](https://github.com/greensopinion/mapigrade/releases/tag/maplibre-native-ffi-7ccfde7).
 
-- **Android:** the runtime AAR `org.maplibre.nativeffi:maplibre-native-ffi-runtime-android` from Maven Central, 67 MB. The `android/build.gradle.kts` that `flutter create` writes already includes `mavenCentral()`.
-- **iOS and macOS:** `MaplibreNativeC.xcframework.zip` from the FFI's GitHub release, 63 MB. Swift Package Manager checks it against the checksum that the package states.
+- **Android:** the archive `maplibre-native-c-<preset>.tar.gz` of each of the build's four Android presets, 22 to 24 MB each. Gradle checks each against the checksum that the package states.
+- **iOS and macOS:** `MaplibreNativeC.xcframework.zip`, 63 MB. Swift Package Manager checks it against the checksum that the package states.
 
 Gradle and Swift Package Manager cache the downloads for later builds.
 

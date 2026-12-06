@@ -1,5 +1,6 @@
-## Unreleased
+## 0.2.2-beta.1
 
+- This beta uses a build of MapLibre Native FFI that MapLibre didn't publish: FFI commit `7ccfde7`, which is the FFI of release 0.202612.2 with mln-rs commit `2d36495`. The Android, iOS and macOS builds download it from this repository's GitHub release [`maplibre-native-ffi-7ccfde7`](https://github.com/greensopinion/mapigrade/releases/tag/maplibre-native-ffi-7ccfde7).
 - Fixed: a new map sometimes displayed only the style's background layer for about 1.5 s before it displayed tiles that were in the tile cache, in 0.2.1 and earlier ([#51](https://github.com/greensopinion/mapigrade/issues/51)). It happened to the first map after the device restarted or after the cache had not been read for a while, and the delay increased with the size of the tile cache. On an iPhone 15 Pro Max with a 322 MB cache, the first full frame after a restart of the phone now comes after 0.1 to 0.3 s.
 - The first map after the update changes the format of the tile cache once, which took 0.5 s for that 322 MB cache. An earlier version of the package can't read the changed cache: if an app goes back to one, the map starts with an empty tile cache.
 
