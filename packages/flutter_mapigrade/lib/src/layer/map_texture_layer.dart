@@ -237,7 +237,7 @@ class _MapTextureLayerState extends State<MapTextureLayer> {
           controller,
           this,
           _displayedCamera,
-        overlays: _host,
+          overlays: _host,
           onConflict: _onClaimConflict,
         );
         if (_controller case final map?) {
