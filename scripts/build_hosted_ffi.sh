@@ -76,6 +76,11 @@ android_presets="$(python3 -m tools.ci.plan --package-inputs android-multi | tr 
 read -r -a presets <<< "$apple_presets $android_presets"
 echo "Presets: ${presets[*]}"
 
+# Without this, macOS tar writes an AppleDouble entry ._<name> into the
+# tarballs for every file with an extended attribute, and tar on Linux extracts
+# each as a file.
+export COPYFILE_DISABLE=1
+
 rm -rf "$dist_dir"
 for preset in "${presets[@]}"; do
   start=$(date +%s)

@@ -61,7 +61,7 @@ for preset in "${presets[@]}"; do
   mkdir -p "$stage/tarballs"
   tar -xzf "$tarball" -C "$stage/tarballs" \
     "maplibre-native-c-$preset/share/maplibre-native-c"
-  (cd "$share" && { echo LICENSE; [[ -d licenses ]] && find licenses -type f; } |
+  (cd "$share" && { echo LICENSE; [[ -d licenses ]] && find licenses -type f ! -name '._*'; } |
     sed "s|\$| $preset|") >> "$listing"
 done
 

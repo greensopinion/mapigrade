@@ -97,7 +97,8 @@ void main() {
           'LICENSE',
           if (licenses.existsSync())
             for (final file in licenses.listSync().whereType<File>())
-              p.posix.join('licenses', p.basename(file.path)),
+              if (!_isAppleDouble(file))
+                p.posix.join('licenses', p.basename(file.path)),
         ]..sort();
         final family = preset.startsWith('android-') ? 'android' : 'darwin';
         for (final file in files) {
@@ -171,6 +172,11 @@ List<int> _expectedCopy(List<(String, String)> versions) {
   expect(result.exitCode, 0, reason: '${result.stderr}');
   return result.stdout as List<int>;
 }
+
+/// Whether [file] is the AppleDouble file `._<name>` that macOS tar writes into
+/// an archive for a file with extended attributes. Hosted builds contain them,
+/// and only tar on macOS merges them into the file on extraction.
+bool _isAppleDouble(File file) => p.basename(file.path).startsWith('._');
 
 bool _equalBytes(List<int> a, List<int> b) {
   if (a.length != b.length) return false;
