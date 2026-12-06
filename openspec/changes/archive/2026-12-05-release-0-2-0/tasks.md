@@ -21,12 +21,12 @@
 
 ## 5. Release checks
 
-- [ ] 5.1 Commit, with the release commit `release 0.2.0` last, after the user confirms each commit message; push `release/0.2.0` and open a pull request to `main` after the user approves.
+- [x] 5.1 Commit, with the release commit `release 0.2.0` last, after the user confirms each commit message; push `release/0.2.0` and open a pull request to `main` after the user approves.
 - [x] 5.2 From a clean clone of `release/0.2.0`, build `packages/mapigrade/example` for iOS in release mode without code signing; verify that the build succeeds.
 - [x] 5.3 From the same clone, run pana on `mapigrade` and `flutter pub publish --dry-run` for `mapigrade`; verify 160/160 and no warnings. Fix what they report. pana can check `flutter_mapigrade` only after `mapigrade` 0.2.0 is published (6.1).
-- [ ] 5.4 Verify that `Tests` and `consumer-build` pass on the pull request.
+- [x] 5.4 Verify that `Tests` and `consumer-build` pass on the pull request.
 
 ## 6. Publish
 
-- [ ] 6.1 After the pull request is merged, the user publishes `mapigrade` 0.2.0, runs pana on `flutter_mapigrade` (160/160), and publishes `flutter_mapigrade` 0.2.0, from a clean clone of `main`, following `docs/releasing.md`; verify on pub.dev that both are listed as 0.2.0 with Android, iOS and macOS.
-- [ ] 6.2 After the user approves, tag the published commit `v0.2.0` and push the tag; verify with `git ls-remote --tags origin v0.2.0`.
+- [x] 6.1 After the pull request is merged, the user publishes `mapigrade` 0.2.0, runs pana on `flutter_mapigrade` (160/160), and publishes `flutter_mapigrade` 0.2.0, from a clean clone of `main`, following `docs/releasing.md`; verify on pub.dev that both are listed as 0.2.0 with Android, iOS and macOS.
+- [x] 6.2 After the user approves, tag the published commit `v0.2.0` and push the tag; verify with `git ls-remote --tags origin v0.2.0`.
