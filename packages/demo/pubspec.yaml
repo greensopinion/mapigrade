@@ -29,3 +29,4 @@ flutter:
 
   assets:
     - assets/tdff_2026.geojson
+    - assets/place.png

@@ -44,6 +44,6 @@
 
 ## 6. Docs, example and demo
 
-- [ ] 6.1 Document `MapigradeStyleOverlay` and its value types: the definition of overlay, the ID rules, identity change detection of GeoJSON data, the error rule, and the contrast with `MapigradeStyle`; verify with `flutter analyze --fatal-infos` and a read of the generated API docs
-- [ ] 6.2 Add a style overlay to the `flutter_mapigrade` example and a demo showcase with a GeoJSON layer and an icon; verify by running each on macOS
-- [ ] 6.3 Add a short section to the package READMEs, and close item 2 in `docs-local/open-gaps.md` and the runtime style gap in `docs/adoption-gaps.md`
+- [x] 6.1 Document `MapigradeStyleOverlay` and its value types: the definition of overlay, the ID rules, identity change detection of GeoJSON data, the error rule, and the contrast with `MapigradeStyle`; verify with `flutter analyze --fatal-infos` and a read of the generated API docs
+- [x] 6.2 Add a style overlay to the `flutter_mapigrade` example and a demo showcase with a GeoJSON layer and an icon; verify by running each on macOS
+- [x] 6.3 Add a short section to the package READMEs, and close item 2 in `docs-local/open-gaps.md` and the runtime style gap in `docs/adoption-gaps.md`

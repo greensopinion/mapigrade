@@ -30,6 +30,7 @@ It runs on Android, iOS and macOS.
 - [Gestures and taps](#handle-taps-and-configure-gestures) on touch screens, trackpads, mice and keyboards
 - [Markers](#add-markers): Flutter widgets at coordinates, upright or on the ground, at an altitude
 - [Polylines](#draw-polylines) that the map draws among the style's layers
+- [Sources, layers and images](#add-sources-and-layers-to-the-style) that the application adds to the style
 - [Feature queries and feature state](#query-and-highlight-features)
 - [Style properties](#change-style-properties) that change without a style load
 - [Attribution](#show-attribution) of the loaded style
@@ -229,6 +230,43 @@ MapigradeMap(
 - Put polylines that change and polylines that don't in separate polyline layers. A change sends every polyline of its layer to the map again.
 - The map doesn't hit test polylines.
 
+## Add sources and layers to the style
+
+```dart
+MapigradeMap(
+  style: style,
+  initialCamera: camera,
+  children: [
+    MapigradeStyleOverlay(
+      sources: {
+        'stops': OverlaySource.geoJsonMap(stops, options: {'cluster': true}),
+      },
+      images: const {
+        'stop': OverlayStyleImage(AssetImage('assets/stop.png')),
+      },
+      layers: const [
+        {
+          'id': 'stops-icon',
+          'type': 'symbol',
+          'source': 'stops',
+          'layout': {'icon-image': 'stop'},
+        },
+      ],
+    ),
+  ],
+)
+```
+
+- A `MapigradeStyleOverlay` adds sources, style layers and style images to the loaded style, as they would appear in a style document. `OverlaySource.json` takes a source of any type, such as `raster` or `vector`.
+- The IDs are the application's: queries, feature state and `MapigradeStyle.layerProperty` take them. They must not start with `mapigrade-`, and two style overlays of one map must not share an ID.
+- A layer's `source` names a source of the style overlay, of another style overlay, or of the style.
+- `placement` sets where the layers go among the style's layers, as for polylines.
+- Rebuild the style overlay to change it. The map gets only what changed: a changed `paint` or `layout` property doesn't replace the layer.
+- A GeoJSON source sends its data when the data isn't the identical object that it sent last. Pass a new object for new data.
+- The map adds the style overlay again after each style load.
+- `onError` receives a `MapigradeOverlayException` when the style has one of the IDs, when a layer names a source that doesn't exist, or when MapLibre rejects a source or a layer.
+- Use `MapigradeStyle` to change the layers of the style document, and a style overlay for the layers that the application adds.
+
 ## Query and highlight features
 
 ```dart
@@ -310,7 +348,7 @@ MapigradeMap(
 
 ## Handle errors
 
-- `onError` receives a `MapigradeLoadException` when the style or a resource that the style needs fails to load, a `MapigradeRenderException` when rendering fails, and a `MapigradeCreateException` when the map can't be created. Without `onError`, the map reports these failures through `FlutterError.reportError`.
+- `onError` receives a `MapigradeLoadException` when the style or a resource that the style needs fails to load, a `MapigradeRenderException` when rendering fails, a `MapigradeOverlayException` when the map can't add a polyline layer or a style overlay to the style as given, and a `MapigradeCreateException` when the map can't be created. Without `onError`, the map reports these failures through `FlutterError.reportError`.
 - A style call or a query that fails completes its `Future` with a `MapigradeStyleException` or a `MapigradeQueryException`.
 - A call on a controller whose map isn't in the tree fails with a `StateError`.
 - `Mapigrade.isSupported` is false where the package can't draw a map, for example on web. There the map reports one `MapigradeCreateException`, draws nothing, and builds its children.
@@ -340,7 +378,6 @@ The app calls nothing for any of the following.
 ## Limitations
 
 - No map on web, Linux or Windows: `Mapigrade.isSupported` is false there. An app for web builds with the package. We haven't built one for Linux or Windows.
-- No API that adds sources or layers to a style, except polylines. Add them to the style document.
 - Feature queries cover rendered features at a position or in a rectangle. The package has no query of a source's features.
 - We haven't tested styles with the globe projection.
 - Markers aren't hidden behind terrain or buildings.

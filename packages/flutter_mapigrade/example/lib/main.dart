@@ -8,6 +8,24 @@ void main() => runApp(const ExampleApp());
 
 const _vancouver = LatLng(49.2827, -123.1207);
 
+/// An approximate line along the seawall of Coal Harbour, as GeoJSON. A
+/// GeoJSON source sends its data when the data isn't the identical object
+/// that it sent last, so the example keeps one object.
+final _seawall = <String, Object?>{
+  'type': 'Feature',
+  'properties': <String, Object?>{},
+  'geometry': {
+    'type': 'LineString',
+    'coordinates': [
+      [-123.1112, 49.2889],
+      [-123.1175, 49.2899],
+      [-123.1232, 49.2917],
+      [-123.1290, 49.2937],
+      [-123.1335, 49.2958],
+    ],
+  },
+};
+
 class ExampleApp extends StatefulWidget {
   const ExampleApp({super.key});
 
@@ -34,8 +52,22 @@ class _ExampleAppState extends State<ExampleApp> {
             ),
             controller: _controller,
             onError: _showError,
-            children: const [
-              MarkerLayer(
+            children: [
+              // Sources and layers that the map adds to the style and draws
+              // below the style's labels.
+              MapigradeStyleOverlay(
+                sources: {'seawall': OverlaySource.geoJsonMap(_seawall)},
+                layers: const [
+                  {
+                    'id': 'seawall-line',
+                    'type': 'line',
+                    'source': 'seawall',
+                    'layout': {'line-cap': 'round', 'line-join': 'round'},
+                    'paint': {'line-color': '#1565c0', 'line-width': 4},
+                  },
+                ],
+              ),
+              const MarkerLayer(
                 markers: [
                   Marker(
                     point: _vancouver,

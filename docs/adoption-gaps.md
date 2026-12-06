@@ -29,7 +29,7 @@ The package requires Flutter 3.47.0 and Dart 3.13.4. Many production apps use ol
 
 ### Map features
 
-`MapigradeController` queries the features rendered at a point or in a rectangle, and sets and removes feature state. Its `style` sets and reads root, layer and global-state properties of the loaded style, so an app can show or hide style layers, set filters and change the terrain without a style reload; the app sets these properties again after each style load. The package has no API to add or remove sources, layers or images, such as a GeoJSON source, or to download offline regions. `flutter_map` overlays cover markers and polylines.
+`MapigradeController` queries the features rendered at a point or in a rectangle, and sets and removes feature state. Its `style` sets and reads root, layer and global-state properties of the loaded style, so an app can show or hide style layers, set filters and change the terrain without a style reload; the app sets these properties again after each style load. `MapigradeStyleOverlay` adds sources, style layers and style images to the loaded style, such as a GeoJSON source with a `symbol` layer and its icon, and the map adds them again after each style load. The package has no API to download offline regions. `flutter_map` overlays cover markers and polylines.
 
 Query results don't name the style layer that drew a feature.
 
