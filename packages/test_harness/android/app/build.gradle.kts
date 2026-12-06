@@ -55,6 +55,20 @@ android {
             // Signing with the debug keys for now, so `flutter run --release` works.
             signingConfig = signingConfigs.getByName("debug")
         }
+        // With -PmapigradeHarnessMinify=true, R8 shrinks the debug build with
+        // the plugins' keep rules, so that the integration tests run against
+        // mapigrade's consumer-rules.pro (design D405 of the
+        // fix-android-jni-keep-rules change). `flutter test` builds only the
+        // debug build type, and Flutter shrinks only the release build type.
+        if (providers.gradleProperty("mapigradeHarnessMinify").orNull == "true") {
+            debug {
+                isMinifyEnabled = true
+                proguardFiles(
+                    getDefaultProguardFile("proguard-android-optimize.txt"),
+                    "proguard-minified-debug.pro",
+                )
+            }
+        }
     }
 }
 

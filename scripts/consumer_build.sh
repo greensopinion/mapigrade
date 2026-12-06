@@ -31,13 +31,22 @@
 #    mapigrade.framework, and that the mapigrade.framework of the archived
 #    macOS application exports, for each of its architectures, every symbol
 #    that the @Native declarations in lib/src/texture/bindings.dart name.
+# 5. With a pin that provides Android libraries, checks that R8 shrank the
+#    release APK, and that the APK's classes still have each method of
+#    MapSurface that the native library looks up and each `external` function
+#    that it implements, as android/src/main/cpp/map_texture_android.cpp of
+#    the archive states them (design D404 of the fix-android-jni-keep-rules
+#    change). A keep rule in the archive's consumer-rules.pro that no longer
+#    keeps such a method fails this check.
 #
 # <work-dir> must be outside the checkout, so that a build that reads a file
 # through a path outside the package fails. The script deletes and recreates
 # <work-dir>/mapigrade, <work-dir>/flutter_mapigrade, <work-dir>/consumer_app
 # and <work-dir>/consumer_web_app.
 #
-# Requires: flutter, python3, unzip; for ios and macos, Xcode.
+# Requires: flutter, python3, unzip; for android, dexdump of the Android SDK's
+# build tools, found through ANDROID_HOME or ANDROID_SDK_ROOT; for ios and
+# macos, Xcode.
 set -euo pipefail
 
 if [[ $# -lt 2 ]]; then
@@ -227,6 +236,33 @@ check_exports() {
   fi
 }
 
+# R8 can't see the methods that the native library and the Kotlin classes
+# agree on by name, so a keep rule that matches nothing removes one without a
+# build failure.
+check_jni_methods() {
+  local apk=$1 mapping=$2 dex_dir="$work_dir/apk-dex" sdk dexdump dex
+  if [[ ! -s "$mapping" ]]; then
+    fail "R8 did not shrink the APK: $mapping is missing or empty"
+    return
+  fi
+  sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}
+  dexdump=$(find "$sdk/build-tools" -name dexdump -type f 2>/dev/null | sort -V | tail -1)
+  if [[ -z "$dexdump" ]]; then
+    fail "can't find dexdump: install the Android SDK's build tools and set ANDROID_HOME"
+    return
+  fi
+  rm -rf "$dex_dir"
+  mkdir -p "$dex_dir"
+  unzip -q "$apk" 'classes*.dex' -d "$dex_dir"
+  for dex in "$dex_dir"/classes*.dex; do
+    "$dexdump" "$dex"
+  done > "$dex_dir/dexdump.txt"
+  python3 "$repo_root/scripts/check_jni_methods.py" \
+    "$work_dir/mapigrade/android/src/main/cpp/map_texture_android.cpp" \
+    "$dex_dir/dexdump.txt" \
+    || fail "the APK's classes lack a method that the native library uses, or the check can't read the native source"
+}
+
 for platform in "${platforms[@]}"; do
   case $platform in
     android)
@@ -268,6 +304,7 @@ for platform in "${platforms[@]}"; do
               || fail "the APK has no lib/$abi/$library"
           done
         done
+        check_jni_methods "$apk" "$app_dir/build/app/outputs/mapping/release/mapping.txt"
       fi
       ;;
     ios)

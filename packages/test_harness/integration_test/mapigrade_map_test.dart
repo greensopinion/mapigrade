@@ -138,6 +138,9 @@ void main() {
   group('hidden in the application', () {
     testWidgets('an opaque page sleeps the map, and the pop displays the '
         'kept frame, then the latest camera', (tester) async {
+      // False when the application lacks a method that the native library
+      // calls, for example in a build that R8 shrank with a wrong keep rule.
+      expect(Mapigrade.isSupported, isTrue);
       final map = _Map();
       await _show(tester, map, _app(map));
       final texture = map.texture(tester);

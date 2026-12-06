@@ -10,6 +10,10 @@
 # SHARD, BUNDLE, REPEAT, CI_RUNNER, the bundle, the limits, the second run and
 # the evidence.
 #
+# With MINIFY=true, R8 shrinks the debug build that the tests run on, with
+# mapigrade's keep rules (design D405 of the fix-android-jni-keep-rules
+# change), and the script fails if R8 wrote no mapping file for the build.
+#
 # The script first waits until the device shows no lock screen. Each flutter
 # test call installs the test harness's APK. For a call with a failed file the
 # script also saves the logcat, and the lock screen and power state.
@@ -19,6 +23,12 @@ set -uo pipefail
 source "$(dirname "$0")/integration_test_runs.sh"
 
 device=${DEVICE:-emulator-5554}
+mapping=build/app/outputs/mapping/debug/mapping.txt
+if [[ ${MINIFY:-false} == true ]]; then
+  export ORG_GRADLE_PROJECT_mapigradeHarnessMinify=true
+  # A file of an earlier build would pass the check below.
+  rm -f "$mapping"
+fi
 # The tests lay out widgets at least 400 logical pixels wide, and the default
 # emulator screen is 320 wide. A density of 160 makes one logical pixel one
 # physical pixel, which keeps software rendering cheap.
@@ -66,3 +76,9 @@ save_platform_evidence() {
 }
 
 run_test_files "$@"
+status=$?
+if [[ ${MINIFY:-false} == true && ! -s $mapping ]]; then
+  echo "FAIL: R8 did not shrink the debug build: $mapping is missing or empty" >&2
+  status=1
+fi
+exit $status
