@@ -7,15 +7,15 @@ Defines the checks that CI runs on every pull request and every push to `main`, 
 ## Requirements
 
 ### Requirement: Checks on every pull request and push to main
-CI SHALL run the checks of this capability for every pull request, whichever files it changes, and for every push to `main`. A failure of any check SHALL fail the pull request's status for that check. CI SHALL NOT send test results or coverage to a service outside GitHub.
+CI SHALL run the checks of this capability for every pull request, whichever files it changes, and for every push to `main`, except where a requirement of this capability states another trigger. A failure of any check SHALL fail the pull request's status for that check. CI SHALL NOT send test results or coverage to a service outside GitHub.
 
 #### Scenario: Pull request that changes only documentation
 - **WHEN** a pull request changes only Markdown files
-- **THEN** CI runs every check of this capability on it
+- **THEN** CI runs every check of this capability on it except the integration tests on macOS and the iOS simulator
 
 #### Scenario: Push to main
 - **WHEN** a commit is pushed to `main`
-- **THEN** CI runs every check of this capability on that commit
+- **THEN** CI runs every check of this capability on that commit, and runs the integration tests on macOS and the iOS simulator unless the commit changes only Markdown files
 
 ### Requirement: Analyzer and Dart unit tests
 CI SHALL run the Dart analyzer over every package of the pub workspace, and SHALL fail when the analyzer reports an error, a warning or an info. CI SHALL run the Dart unit tests of `mapigrade`, `flutter_mapigrade`, `demo` and `test_harness`, and SHALL fail when a test fails. A test that skips itself SHALL NOT fail the check.
@@ -49,3 +49,42 @@ CI SHALL run the unit tests of `flutter_mapigrade` with coverage, and SHALL writ
 #### Scenario: Coverage in the run summary
 - **WHEN** the unit tests of `flutter_mapigrade` pass in CI
 - **THEN** the run summary states the line coverage of `flutter_mapigrade`
+
+### Requirement: Integration tests on macOS and the iOS simulator
+CI SHALL run every integration test file of the test harness on macOS and on an arm64 iOS simulator, for every pull request and every push to `main` that changes at least one file that isn't a Markdown file. CI MAY divide a platform's test files among more than one check; every test file SHALL run in exactly one check of each platform. The tests SHALL use the FFI build that the package pins, without a local FFI build. A test failure, a build failure, or a test file in which no test finishes SHALL fail the check that runs the file, and the check's output SHALL name each failed test file. For each failed test file, and for each test file that ran a second time, the run SHALL keep the test results and the logs of the test run as an artifact of the run. A test that runs longer than a fixed duration SHALL be stopped, its test file SHALL count as failed, and the check SHALL still run the test files that hadn't finished.
+
+A test SHALL use a timing threshold that differs from the one on a development machine only on CI runners, only for a threshold that fails there because of the runner's speed, and SHALL state that reason in the test's source. A test that skips itself on a platform SHALL state the reason, and SHALL NOT fail the check.
+
+If a platform's runner has no Metal device that the FFI can render with, CI SHALL NOT run that platform's checks, and the workflow SHALL state which platform it doesn't test and why.
+
+#### Scenario: Behavior defect on macOS
+- **WHEN** a pull request changes the plugin so that an integration test fails on macOS
+- **THEN** the macOS integration test check that runs the test's file fails, its output names the test file and the test, and the run keeps that file's test results and logs
+
+#### Scenario: Behavior defect on the iOS simulator
+- **WHEN** a pull request changes the plugin so that an integration test fails on the iOS simulator
+- **THEN** the iOS simulator check that runs the test's file fails, its output names the test file and the test, and the run keeps that file's test results and logs
+
+#### Scenario: Pull request that changes code and documentation
+- **WHEN** a pull request changes a Markdown file and a Dart file
+- **THEN** CI runs the integration tests on macOS and on the iOS simulator
+
+#### Scenario: Test file that hangs
+- **WHEN** a test on the iOS simulator doesn't finish within the fixed duration
+- **THEN** the run stops that test, reports its test file as failed, runs the test files that hadn't finished, and the check that ran the file fails
+
+#### Scenario: Test file that passes on its second run
+- **WHEN** no test of a test file finishes on its first run, and the file passes on its second run
+- **THEN** the check passes, and the run keeps the test results and logs of the first run as an artifact
+
+#### Scenario: Test files divided among checks
+- **WHEN** CI divides a platform's test files among two checks
+- **THEN** every integration test file runs in exactly one of the two checks, and a failure in either check fails that check
+
+#### Scenario: New test file
+- **WHEN** a pull request adds an integration test file and changes no workflow
+- **THEN** CI runs the new file in one of the macOS checks and in one of the iOS simulator checks
+
+#### Scenario: Threshold for CI runners
+- **WHEN** a frame-rate assertion fails on the macOS runner, and its cause is that the runner renders more slowly than a development machine
+- **THEN** the test uses a lower threshold on CI runners only, its source states why, and on a development machine the test uses the original threshold

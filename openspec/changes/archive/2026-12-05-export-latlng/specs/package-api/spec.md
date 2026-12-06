@@ -36,7 +36,7 @@ Every export directive of either library SHALL list the names it exports. Neithe
 - **THEN** the application compiles
 
 ### Requirement: Naming rule for exported names
-Names that `flutter_mapigrade`'s main library exports, including the names it re-exports from `mapigrade`, SHALL NOT start with `Map`, `Camera`, `Tile`, `Marker`, `Polyline` or `Polygon`, except names that start with `Mapigrade`, and SHALL NOT equal a name exported by `package:flutter_map/flutter_map.dart`. Names that either main library exports SHALL NOT equal a name exported by `package:latlong2/latlong.dart`, `package:flutter/widgets.dart` or `package:flutter/material.dart`, except a name with which the main library re-exports the declaration that the listed library exports under that name. The libraries are checked at the versions each package resolves. Names that a package doesn't export MAY equal names in those libraries.
+Names that `flutter_mapigrade`'s main library exports, including the names it re-exports from `mapigrade`, SHALL NOT start with `Map`, `Camera`, `Tile`, `Marker`, `Polyline` or `Polygon`, except names that start with `Mapigrade`, and SHALL NOT equal a name exported by `package:flutter_map/flutter_map.dart`. Names that either main library exports SHALL NOT equal a name exported by `package:latlong2/latlong.dart`, `package:flutter/widgets.dart` or `package:flutter/material.dart`, except a name with which the main library re-exports the declaration that the listed library exports under that name. The libraries are checked at the versions each package resolves. Names that a package doesn't export MAY equal names in those libraries. Every widget that either main library exports SHALL have a name that starts with `Mapigrade`.
 
 #### Scenario: Exported name breaks the rule
 - **WHEN** `flutter_mapigrade`'s main library exports a name that starts with one of the listed words and not with `Mapigrade`, or that equals a name exported by one of the listed libraries
@@ -69,6 +69,10 @@ Names that `flutter_mapigrade`'s main library exports, including the names it re
 #### Scenario: Application imports mapigrade and latlong2
 - **WHEN** an application imports `mapigrade`'s main library, `latlong2` and `flutter/material.dart` without a prefix or a `hide` combinator, and uses every name the main library exports, including `LatLng`
 - **THEN** the application compiles without an ambiguous import
+
+#### Scenario: Exported widget without the prefix
+- **WHEN** a main library exports a subclass of `Widget` whose name doesn't start with `Mapigrade`
+- **THEN** the API test of that package fails and states the name
 
 ### Requirement: Exported types are closed to applications
 Applications SHALL NOT be able to extend, implement or mix in a type that either package declares and its main library exports. A type that a main library re-exports from a package outside this repository, such as `LatLng`, keeps the modifiers that its package gives it. The packages MAY add members to the exported types that they declare, and subclasses of `MapigradeException`, without breaking an application that compiled before. Neither package SHALL extend, implement or mix in a type that the other package declares.

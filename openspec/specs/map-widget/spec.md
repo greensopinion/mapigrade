@@ -77,6 +77,10 @@ The widget SHALL take `CameraLimits` with a minimum and a maximum zoom, a minimu
 - **WHEN** an application calls a camera command on a controller that isn't given to a widget in the tree
 - **THEN** the returned `Future` completes with a `StateError`
 
+#### Scenario: Camera controller given to two widgets
+- **WHEN** a release build places two `MapigradeMap` widgets with the same `MapigradeCameraController`
+- **THEN** the widget that received the controller second throws a `StateError`, and Flutter reports it
+
 ### Requirement: Camera commands
 The camera controller SHALL provide commands that jump to a camera, ease to a camera, fly to a camera, fit the camera to `GeoBounds` with optional padding, bearing and pitch, and cancel running transitions. A camera given to a command MAY omit fields, which keep their values. Each command except cancel SHALL return a `Future` that completes with a `CameraTransitionOutcome` when its transition ends: `completed` when it reached its target, `cancelled` when a cancel or a gesture stopped it, and `replaced` when a later command set every field it was still animating. Ease and fly SHALL take an optional duration.
 
