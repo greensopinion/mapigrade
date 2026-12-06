@@ -1,4 +1,4 @@
-## Unreleased
+## 0.2.1
 
 - `MapigradeStyleOverlay` adds sources, style layers and style images to the loaded style, written as they would appear in a style document. Put it in the `children` of a `MapigradeMap`. For example, draw GeoJSON points as icons with a `symbol` layer, or add a `raster` source and a layer that draws it:
 
