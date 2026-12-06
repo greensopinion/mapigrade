@@ -1,5 +1,8 @@
 ## Unreleased
 
+- Fixed: a new map sometimes displayed only the style's background layer for about 1.5 s before it displayed tiles that were in the tile cache, in 0.2.1 and earlier ([#51](https://github.com/greensopinion/mapigrade/issues/51)). It happened to the first map after the device restarted or after the cache had not been read for a while, and the delay increased with the size of the tile cache. On an iPhone 15 Pro Max with a 322 MB cache, the first full frame after a restart of the phone now comes after 0.1 to 0.3 s.
+- The first map after the update changes the format of the tile cache once, which took 0.5 s for that 322 MB cache. An earlier version of the package can't read the changed cache: if an app goes back to one, the map starts with an empty tile cache.
+
 ## 0.2.1
 
 - `MapigradeStyleOverlay` adds sources, style layers and style images to the loaded style, written as they would appear in a style document. Put it in the `children` of a `MapigradeLayer`. For example, draw GeoJSON points as icons with a `symbol` layer, or add a `raster` source and a layer that draws it:

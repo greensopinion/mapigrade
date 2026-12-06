@@ -16,8 +16,8 @@ import PackageDescription
 // symlink resolves. A published archive has no Frameworks/ directory.
 let localFramework = "Frameworks/MaplibreNativeC.xcframework"
 let release = (
-    url: "https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.2/MaplibreNativeC.xcframework.zip",
-    checksum: "f68260437dfd6e44bf43ac040201df00a764218c4d1c8e16142e36ccdc7378ee"
+    url: "https://github.com/greensopinion/mapigrade/releases/download/maplibre-native-ffi-7ccfde7/MaplibreNativeC.xcframework.zip",
+    checksum: "362884d0becbb6a6ff30ccac1016d05e1c9176a5c7cfccdf0237bc95a8e24603"
 )
 let hasLocalFramework = FileManager.default.fileExists(
     atPath: Context.packageDirectory + "/" + localFramework)
