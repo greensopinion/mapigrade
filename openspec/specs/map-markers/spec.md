@@ -30,7 +30,7 @@ Defines how Flutter widgets are drawn over a `MapigradeMap` at coordinates: the 
 - **THEN** the coordinate is the summit's, within the distance that 1 logical pixel covers there
 
 ### Requirement: Markers
-`mapigrade` SHALL provide `MapigradeMarkers`, a widget that a `MapigradeMap` takes among its children, with a list of `MapigradeMarker` values, each with a coordinate, an altitude, an alignment, a pitch alignment, a rotation alignment, a setting to scale with perspective, and a child widget. Each marker SHALL place the point of its child that its alignment names at the position of its point, as the requirement "Marker altitude" defines it, in the displayed frame, in every displayed frame, including while the camera moves. The child SHALL choose its own size. Moving the markers to a new frame SHALL NOT rebuild the markers' children. A marker's child SHALL receive hit tests where it is drawn.
+`mapigrade` SHALL provide `MapigradeMarkers`, a widget that a `MapigradeMap` takes among its children, with a list of `MapigradeMarker` values, each with a coordinate, an altitude, an alignment, a pitch alignment, a rotation alignment, a setting to scale with perspective, and a child widget. Each marker SHALL place the point of its child that its alignment names at the position of its point, as the requirement "Marker altitude" defines it, in the displayed frame, in every displayed frame, including while the camera moves. The child SHALL choose its own size. Moving the markers to a new frame SHALL NOT rebuild the markers' children. A marker's child SHALL receive hit tests where it is drawn. A `MapigradeMarkers` that isn't below a `MapigradeMap` SHALL throw a `StateError` that states that it must be below a `MapigradeMap` when it is inserted into the tree, in every build.
 
 #### Scenario: Pin at a coordinate during a pan
 - **WHEN** a marker with the alignment `bottomCenter` marks a coordinate and the camera pans at 1,000 logical px/s
@@ -43,6 +43,10 @@ Defines how Flutter widgets are drawn over a `MapigradeMap` at coordinates: the 
 #### Scenario: Tap on a marker
 - **WHEN** a marker's child has a `GestureDetector` and the user taps the child where it is drawn
 - **THEN** the child's tap callback is called
+
+#### Scenario: Markers outside a MapigradeMap
+- **WHEN** a debug or a release build places a `MapigradeMarkers` that isn't below a `MapigradeMap`
+- **THEN** it throws a `StateError` when it is inserted into the tree, and Flutter reports it
 
 ### Requirement: Marker alignment with the map
 A marker's pitch alignment and rotation alignment SHALL each be a `MarkerAlignment`, `viewport` or `map`, as MapLibre's `icon-pitch-alignment` and `icon-rotation-alignment` define them, with `viewport` as the default of both. With the pitch alignment `viewport`, the child SHALL be drawn upright, facing the screen. With the pitch alignment `map`, the child SHALL be drawn on the ground plane at its coordinate, so that the frame's perspective shortens and shrinks it as it does the map. With the rotation alignment `viewport`, the child's top SHALL point to the top of the screen. With the rotation alignment `map`, the child's top SHALL point to the map's north. A marker drawn on the ground plane SHALL receive hit tests where it is drawn.
@@ -112,7 +116,7 @@ A marker SHALL be placed at the position where the displayed frame draws its coo
 - **THEN** in every Flutter frame each marker is where the displayed frame draws its coordinate, within 1 logical pixel
 
 ### Requirement: Marker altitude
-A marker SHALL have an altitude: a finite number of meters above the ground that the displayed frame draws at its coordinate, terrain included, with 0 as the default. A marker's point SHALL be the point at its altitude above its coordinate. A marker SHALL be placed at the position at which the displayed frame draws its point, which is the position that `MapigradeFrame.project` gives for the marker's coordinate and altitude. An upright marker SHALL place the point of its child that its alignment names at that position. A marker with the pitch alignment `map` SHALL lie in the horizontal plane through its point. A marker's scaling with perspective and its order by distance from the camera SHALL use its point instead of its coordinate on the ground. A marker with an altitude SHALL be placed at its point in the first Flutter frame that shows it, including a marker that the application adds or moves while the map renders no frame, and SHALL stay at its point in every displayed frame while the camera moves. A marker with the altitude 0 SHALL be placed as the requirement "Markers on the drawn ground" describes. An altitude that isn't finite SHALL fail an assertion in debug builds.
+A marker SHALL have an altitude: a finite number of meters above the ground that the displayed frame draws at its coordinate, terrain included, with 0 as the default. A marker's point SHALL be the point at its altitude above its coordinate. A marker SHALL be placed at the position at which the displayed frame draws its point, which is the position that `MapigradeFrame.project` gives for the marker's coordinate and altitude. An upright marker SHALL place the point of its child that its alignment names at that position. A marker with the pitch alignment `map` SHALL lie in the horizontal plane through its point. A marker's scaling with perspective and its order by distance from the camera SHALL use its point instead of its coordinate on the ground. A marker with an altitude SHALL be placed at its point in the first Flutter frame that shows it, including a marker that the application adds or moves while the map renders no frame, and SHALL stay at its point in every displayed frame while the camera moves. A marker with the altitude 0 SHALL be placed as the requirement "Markers on the drawn ground" describes. A `MapigradeMarkers` with a marker whose altitude isn't finite SHALL throw an `ArgumentError` that names `altitude` and the marker's index when it is inserted into the tree or rebuilt with the marker, in every build.
 
 #### Scenario: Raised pin under pitch
 - **WHEN** the camera is at rest with pitch 60, and a marker with the alignment `bottomCenter` has a road junction's coordinate and the altitude 1,000
@@ -143,5 +147,5 @@ A marker SHALL have an altitude: a finite number of meters above the ground that
 - **THEN** the marker is drawn and receives hit tests where it is drawn
 
 #### Scenario: Altitude that isn't finite
-- **WHEN** a debug build creates a marker with the altitude `double.nan` or `double.infinity`
-- **THEN** the constructor fails an assertion
+- **WHEN** a debug or a release build places a `MapigradeMarkers` with a marker whose altitude is `double.nan` or `double.infinity`
+- **THEN** the `MapigradeMarkers` throws an `ArgumentError` that names `altitude`, and Flutter reports it
