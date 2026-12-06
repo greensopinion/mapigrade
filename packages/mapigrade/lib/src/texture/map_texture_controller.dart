@@ -181,6 +181,24 @@ class LoadingFailed extends MapEvent {
   final String message;
 }
 
+/// The map couldn't add an overlay to its style, or placed it elsewhere.
+class OverlayFailed extends MapEvent {
+  /// A failure of kind [failure] that concerns [id], with [message].
+  const OverlayFailed(this.failure, this.id, this.message);
+
+  /// A `MAP_TEXTURE_OVERLAY_*` of `map_texture_api.h`: 0 for an ID that the
+  /// style has, 1 for a source that nothing has, 2 for a placement layer
+  /// that the style lacks, 3 for a source, layer or image that MapLibre
+  /// rejected.
+  final int failure;
+
+  /// The source, layer, image or placement layer concerned.
+  final String id;
+
+  /// Describes the failure.
+  final String message;
+}
+
 /// Rendering failed.
 class RenderError extends MapEvent {
   /// A render error with [message].
@@ -1050,39 +1068,31 @@ abstract interface class MapTextureController {
     String? name,
   });
 
-  /// Gives the source [sourceIndex] of the overlay [overlayId] the UTF-8
-  /// GeoJSON [geoJson], with line metrics when [lineMetrics]. The map
-  /// prepares the data on the calling thread. Throws [MapTextureException]
-  /// with the map's message for GeoJSON it can't use.
+  /// Sets the source [sourceId] of the overlay [overlayId] to [sourceJson],
+  /// a source of the MapLibre style specification. With [geoJson], the
+  /// source is a GeoJSON source whose JSON has empty data, and [data] is its
+  /// UTF-8 GeoJSON, or null to keep the data it has; the map sets new data
+  /// without removing the source. Without [geoJson], [data] must be null.
+  /// The map replaces a source whose JSON changed. Throws
+  /// [MapTextureException] with the map's message for invalid arguments.
   void setOverlaySource(
     int overlayId,
-    int sourceIndex,
-    Uint8List geoJson, {
-    required bool lineMetrics,
+    String sourceId, {
+    required String sourceJson,
+    required bool geoJson,
+    Uint8List? data,
   });
 
-  /// Like [setOverlaySource] with the bytes that [encode] returns, but runs
-  /// [encode] and the call on a background isolate, so that neither blocks
-  /// the calling isolate. [encode] must be sendable to another isolate: it
-  /// must not capture the widget tree or anything else that is bound to the
-  /// calling isolate. Completes with a [MapTextureException] on failure.
-  Future<void> setOverlaySourceInBackground(
-    int overlayId,
-    int sourceIndex,
-    Uint8List Function() encode, {
-    required bool lineMetrics,
-  });
-
-  /// Removes the source [sourceIndex] of the overlay [overlayId] from the
-  /// map. Nothing happens when the overlay has no such source.
-  void removeOverlaySource(int overlayId, int sourceIndex);
+  /// Removes the source [sourceId] of the overlay [overlayId] from the map.
+  /// Nothing happens when the overlay has no such source.
+  void removeOverlaySource(int overlayId, String sourceId);
 
   /// Sets the style layers, placement and order key of the overlay
   /// [overlayId]; see `map_texture_overlay_set_layers` in
-  /// `map_texture_api.h`. Each style layer's `source` names a source of the
-  /// overlay. [placementKind] is 0
-  /// for below the labels, 1 for below the style layer [belowLayerId], 2 for
-  /// the top.
+  /// `map_texture_api.h`. [layersJson] is a JSON array of style layers, each
+  /// with a unique `id`. The map replaces the layers whose JSON changed and
+  /// moves the others. [placementKind] is 0 for below the labels, 1 for
+  /// below the style layer [belowLayerId], 2 for the top.
   void setOverlayLayers(
     int overlayId, {
     required String layersJson,
@@ -1092,8 +1102,37 @@ abstract interface class MapTextureController {
     required int orderSeq,
   });
 
-  /// Removes the overlay [overlayId], its style layers and sources, from the
-  /// map.
+  /// Sets the properties [propertiesJson], a JSON object of property names
+  /// and values, on the style layer [layerId] of the overlay [overlayId]
+  /// without removing the layer. A null value resets the property to its
+  /// default. [layerJson] is the layer's JSON with the properties applied,
+  /// which the map uses when it adds the layer again.
+  void setOverlayLayerProperties(
+    int overlayId,
+    String layerId, {
+    required String layerJson,
+    required String propertiesJson,
+  });
+
+  /// Sets the style image [imageId] of the overlay [overlayId] to the
+  /// premultiplied RGBA [pixels] of [width] by [height] pixels, with the
+  /// pixel ratio [pixelRatio], as a signed distance field when [sdf].
+  void setOverlayImage(
+    int overlayId,
+    String imageId, {
+    required Uint8List pixels,
+    required int width,
+    required int height,
+    required double pixelRatio,
+    required bool sdf,
+  });
+
+  /// Removes the style image [imageId] of the overlay [overlayId] from the
+  /// map. Nothing happens when the overlay has no such image.
+  void removeOverlayImage(int overlayId, String imageId);
+
+  /// Removes the overlay [overlayId], its style layers, sources and images,
+  /// from the map.
   void removeOverlay(int overlayId);
 
   /// Sets the viewport's logical size and device pixel ratio. Repeated calls

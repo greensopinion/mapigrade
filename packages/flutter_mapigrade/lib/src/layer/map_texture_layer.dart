@@ -147,6 +147,7 @@ class _MapTextureLayerState extends State<MapTextureLayer> {
         controller,
         this,
         _displayedCamera,
+        overlays: _host,
         onConflict: _onClaimConflict,
       );
     }
@@ -236,6 +237,7 @@ class _MapTextureLayerState extends State<MapTextureLayer> {
           controller,
           this,
           _displayedCamera,
+        overlays: _host,
           onConflict: _onClaimConflict,
         );
         if (_controller case final map?) {
@@ -269,6 +271,8 @@ class _MapTextureLayerState extends State<MapTextureLayer> {
         }
       case RenderError(:final message):
         _report(MapigradeRenderException(message));
+      case OverlayFailed():
+        if (_host.exceptionOf(event) case final exception?) _report(exception);
       // A layer's map doesn't own its camera, so it reports no camera
       // events.
       case MapIdle() || CameraTransitionEnded() || CameraSettled():
@@ -306,6 +310,7 @@ class _MapTextureLayerState extends State<MapTextureLayer> {
         controller,
         this,
         _displayedCamera,
+        overlays: _host,
         onConflict: _onClaimConflict,
       );
       if (_controller case final map?) setControllerMap(controller, this, map);

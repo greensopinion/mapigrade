@@ -115,14 +115,21 @@ Set<PolylineSource> polylineSources(List<PolylineRun> runs) => {
 };
 
 /// The style layers that draw [runs] from the sources of the overlay [ids],
-/// as a JSON array.
+/// two for each run: the border at index `2 * k` and the line at
+/// `2 * k + 1`.
+List<Map<String, Object?>> polylineLayers(
+  OverlayIds ids,
+  List<PolylineRun> runs,
+) => [
+  for (var k = 0; k < runs.length; k++) ...[
+    _borderLayer(ids, k, runs[k]),
+    _lineLayer(ids, k, runs[k]),
+  ],
+];
+
+/// [polylineLayers] as a JSON array.
 String polylineLayersJson(OverlayIds ids, List<PolylineRun> runs) =>
-    jsonEncode([
-      for (var k = 0; k < runs.length; k++) ...[
-        _borderLayer(ids, k, runs[k]),
-        _lineLayer(ids, k, runs[k]),
-      ],
-    ]);
+    jsonEncode(polylineLayers(ids, runs));
 
 /// The features of [source]: the polylines of [polylines] that belong in it
 /// and have a run, with their index in [polylines] and the index of their run

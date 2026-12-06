@@ -404,8 +404,8 @@ void main() {
     );
     await tester.pump();
     await tester.pump();
-    expect(map.overlayLayers, isNotEmpty);
-    expect(map.overlaySources, isNotEmpty);
+    expect(map.overlayCallsOf('set_layers'), isNotEmpty);
+    expect(map.overlayCallsOf('set_source'), isNotEmpty);
   });
 
   testWidgets('a feature query converts its square with the displayed frame', (

@@ -4,7 +4,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:ffi' hide Size;
-import 'dart:isolate';
 import 'dart:typed_data';
 import 'dart:ui';
 
@@ -185,33 +184,6 @@ GestureResult _gestureResultOf(MapTextureGestureResultStruct r) =>
           ),
       ],
     );
-
-(int, String?) _setOverlaySource(
-  int handle,
-  int overlayId,
-  int sourceIndex,
-  bool lineMetrics,
-  Uint8List bytes,
-) => using((arena) {
-  final data = arena<Uint8>(bytes.isEmpty ? 1 : bytes.length);
-  data.asTypedList(bytes.length).setAll(0, bytes);
-  final outError = arena<Pointer<Utf8>>();
-  final status = mapTextureOverlaySetSource(
-    handle,
-    overlayId,
-    sourceIndex,
-    lineMetrics ? mapTextureSourceLineMetrics : 0,
-    data,
-    bytes.length,
-    outError,
-  );
-  String? error;
-  if (outError.value != nullptr) {
-    error = outError.value.toDartString();
-    mapTextureStringFree(outError.value);
-  }
-  return (status, error);
-});
 
 /// The native call of [MapTextureController.setMaximumCacheSize].
 void setMaximumCacheSize(int bytes) {
@@ -536,42 +508,56 @@ class _FfiMapTextureController implements MapTextureController {
   @override
   void setOverlaySource(
     int overlayId,
-    int sourceIndex,
-    Uint8List geoJson, {
-    required bool lineMetrics,
+    String sourceId, {
+    required String sourceJson,
+    required bool geoJson,
+    Uint8List? data,
   }) {
     if (_disposed) throw const MapTextureDisposedException();
-    _checkOverlaySource(
-      _setOverlaySource(_handle, overlayId, sourceIndex, lineMetrics, geoJson),
-    );
+    using((arena) {
+      var bytes = nullptr.cast<Uint8>();
+      if (data != null) {
+        bytes = arena<Uint8>(data.isEmpty ? 1 : data.length);
+        bytes.asTypedList(data.length).setAll(0, data);
+      }
+      final outError = arena<Pointer<Utf8>>();
+      final status = mapTextureOverlaySetSource(
+        _handle,
+        overlayId,
+        sourceId.toNativeUtf8(allocator: arena),
+        geoJson ? mapTextureSourceGeoJson : mapTextureSourceJson,
+        sourceJson.toNativeUtf8(allocator: arena),
+        bytes,
+        data?.length ?? 0,
+        outError,
+      );
+      String? error;
+      if (outError.value != nullptr) {
+        error = outError.value.toDartString();
+        mapTextureStringFree(outError.value);
+      }
+      if (status == mapTextureOk) return;
+      if (status == mapTextureErrorDisposed) {
+        throw const MapTextureDisposedException();
+      }
+      throw MapTextureException(
+        error ?? 'native call failed with status $status',
+      );
+    });
   }
 
   @override
-  Future<void> setOverlaySourceInBackground(
-    int overlayId,
-    int sourceIndex,
-    Uint8List Function() encode, {
-    required bool lineMetrics,
-  }) async {
+  void removeOverlaySource(int overlayId, String sourceId) {
     if (_disposed) throw const MapTextureDisposedException();
-    final handle = _handle;
-    _checkOverlaySource(
-      await Isolate.run(
-        () => _setOverlaySource(
-          handle,
+    using((arena) {
+      _check(
+        mapTextureOverlayRemoveSource(
+          _handle,
           overlayId,
-          sourceIndex,
-          lineMetrics,
-          encode(),
+          sourceId.toNativeUtf8(allocator: arena),
         ),
-      ),
-    );
-  }
-
-  @override
-  void removeOverlaySource(int overlayId, int sourceIndex) {
-    if (_disposed) throw const MapTextureDisposedException();
-    _check(mapTextureOverlayRemoveSource(_handle, overlayId, sourceIndex));
+      );
+    });
   }
 
   @override
@@ -600,20 +586,74 @@ class _FfiMapTextureController implements MapTextureController {
   }
 
   @override
+  void setOverlayLayerProperties(
+    int overlayId,
+    String layerId, {
+    required String layerJson,
+    required String propertiesJson,
+  }) {
+    if (_disposed) throw const MapTextureDisposedException();
+    using((arena) {
+      _check(
+        mapTextureOverlaySetLayerProperties(
+          _handle,
+          overlayId,
+          layerId.toNativeUtf8(allocator: arena),
+          layerJson.toNativeUtf8(allocator: arena),
+          propertiesJson.toNativeUtf8(allocator: arena),
+        ),
+      );
+    });
+  }
+
+  @override
+  void setOverlayImage(
+    int overlayId,
+    String imageId, {
+    required Uint8List pixels,
+    required int width,
+    required int height,
+    required double pixelRatio,
+    required bool sdf,
+  }) {
+    if (_disposed) throw const MapTextureDisposedException();
+    using((arena) {
+      final bytes = arena<Uint8>(pixels.isEmpty ? 1 : pixels.length);
+      bytes.asTypedList(pixels.length).setAll(0, pixels);
+      _check(
+        mapTextureOverlaySetImage(
+          _handle,
+          overlayId,
+          imageId.toNativeUtf8(allocator: arena),
+          bytes,
+          pixels.length,
+          width,
+          height,
+          pixelRatio,
+          sdf ? 1 : 0,
+        ),
+      );
+    });
+  }
+
+  @override
+  void removeOverlayImage(int overlayId, String imageId) {
+    if (_disposed) throw const MapTextureDisposedException();
+    using((arena) {
+      _check(
+        mapTextureOverlayRemoveImage(
+          _handle,
+          overlayId,
+          imageId.toNativeUtf8(allocator: arena),
+        ),
+      );
+    });
+  }
+
+  @override
   void removeOverlay(int overlayId) {
     if (_disposed) throw const MapTextureDisposedException();
     _check(mapTextureOverlayRemove(_handle, overlayId));
-  }
-
-  void _checkOverlaySource((int, String?) result) {
-    final (status, error) = result;
-    if (status == mapTextureOk) return;
-    if (status == mapTextureErrorDisposed) {
-      throw const MapTextureDisposedException();
-    }
-    throw MapTextureException(
-      error ?? 'native call failed with status $status',
-    );
   }
 
   @override
@@ -922,6 +962,7 @@ class _FfiMapTextureController implements MapTextureController {
     final message = nativeMessage ?? '';
     final requestId = e.requestId;
     final status = e.status;
+    final id = e.id == nullptr ? '' : e.id.toDartString();
     FrameCamera? frame;
     if (type == mapTextureEventFrameDisplayed ||
         type == mapTextureEventFrameReady) {
@@ -977,6 +1018,8 @@ class _FfiMapTextureController implements MapTextureController {
         _attribution.value = List.unmodifiable(
           (jsonDecode(message) as List).cast<String>(),
         );
+      case mapTextureEventOverlayFailed:
+        _events.add(OverlayFailed(status, id, message));
     }
   }
 }

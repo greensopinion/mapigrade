@@ -2,6 +2,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mapigrade/src/mapigrade_attribution.dart';
 import 'package:mapigrade/src/mapigrade_controller.dart';
+import 'package:mapigrade/src/overlay_host.dart';
 
 import 'map/fake_map_controller.dart';
 
@@ -23,7 +24,13 @@ void main() {
   });
 
   void attach(Object owner, FakeMapController map) {
-    bindControllerWithWorld(controller, owner, (_) => null, onConflict: (_) {});
+    bindControllerWithWorld(
+      controller,
+      owner,
+      (_) => null,
+      onConflict: (_) {},
+      overlays: OverlayHost(report: (_) {}),
+    );
     setControllerMap(controller, owner, map);
   }
 

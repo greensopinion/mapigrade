@@ -13,8 +13,6 @@ class FakeMapController implements MapTextureController {
   final _readyFrames = StreamController<FrameCamera>.broadcast(sync: true);
   final styles = <String>[];
   final sizes = <Size>[];
-  final overlayLayers = <(int, String)>[];
-  final overlaySources = <(int, int)>[];
   final queries = <List<Offset>>[];
   List<Map<String, Object?>> queryResult = const [];
   FrameCamera? _ready;
@@ -92,6 +90,47 @@ class FakeMapController implements MapTextureController {
   @override
   void setHidden(bool hidden) => hiddenCalls.add(hidden);
 
+  /// The overlay calls in order, as `<name> <overlay ID>[ <item ID>]`.
+  final overlayLog = <String>[];
+
+  /// The overlay calls in order.
+  final overlayCalls = <OverlayCall>[];
+
+  /// The failure that each overlay call throws, or null.
+  Exception? overlayFailure;
+
+  void _overlay(
+    String name,
+    int overlayId, {
+    String? id,
+    String? json,
+    String? properties,
+    bool? geoJson,
+    Uint8List? data,
+    OverlayCall? from,
+  }) {
+    if (overlayFailure case final failure?) throw failure;
+    overlayLog.add(id == null ? '$name $overlayId' : '$name $overlayId $id');
+    overlayCalls.add(
+      from ??
+          OverlayCall(
+            name,
+            overlayId,
+            id: id,
+            json: json,
+            properties: properties,
+            geoJson: geoJson,
+            data: data,
+          ),
+    );
+  }
+
+  /// The calls with [name], in order.
+  List<OverlayCall> overlayCallsOf(String name) => [
+    for (final call in overlayCalls)
+      if (call.name == name) call,
+  ];
+
   @override
   void setOverlayLayers(
     int overlayId, {
@@ -100,29 +139,85 @@ class FakeMapController implements MapTextureController {
     String? belowLayerId,
     required int orderChild,
     required int orderSeq,
-  }) => overlayLayers.add((overlayId, layersJson));
+  }) => _overlay(
+    'set_layers',
+    overlayId,
+    from: OverlayCall(
+      'set_layers',
+      overlayId,
+      json: layersJson,
+      placementKind: placementKind,
+      below: belowLayerId,
+      child: orderChild,
+      seq: orderSeq,
+    ),
+  );
 
   @override
   void setOverlaySource(
     int overlayId,
-    int sourceIndex,
-    Uint8List geoJson, {
-    required bool lineMetrics,
-  }) => overlaySources.add((overlayId, sourceIndex));
+    String sourceId, {
+    required String sourceJson,
+    required bool geoJson,
+    Uint8List? data,
+  }) => _overlay(
+    'set_source',
+    overlayId,
+    id: sourceId,
+    json: sourceJson,
+    geoJson: geoJson,
+    data: data,
+  );
 
   @override
-  Future<void> setOverlaySourceInBackground(
+  void removeOverlaySource(int overlayId, String sourceId) =>
+      _overlay('remove_source', overlayId, id: sourceId);
+
+  @override
+  void setOverlayLayerProperties(
     int overlayId,
-    int sourceIndex,
-    Uint8List Function() encode, {
-    required bool lineMetrics,
-  }) async => overlaySources.add((overlayId, sourceIndex));
+    String layerId, {
+    required String layerJson,
+    required String propertiesJson,
+  }) => _overlay(
+    'set_layer_properties',
+    overlayId,
+    id: layerId,
+    json: layerJson,
+    properties: propertiesJson,
+  );
 
   @override
-  void removeOverlay(int overlayId) {}
+  void setOverlayImage(
+    int overlayId,
+    String imageId, {
+    required Uint8List pixels,
+    required int width,
+    required int height,
+    required double pixelRatio,
+    required bool sdf,
+  }) => _overlay(
+    'set_image',
+    overlayId,
+    id: imageId,
+    from: OverlayCall(
+      'set_image',
+      overlayId,
+      id: imageId,
+      data: pixels,
+      width: width,
+      height: height,
+      pixelRatio: pixelRatio,
+      sdf: sdf,
+    ),
+  );
 
   @override
-  void removeOverlaySource(int overlayId, int sourceIndex) {}
+  void removeOverlayImage(int overlayId, String imageId) =>
+      _overlay('remove_image', overlayId, id: imageId);
+
+  @override
+  void removeOverlay(int overlayId) => _overlay('remove', overlayId);
 
   @override
   Future<List<Map<String, Object?>>> queryRenderedFeatures(
@@ -261,6 +356,50 @@ class FakeMapController implements MapTextureController {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// One overlay call that a [FakeMapController] received.
+class OverlayCall {
+  OverlayCall(
+    this.name,
+    this.overlayId, {
+    this.id,
+    this.json,
+    this.properties,
+    this.geoJson,
+    this.data,
+    this.placementKind,
+    this.below,
+    this.child,
+    this.seq,
+    this.width,
+    this.height,
+    this.pixelRatio,
+    this.sdf,
+  });
+
+  /// The call without `map_texture_overlay_`, such as `set_source`.
+  final String name;
+  final int overlayId;
+
+  /// The source, layer or image ID.
+  final String? id;
+
+  /// The source JSON, the layers JSON or the layer JSON.
+  final String? json;
+  final String? properties;
+  final bool? geoJson;
+
+  /// The GeoJSON data or the pixels.
+  final Uint8List? data;
+  final int? placementKind;
+  final String? below;
+  final int? child;
+  final int? seq;
+  final int? width;
+  final int? height;
+  final double? pixelRatio;
+  final bool? sdf;
 }
 
 /// A frame with [camera] fields, the [source] of its camera, and the map

@@ -5,6 +5,8 @@
 // changes it once.
 //
 //   cd packages/test_harness && flutter test integration_test/attribution_test.dart -d macos
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart' as fm;
@@ -136,6 +138,94 @@ void main() {
     tester,
   ) async {
     await _reportsAndSwitches(tester, _mapigradeMap);
+  });
+
+  // Scenarios "Style overlay with an attributed raster source" and "Style
+  // overlay GeoJSON data changes" (add-style-overlay change).
+  testWidgets('a style overlay with an attributed raster source adds its '
+      'attribution, and new GeoJSON data notifies nobody', (tester) async {
+    // Answers every tile request with 404, which MapLibre takes as a tile
+    // without content.
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    server.listen((request) {
+      request.response.statusCode = HttpStatus.notFound;
+      request.response.close().ignore();
+    });
+    const radar = MapigradeAttribution('© Example Radar');
+    final controller = MapigradeController();
+    final errors = <MapigradeException>[];
+    var notifications = 0;
+    controller.attribution.addListener(() => notifications++);
+
+    MapigradeStyleOverlay points(double longitude) => MapigradeStyleOverlay(
+      sources: {
+        'points': OverlaySource.geoJsonMap({
+          'type': 'Feature',
+          'geometry': {
+            'type': 'Point',
+            'coordinates': [longitude, 0],
+          },
+          'properties': <String, Object?>{},
+        }),
+      },
+      layers: const [
+        {'id': 'points-circle', 'type': 'circle', 'source': 'points'},
+      ],
+    );
+    final radarOverlay = MapigradeStyleOverlay(
+      sources: {
+        'radar': OverlaySource.json({
+          'type': 'raster',
+          'tiles': ['http://127.0.0.1:${server.port}/{z}/{x}/{y}.png'],
+          'tileSize': 256,
+          'attribution': '&copy; Example Radar',
+        }),
+      },
+      layers: const [
+        {'id': 'radar-raster', 'type': 'raster', 'source': 'radar'},
+      ],
+    );
+    Widget app(List<Widget> children) => MaterialApp(
+      home: SizedBox(
+        width: 360,
+        height: 280,
+        child: MapigradeMap(
+          style: const StyleSource.url(_styleB),
+          initialCamera: _initial,
+          controller: controller,
+          onError: errors.add,
+          children: children,
+        ),
+      ),
+    );
+
+    await tester.pumpWidget(app([points(0)]));
+    await _until(
+      tester,
+      () => listEquals(controller.attribution.value, _entriesB),
+      "the style's attribution",
+    );
+    await _pumpFor(tester, const Duration(seconds: 1));
+    final beforeData = notifications;
+    await tester.pumpWidget(app([points(1)]));
+    await _pumpFor(tester, const Duration(seconds: 1));
+    expect(notifications, beforeData);
+
+    await tester.pumpWidget(app([points(1), radarOverlay]));
+    await _until(
+      tester,
+      () => _sameEntries(controller.attribution.value, [..._entriesB, radar]),
+      "the raster source's attribution",
+    );
+
+    await tester.pumpWidget(app([points(1)]));
+    await _until(
+      tester,
+      () => listEquals(controller.attribution.value, _entriesB),
+      'the attribution without the raster source',
+    );
+    expect(errors, isEmpty);
   });
 
   testWidgets('a MapigradeLayer reports the attribution and its change', (

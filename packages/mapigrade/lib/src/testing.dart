@@ -17,6 +17,7 @@ export 'texture/map_texture_controller.dart'
         MapTextureDisposedException,
         MapTextureException,
         MapTextureStats,
+        OverlayFailed,
         RenderError,
         StyleLoaded;
 export 'map/mapigrade_frame.dart' show MapigradeFrameInternals;

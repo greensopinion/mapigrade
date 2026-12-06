@@ -501,13 +501,40 @@ mln_status test_mln_map_set_style_json(mln_map map, mln_buffer_view json,
   return mln_map_set_style_json(map, json, completion, out_diagnostic);
 }
 
-mln_status test_mln_map_add_geo_json_source(
-    mln_map map, mln_buffer_view source_id,
-    const mln_geo_json_source_options* options, mln_buffer_view attribution,
-    const mln_completion* completion, mln_diagnostic* out_diagnostic) {
-  RecordStyleCall("mln_map_add_geo_json_source", source_id);
-  return mln_map_add_geo_json_source(map, source_id, options, attribution,
-                                     completion, out_diagnostic);
+mln_status test_mln_map_add_style_source_json(mln_map map,
+                                              mln_buffer_view source_id,
+                                              mln_buffer_view source_json,
+                                              const mln_completion* completion,
+                                              mln_diagnostic* out_diagnostic) {
+  RecordStyleCall("mln_map_add_style_source_json", source_id);
+  return mln_map_add_style_source_json(map, source_id, source_json, completion,
+                                       out_diagnostic);
+}
+
+mln_status test_mln_map_set_style_image(
+    mln_map map, mln_buffer_view image_id,
+    const mln_premultiplied_rgba8_image* image,
+    const mln_style_image_options* options, const mln_completion* completion,
+    mln_diagnostic* out_diagnostic) {
+  RecordStyleCall("mln_map_set_style_image", image_id);
+  return mln_map_set_style_image(map, image_id, image, options, completion,
+                                 out_diagnostic);
+}
+
+mln_status test_mln_map_remove_style_image(mln_map map, mln_buffer_view image_id,
+                                           const mln_completion* completion,
+                                           mln_diagnostic* out_diagnostic) {
+  RecordStyleCall("mln_map_remove_style_image", image_id);
+  return mln_map_remove_style_image(map, image_id, completion, out_diagnostic);
+}
+
+mln_status test_mln_map_set_style_layer_property(
+    mln_map map, mln_buffer_view layer_id, mln_buffer_view property_name,
+    mln_buffer_view value, const mln_completion* completion,
+    mln_diagnostic* out_diagnostic) {
+  RecordStyleCall("mln_map_set_style_layer_property", layer_id, property_name);
+  return mln_map_set_style_layer_property(map, layer_id, property_name, value,
+                                          completion, out_diagnostic);
 }
 
 mln_status test_mln_map_set_geo_json_source_data(

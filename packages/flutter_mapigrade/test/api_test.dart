@@ -41,6 +41,11 @@ const expectedNames = {
   'MapigradePolyline',
   'MapigradePolylineLayer',
   'OverlayPlacement',
+  'MapigradeStyleOverlay',
+  'OverlaySource',
+  'OverlayStyleImage',
+  'MapigradeOverlayException',
+  'MapigradeOverlayFailure',
   'StyleSource',
 };
 

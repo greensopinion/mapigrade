@@ -46,7 +46,14 @@ constexpr mln_runtime_event_flags kMapEventMask =
     MLN_RUNTIME_EVENT_FLAG_MAP_LOADING_FAILED |
     MLN_RUNTIME_EVENT_FLAG_MAP_RENDER_ERROR | MLN_RUNTIME_EVENT_FLAG_MAP_IDLE |
     MLN_RUNTIME_EVENT_FLAG_MAP_GLYPHS_ERROR |
-    MLN_RUNTIME_EVENT_FLAG_MAP_SOURCE_CHANGED;
+    MLN_RUNTIME_EVENT_FLAG_MAP_SOURCE_CHANGED |
+    // The sprites of a style load (design D334) and failed tiles of overlay
+    // sources (D341).
+    MLN_RUNTIME_EVENT_FLAG_MAP_LOADING_STARTED |
+    MLN_RUNTIME_EVENT_FLAG_MAP_SPRITE_REQUESTED |
+    MLN_RUNTIME_EVENT_FLAG_MAP_SPRITE_LOADED |
+    MLN_RUNTIME_EVENT_FLAG_MAP_SPRITE_ERROR |
+    MLN_RUNTIME_EVENT_FLAG_MAP_TILE_ACTION;
 // A map that owns its camera also follows its camera changes (design D243).
 constexpr mln_runtime_event_flags kOwnedCameraEventMask =
     kMapEventMask | MLN_RUNTIME_EVENT_FLAG_MAP_CAMERA_WILL_CHANGE |
@@ -623,30 +630,8 @@ void MapTexture::StyleProperty(bool set, StyleCommand style) {
   Signal();
 }
 
-void MapTexture::OverlaySetSource(int64_t id, int32_t source_index,
-                                  int32_t source_options,
-                                  GeoJsonText data) {
-  commands_.Push(
-      Command::OverlaySetSource(id, source_index, source_options, std::move(data)));
-  Signal();
-}
-
-void MapTexture::OverlayRemoveSource(int64_t id, int32_t source_index) {
-  commands_.Push(Command::OverlayRemoveSource(id, source_index));
-  Signal();
-}
-
-void MapTexture::OverlaySetLayers(int64_t id, std::vector<std::string> layers,
-                                  std::vector<int32_t> layer_sources,
-                                  Placement placement, OrderKey order) {
-  commands_.Push(Command::OverlaySetLayers(id, std::move(layers),
-                                           std::move(layer_sources),
-                                           std::move(placement), order));
-  Signal();
-}
-
-void MapTexture::OverlayRemove(int64_t id) {
-  commands_.Push(Command::OverlayRemove(id));
+void MapTexture::OverlayCommand(Command command) {
+  commands_.Push(std::move(command));
   Signal();
 }
 
@@ -1044,14 +1029,18 @@ bool MapTexture::AtRest() {
   bool queued = commands_.HasWork() ||
                 cameras_completed_.load() < cameras_submitted_ ||
                 !feature_state_fence_.Settled() ||
-                overlay_state_.NeedsLayerList() ||
-                layer_list_pending_ || style_loads_.load() != style_loads_seen_ ||
+                overlay_state_.NeedsStyleLists() || style_lists_pending_ ||
+                image_checks_pending_.load() > 0 ||
+                style_loads_.load() != style_loads_seen_ ||
                 attribution_dirty_.load() || attribution_list_pending_;
   {
-    std::lock_guard lock(layer_list_mutex_);
-    if (layer_list_) queued = true;
+    std::lock_guard lock(image_checks_mutex_);
+    if (!image_checks_.empty()) queued = true;
   }
-  if (!overlay_state_.LayersSubmitted()) queued = true;
+  {
+    std::lock_guard lock(rejections_mutex_);
+    if (!rejections_.empty()) queued = true;
+  }
   {
     std::lock_guard lock(queries_mutex_);
     if (!queries_.empty()) queued = true;
@@ -1459,6 +1448,7 @@ void MapTexture::Teardown() {
 }
 
 void MapTexture::ApplyCommands(bool* stop) {
+  bool overlay_sources_changed = false;
   for (auto& command : commands_.TakeAll()) {
     switch (command.kind) {
       // Commands with a discarded completion: a style that fails to load
@@ -1496,8 +1486,15 @@ void MapTexture::ApplyCommands(bool* stop) {
       case Command::Kind::kOverlaySetSource:
       case Command::Kind::kOverlayRemoveSource:
       case Command::Kind::kOverlaySetLayers:
+      case Command::Kind::kOverlaySetLayerProperties:
+      case Command::Kind::kOverlaySetImage:
+      case Command::Kind::kOverlayRemoveImage:
       case Command::Kind::kOverlayRemove:
-        overlay_state_.Apply(command.kind, command.overlay);
+        for (const OverlayOp& op :
+             overlay_state_.Apply(command.kind, command.overlay)) {
+          PerformOverlayOp(op);
+        }
+        overlay_sources_changed = true;
         break;
       case Command::Kind::kCamera:
         ApplyCameraCommand(command.camera);
@@ -1525,6 +1522,20 @@ void MapTexture::ApplyCommands(bool* stop) {
         return;
     }
   }
+  if (overlay_sources_changed) PublishOverlaySources();
+}
+
+std::optional<SourceKind> MapTexture::OverlaySourceKind(std::string_view id) {
+  std::lock_guard lock(overlay_sources_mutex_);
+  auto it = overlay_sources_.find(std::string(id));
+  if (it == overlay_sources_.end()) return std::nullopt;
+  return it->second;
+}
+
+void MapTexture::PublishOverlaySources() {
+  auto kinds = overlay_state_.SourceKinds();
+  std::lock_guard lock(overlay_sources_mutex_);
+  overlay_sources_ = std::move(kinds);
 }
 
 void MapTexture::ApplyFeatureState(const Command& command) {
@@ -1546,6 +1557,19 @@ void MapTexture::ApplyFeatureState(const Command& command) {
 
 void MapTexture::RestoreFeatureStates() {
   for (const auto& [feature, state] : feature_states_.Entries()) {
+    FeatureStateTarget target{
+        feature.source_id,
+        feature.source_layer_id.empty()
+            ? std::nullopt
+            : std::optional<std::string>(feature.source_layer_id),
+        feature.feature_id, std::nullopt};
+    SubmitFeatureState(target, &state, true);
+  }
+}
+
+void MapTexture::RestoreFeatureStates(const std::string& source_id) {
+  for (const auto& [feature, state] : feature_states_.Entries()) {
+    if (feature.source_id != source_id) continue;
     FeatureStateTarget target{
         feature.source_id,
         feature.source_layer_id.empty()
@@ -1712,130 +1736,257 @@ void MapTexture::SyncOverlays() {
     // The style load removed every feature's state (design D249).
     RestoreFeatureStates();
   }
-  // Before the layer list, which MapLibre completed after the rejected adds.
-  std::vector<RejectedLayers> rejected;
   {
-    std::lock_guard lock(rejected_layers_mutex_);
-    rejected.swap(rejected_layers_);
+    std::lock_guard lock(sprites_mutex_);
+    overlay_state_.SetSpritesSettled(sprites_pending_.empty());
   }
-  for (const RejectedLayers& layers : rejected) {
-    if (layers.style_loads != style_loads_seen_) continue;
-    overlay_state_.LayersRejected(layers.id, layers.version);
-  }
-  std::optional<LayerList> list;
+  // Before the style's lists, which MapLibre completed after the rejected
+  // operations.
+  std::vector<OverlayRejection> rejections;
   {
-    std::lock_guard lock(layer_list_mutex_);
-    list = std::exchange(layer_list_, std::nullopt);
+    std::lock_guard lock(rejections_mutex_);
+    rejections.swap(rejections_);
   }
-  if (list) {
-    layer_list_pending_ = false;
-    if (layer_list_style_commands_ != style_commands_ ||
-        layer_list_style_loads_ != style_loads_seen_) {
-      overlay_state_.MarkDirty();
-    } else if (list->status != MLN_STATUS_OK) {
-      Emit(MAP_TEXTURE_EVENT_RENDER_ERROR,
-           StatusMessage("mln_map_list_style_layers",
-                         static_cast<mln_status>(list->status),
-                         list->diagnostic.c_str())
-               .c_str());
-    } else {
-      ReconcileOverlays(list->layers);
+  for (const OverlayRejection& rejection : rejections) {
+    if (rejection.style_loads != style_loads_seen_) continue;
+    if (!rejection.blocks ||
+        overlay_state_.Rejected(rejection.overlay_id, rejection.item_id,
+                                rejection.version)) {
+      EmitOverlayFailure(OverlayFailure::kRejected, rejection.item_id,
+                         rejection.message);
     }
   }
-  if (!layer_list_pending_ && overlay_state_.NeedsLayerList()) {
-    overlay_state_.LayerListRequested();
-    RequestLayerList();
+  std::vector<ImageCheckResult> checks;
+  {
+    std::lock_guard lock(image_checks_mutex_);
+    checks.swap(image_checks_);
+  }
+  for (const ImageCheckResult& check : checks) {
+    if (check.style_loads != style_loads_seen_) continue;
+    overlay_state_.ImageChecked(check.id, check.in_style);
+  }
+  std::optional<StyleLists> lists;
+  if (style_lists_pending_) {
+    std::lock_guard lock(style_lists_mutex_);
+    if (style_lists_.has_layers && style_lists_.has_sources) {
+      lists = std::move(style_lists_);
+      style_lists_ = {};
+    }
+  }
+  if (lists) {
+    style_lists_pending_ = false;
+    if (style_lists_style_commands_ != style_commands_ ||
+        style_lists_style_loads_ != style_loads_seen_) {
+      overlay_state_.MarkDirty();
+    } else if (lists->status != MLN_STATUS_OK) {
+      Emit(MAP_TEXTURE_EVENT_RENDER_ERROR,
+           StatusMessage(lists->what, static_cast<mln_status>(lists->status),
+                         lists->diagnostic.c_str())
+               .c_str());
+    } else {
+      for (const OverlayOp& op : overlay_state_.Plan(lists->style).ops) {
+        PerformOverlayOp(op);
+      }
+    }
+  }
+  for (const std::string& id : overlay_state_.TakeImagesToCheck()) {
+    RequestImageCheck(id);
+  }
+  if (!style_lists_pending_ && overlay_state_.NeedsStyleLists()) {
+    overlay_state_.StyleListsRequested();
+    RequestStyleLists();
   }
 }
 
-void MapTexture::RequestLayerList() {
-  mln_completion done =
-      FunctionCompletion([this](const mln_completion_result& result) {
-        LayerList list;
-        list.status = result.status;
-        if (result.status == MLN_STATUS_OK) {
-          list.layers = LayersOf(result);
-        } else {
-          list.diagnostic = std::string(ViewOf(result.diagnostic));
-        }
-        {
-          std::lock_guard lock(layer_list_mutex_);
-          layer_list_ = std::move(list);
-        }
-        Signal();
-      });
-  if (SubmitOrReport("mln_map_list_style_layers", done, [&](AsyncCall call) {
+void MapTexture::RequestStyleLists() {
+  uint64_t request = ++style_lists_request_;
+  {
+    std::lock_guard lock(style_lists_mutex_);
+    style_lists_ = {};
+  }
+  // Records the list of `what` in the lists of the request `request`, unless
+  // a later request replaced them.
+  auto completion = [this, request](const char* what, bool layers) {
+    return FunctionCompletion(
+        [this, request, what, layers](const mln_completion_result& result) {
+          {
+            std::lock_guard lock(style_lists_mutex_);
+            if (request != style_lists_request_.load()) return;
+            if (result.status != MLN_STATUS_OK) {
+              style_lists_.status = result.status;
+              style_lists_.what = what;
+              style_lists_.diagnostic = std::string(ViewOf(result.diagnostic));
+            } else if (layers) {
+              style_lists_.style.layers = LayersOf(result);
+            } else {
+              const auto* base = static_cast<const char*>(result.value);
+              for (size_t i = 0; i < result.value_count; ++i) {
+                const auto& info =
+                    *reinterpret_cast<const mln_style_source_info*>(
+                        base + i * result.value_size);
+                style_lists_.style.sources.emplace(ViewOf(info.id));
+              }
+            }
+            (layers ? style_lists_.has_layers : style_lists_.has_sources) = true;
+          }
+          Signal();
+        });
+  };
+  const char* layers = "mln_map_list_style_layers";
+  if (SubmitOrReport(layers, completion(layers, true), [&](AsyncCall call) {
         return mln_map_list_style_layers(map_, call.completion, call.diagnostic);
       }) != MLN_STATUS_OK) {
     return;
   }
-  layer_list_pending_ = true;
-  layer_list_style_commands_ = style_commands_;
-  layer_list_style_loads_ = style_loads_seen_;
+  const char* sources = "mln_map_list_style_sources";
+  if (SubmitOrReport(sources, completion(sources, false), [&](AsyncCall call) {
+        return mln_map_list_style_sources(map_, call.completion,
+                                          call.diagnostic);
+      }) != MLN_STATUS_OK) {
+    // The layer list of this request is dropped.
+    ++style_lists_request_;
+    return;
+  }
+  style_lists_pending_ = true;
+  style_lists_style_commands_ = style_commands_;
+  style_lists_style_loads_ = style_loads_seen_;
 }
 
-void MapTexture::ReconcileOverlays(const std::vector<StyleLayer>& layers) {
-  for (const OverlayOp& op : overlay_state_.Plan(layers).ops) {
-    PerformOverlayOp(op);
+void MapTexture::RequestImageCheck(const std::string& id) {
+  image_checks_pending_.fetch_add(1);
+  mln_completion done = FunctionCompletion(
+      [this, id, loads = style_loads_seen_](const mln_completion_result& result) {
+        // A lookup that fails, as while a style loads, finds no image: the
+        // style load that follows looks it up again.
+        bool in_style = result.status == MLN_STATUS_OK && result.value != nullptr;
+        {
+          std::lock_guard lock(image_checks_mutex_);
+          image_checks_.push_back({id, in_style, loads});
+        }
+        image_checks_pending_.fetch_sub(1);
+        Signal();
+      });
+  mln_diagnostic diagnostic = NewDiagnostic();
+  if (mln_map_get_style_image(map_, View(id), &done, &diagnostic) !=
+      MLN_STATUS_OK) {
+    DiscardFunctionCompletion(done);
+    image_checks_pending_.fetch_sub(1);
+    std::lock_guard lock(image_checks_mutex_);
+    image_checks_.push_back({id, false, style_loads_seen_});
   }
 }
 
+namespace {
+
+std::string OverlayFailureMessage(OverlayFailure failure, const std::string& id) {
+  switch (failure) {
+    case OverlayFailure::kIdConflict:
+      return "the style has a source, layer or image \"" + id +
+             "\", which an overlay also has";
+    case OverlayFailure::kSourceMissing:
+      return "a layer of an overlay names the source \"" + id +
+             "\", which neither the style nor an overlay has";
+    case OverlayFailure::kAnchorMissing:
+      return "the style has no layer \"" + id + "\" to place an overlay below";
+    case OverlayFailure::kRejected:
+      break;
+  }
+  return "";
+}
+
+}  // namespace
+
 void MapTexture::PerformOverlayOp(const OverlayOp& op) {
+  // Submits the call of an operation whose failure rejects the overlay.
+  auto submit = [&](const char* what, bool blocks,
+                    const std::function<mln_status(AsyncCall)>& call) {
+    mln_completion done = RejectingCompletion(what, op, blocks);
+    mln_diagnostic diagnostic = NewDiagnostic();
+    mln_status status = call({&done, &diagnostic});
+    if (status == MLN_STATUS_OK) return;
+    DiscardFunctionCompletion(done);
+    RejectOverlay({op.overlay_id, op.id, op.version, style_loads_seen_,
+                   StatusMessage((std::string(what) + " (" + op.id + ")").c_str(),
+                                 status, diagnostic.message),
+                   blocks});
+  };
   switch (op.kind) {
-    case OverlayOp::Kind::kRemoveLayer:
-      RemoveOverlayLayer(op.id);
-      return;
-    case OverlayOp::Kind::kRemoveSource:
-      RemoveOverlaySource(op.id);
-      return;
-    case OverlayOp::Kind::kReportMissingAnchor:
-      Emit(MAP_TEXTURE_EVENT_LOADING_FAILED,
-           ("the style has no layer \"" + op.id + "\" to place an overlay below")
-               .c_str());
-      return;
-    case OverlayOp::Kind::kAddSource: {
-      mln_geo_json_source_options options{};
-      options.size = sizeof(options);
-      options.fields |= MLN_GEO_JSON_SOURCE_OPTION_LINE_METRICS;
-      options.line_metrics = (op.source_options & kSourceOptionLineMetrics) != 0;
-      SubmitOrReport(
-          "mln_map_add_geo_json_source",
-          OverlayCompletion("mln_map_add_geo_json_source", op.id, false),
-          [&](AsyncCall call) {
-            return mln_map_add_geo_json_source(map_, View(op.id), &options, {},
-                                               call.completion, call.diagnostic);
-          });
+    case OverlayOp::Kind::kRemoveLayer: {
+      const char* what = "mln_map_remove_style_layer";
+      SubmitOrReport(what, OverlayCompletion(what, op.id, true),
+                     [&](AsyncCall call) {
+                       return mln_map_remove_style_layer(
+                           map_, View(op.id), call.completion, call.diagnostic);
+                     });
       return;
     }
+    case OverlayOp::Kind::kRemoveSource: {
+      const char* what = "mln_map_remove_style_source";
+      SubmitOrReport(what, OverlayCompletion(what, op.id, true),
+                     [&](AsyncCall call) {
+                       return mln_map_remove_style_source(
+                           map_, View(op.id), call.completion, call.diagnostic);
+                     });
+      attribution_dirty_.store(true);
+      return;
+    }
+    case OverlayOp::Kind::kRemoveImage: {
+      const char* what = "mln_map_remove_style_image";
+      SubmitOrReport(what, OverlayCompletion(what, op.id, true),
+                     [&](AsyncCall call) {
+                       return mln_map_remove_style_image(
+                           map_, View(op.id), call.completion, call.diagnostic);
+                     });
+      return;
+    }
+    case OverlayOp::Kind::kReport:
+      EmitOverlayFailure(op.failure, op.id,
+                         OverlayFailureMessage(op.failure, op.id));
+      return;
+    case OverlayOp::Kind::kSetImage: {
+      mln_premultiplied_rgba8_image image{};
+      image.size = sizeof(image);
+      image.width = static_cast<uint32_t>(op.image.width);
+      image.height = static_cast<uint32_t>(op.image.height);
+      image.stride = image.width * 4;
+      image.pixels = reinterpret_cast<const uint8_t*>(op.image.pixels->data());
+      image.byte_length = op.image.pixels->size();
+      mln_style_image_options options{};
+      options.size = sizeof(options);
+      options.fields =
+          MLN_STYLE_IMAGE_OPTION_PIXEL_RATIO | MLN_STYLE_IMAGE_OPTION_SDF;
+      options.pixel_ratio = op.image.pixel_ratio;
+      options.sdf = op.image.sdf;
+      submit("mln_map_set_style_image", true, [&](AsyncCall call) {
+        return mln_map_set_style_image(map_, View(op.id), &image, &options,
+                                       call.completion, call.diagnostic);
+      });
+      return;
+    }
+    case OverlayOp::Kind::kAddSource:
+      submit("mln_map_add_style_source_json", true, [&](AsyncCall call) {
+        return mln_map_add_style_source_json(map_, View(op.id), View(op.json),
+                                             call.completion, call.diagnostic);
+      });
+      attribution_dirty_.store(true);
+      return;
     // The FFI prepares the data in the background, after the commands that
     // follow (design D224).
     case OverlayOp::Kind::kSetSourceData:
-      SubmitOrReport(
-          "mln_map_set_geo_json_source_data",
-          OverlayCompletion("mln_map_set_geo_json_source_data", op.id, true),
-          [&](AsyncCall call) {
-            return mln_map_set_geo_json_source_data(map_, View(op.id),
-                                                    View(*op.data),
-                                                    call.completion, call.diagnostic);
-          });
+      submit("mln_map_set_geo_json_source_data", false, [&](AsyncCall call) {
+        return mln_map_set_geo_json_source_data(
+            map_, View(op.id), View(*op.data), call.completion, call.diagnostic);
+      });
       return;
-    case OverlayOp::Kind::kAddLayer: {
-      const char* what = "mln_map_add_style_layer_json";
-      std::function<void()> on_failure =
-          [this, rejected = RejectedLayers{op.overlay_id, op.layers_version,
-                                           style_loads_seen_}] {
-            RejectOverlayLayers(rejected);
-          };
-      mln_status status = SubmitOrReport(
-          what, OverlayCompletion(what, op.id, false, on_failure),
-          [&](AsyncCall call) {
-            return mln_map_add_style_layer_json(map_, View(op.layer_json),
-                                                View(op.before), call.completion,
-                                                call.diagnostic);
-          });
-      if (status != MLN_STATUS_OK) on_failure();
+    case OverlayOp::Kind::kRestoreFeatureState:
+      RestoreFeatureStates(op.id);
       return;
-    }
+    case OverlayOp::Kind::kAddLayer:
+      submit("mln_map_add_style_layer_json", true, [&](AsyncCall call) {
+        return mln_map_add_style_layer_json(map_, View(op.json), View(op.before),
+                                            call.completion, call.diagnostic);
+      });
+      return;
     case OverlayOp::Kind::kMoveLayer: {
       const char* what = "mln_map_move_style_layer";
       SubmitOrReport(what, OverlayCompletion(what, op.id, false),
@@ -1846,19 +1997,26 @@ void MapTexture::PerformOverlayOp(const OverlayOp& op) {
                      });
       return;
     }
+    case OverlayOp::Kind::kSetLayerProperty:
+      submit("mln_map_set_style_layer_property", true, [&](AsyncCall call) {
+        return mln_map_set_style_layer_property(
+            map_, View(op.id), View(op.name), View(op.json), call.completion,
+            call.diagnostic);
+      });
+      return;
   }
 }
 
 mln_completion MapTexture::OverlayCompletion(const char* what,
                                              const std::string& target,
-                                             bool ignore_not_found,
-                                             std::function<void()> on_failure) {
+                                             bool ignore_not_found) {
   std::string operation = std::string(what) + " (" + target + ")";
-  // A command that a later one replaced, such as data replaced by newer data
-  // or by a style load, completes with MLN_STATUS_CANCELLED.
   return FunctionCompletion([this, operation = std::move(operation),
-                             ignore_not_found, on_failure = std::move(on_failure)](
+                             ignore_not_found](
                                 const mln_completion_result& result) {
+    // A style that loads meanwhile completes the command with
+    // MLN_STATUS_CANCELLED or MLN_STATUS_INVALID_STATE; the map thread
+    // installs the overlays in it.
     if (result.status == MLN_STATUS_OK ||
         result.status == MLN_STATUS_CANCELLED ||
         (ignore_not_found && result.status == MLN_STATUS_NOT_FOUND)) {
@@ -1868,34 +2026,56 @@ mln_completion MapTexture::OverlayCompletion(const char* what,
          StatusMessage(operation.c_str(), static_cast<mln_status>(result.status),
                        std::string(ViewOf(result.diagnostic)).c_str())
              .c_str());
-    if (on_failure) on_failure();
   });
 }
 
-void MapTexture::RejectOverlayLayers(const RejectedLayers& rejected) {
+mln_completion MapTexture::RejectingCompletion(const char* what,
+                                               const OverlayOp& op,
+                                               bool blocks) {
+  // Data and properties of a source or layer that a style load removed
+  // complete with MLN_STATUS_NOT_FOUND.
+  bool ignore_not_found = op.kind == OverlayOp::Kind::kSetSourceData ||
+                          op.kind == OverlayOp::Kind::kSetLayerProperty;
+  OverlayRejection rejection{op.overlay_id, op.id, op.version,
+                             style_loads_seen_,
+                             std::string(what) + " (" + op.id + ")", blocks};
+  return FunctionCompletion([this, rejection = std::move(rejection),
+                             ignore_not_found](
+                                const mln_completion_result& result) mutable {
+    // A command that a later one replaced, such as data replaced by newer
+    // data or by a style load, completes with MLN_STATUS_CANCELLED, and a
+    // command that runs while a style loads with MLN_STATUS_INVALID_STATE.
+    // The map thread installs the overlays in the style that loads.
+    if (result.status == MLN_STATUS_OK ||
+        result.status == MLN_STATUS_CANCELLED ||
+        result.status == MLN_STATUS_INVALID_STATE ||
+        (ignore_not_found && result.status == MLN_STATUS_NOT_FOUND)) {
+      return;
+    }
+    rejection.message =
+        StatusMessage(rejection.message.c_str(),
+                      static_cast<mln_status>(result.status),
+                      std::string(ViewOf(result.diagnostic)).c_str());
+    RejectOverlay(std::move(rejection));
+  });
+}
+
+void MapTexture::RejectOverlay(OverlayRejection rejection) {
   {
-    std::lock_guard lock(rejected_layers_mutex_);
-    rejected_layers_.push_back(rejected);
+    std::lock_guard lock(rejections_mutex_);
+    rejections_.push_back(std::move(rejection));
   }
   Signal();
 }
 
-void MapTexture::RemoveOverlayLayer(const std::string& id) {
-  SubmitOrReport("mln_map_remove_style_layer",
-                 OverlayCompletion("mln_map_remove_style_layer", id, true),
-                 [&](AsyncCall call) {
-                   return mln_map_remove_style_layer(map_, View(id), call.completion,
-                                                     call.diagnostic);
-                 });
-}
-
-void MapTexture::RemoveOverlaySource(const std::string& id) {
-  SubmitOrReport("mln_map_remove_style_source",
-                 OverlayCompletion("mln_map_remove_style_source", id, true),
-                 [&](AsyncCall call) {
-                   return mln_map_remove_style_source(map_, View(id), call.completion,
-                                                      call.diagnostic);
-                 });
+void MapTexture::EmitOverlayFailure(OverlayFailure failure,
+                                    const std::string& id,
+                                    const std::string& message) {
+  Deliver(MAP_TEXTURE_EVENT_OVERLAY_FAILED, [&](map_texture_event& event) {
+    event.status = static_cast<int32_t>(failure);
+    event.id = strdup(id.c_str());
+    event.message = strdup(message.c_str());
+  });
 }
 
 std::optional<std::vector<StyleLayerInfo>>
@@ -2284,12 +2464,53 @@ void MapTexture::OnEvents(void* user_data, const mln_event_batch_view* events) {
         self->Emit(MAP_TEXTURE_EVENT_STYLE_LOADED);
         break;
       case MLN_RUNTIME_EVENT_MAP_SOURCE_CHANGED:
-        // Overlay sources have no attribution, and each update of their data
-        // raises this event.
+        // GeoJSON sources of overlays have no attribution, and each update
+        // of their data raises this event (design D343).
         if (event->payload_type == MLN_RUNTIME_EVENT_PAYLOAD_SOURCE_CHANGED &&
-            !IsOverlayId(ViewOf(event->payload.source_changed.source_id))) {
+            self->OverlaySourceKind(
+                ViewOf(event->payload.source_changed.source_id)) !=
+                SourceKind::kGeoJson) {
           self->attribution_dirty_.store(true);
           self->Signal();
+        }
+        break;
+      case MLN_RUNTIME_EVENT_MAP_LOADING_STARTED: {
+        std::lock_guard lock(self->sprites_mutex_);
+        self->sprites_pending_.clear();
+        break;
+      }
+      case MLN_RUNTIME_EVENT_MAP_SPRITE_REQUESTED:
+      case MLN_RUNTIME_EVENT_MAP_SPRITE_LOADED:
+      case MLN_RUNTIME_EVENT_MAP_SPRITE_ERROR:
+        if (event->payload_type == MLN_RUNTIME_EVENT_PAYLOAD_SPRITE) {
+          std::string id(ViewOf(event->payload.sprite.id));
+          {
+            std::lock_guard lock(self->sprites_mutex_);
+            if (event->type == MLN_RUNTIME_EVENT_MAP_SPRITE_REQUESTED) {
+              self->sprites_pending_.insert(id);
+            } else {
+              self->sprites_pending_.erase(id);
+            }
+          }
+          self->Signal();
+        }
+        break;
+      case MLN_RUNTIME_EVENT_MAP_TILE_ACTION:
+        // A failed tile of an overlay's source is a load failure (design
+        // D341). The event has no cause.
+        if (event->payload_type == MLN_RUNTIME_EVENT_PAYLOAD_TILE_ACTION &&
+            event->payload.tile_action.operation == MLN_TILE_OPERATION_ERROR) {
+          const auto& action = event->payload.tile_action;
+          std::string_view source = ViewOf(action.source_id);
+          if (self->OverlaySourceKind(source)) {
+            self->Emit(MAP_TEXTURE_EVENT_LOADING_FAILED,
+                       ("Failed to load the tile " +
+                        std::to_string(action.tile_id.canonical_z) + "/" +
+                        std::to_string(action.tile_id.canonical_x) + "/" +
+                        std::to_string(action.tile_id.canonical_y) +
+                        " of the source \"" + std::string(source) + "\"")
+                           .c_str());
+          }
         }
         break;
       case MLN_RUNTIME_EVENT_MAP_LOADING_FAILED:
