@@ -114,15 +114,8 @@ class MapTexture : public std::enable_shared_from_this<MapTexture> {
   // Overlays (design D198): the map keeps each overlay's sources, style
   // layers, placement and order key, and installs it in the loaded style and
   // again in every style loaded later (D201).
-  void OverlaySetSource(int64_t id, int32_t source_index, int32_t source_options,
-                        GeoJsonText data);
-  void OverlayRemoveSource(int64_t id, int32_t source_index);
-  // `layers` are JSON objects with the IDs OverlayLayerId(id, n), in order;
-  // `layer_sources` are the indexes of the overlay's sources they name.
-  void OverlaySetLayers(int64_t id, std::vector<std::string> layers,
-                        std::vector<int32_t> layer_sources, Placement placement,
-                        OrderKey order);
-  void OverlayRemove(int64_t id);
+  // Each queues `command`, a Command::Overlay*().
+  void OverlayCommand(Command command);
 
   // The gesture recognizer (designs D237 and D240), on any thread. Each
   // returns the FFI's status. Create fails with MLN_STATUS_INVALID_STATE when
@@ -292,33 +285,49 @@ class MapTexture : public std::enable_shared_from_this<MapTexture> {
   void RestoreFeatureStates();
   // Map thread: submits the FFI call of a kStyleSet or kStyleGet command.
   void ApplyStyleCommand(const Command& command);
-  // Map thread: notes a style load, reconciles the overlays with a layer list
-  // that has arrived, and queries the list when the overlays changed
-  // (designs D199 and D201).
+  // Map thread: notes a style load, the rejections and the image lookups
+  // that arrived, reconciles the overlays with the style's lists when both
+  // have arrived, and queries them when the overlays changed (designs D199,
+  // D201 and D334).
   void SyncOverlays();
-  void RequestLayerList();
-  // Map thread: submits the commands that install the overlays in the style,
-  // whose layers are `layers`.
-  void ReconcileOverlays(const std::vector<StyleLayer>& layers);
+  void RequestStyleLists();
+  // Map thread: looks up `id` among the style's images for the overlays.
+  void RequestImageCheck(const std::string& id);
   void PerformOverlayOp(const OverlayOp& op);
-  // A completion for an overlay command on `target` (a source or layer ID)
-  // that reports a failure as a render error naming `what` (design D203).
-  // With `ignore_not_found`, MLN_STATUS_NOT_FOUND isn't reported: removing
-  // what a style load removed already, or updating a source it removed, is
-  // no failure.
+  // Map thread: sets the stored feature state of the source `source_id`
+  // again (design D342).
+  void RestoreFeatureStates(const std::string& source_id);
+  // Map thread: publishes the kinds of the overlays' sources for OnEvents().
+  void PublishOverlaySources();
+  // Any thread: the kind of the overlay source `id`, or nothing when no
+  // overlay has it.
+  std::optional<SourceKind> OverlaySourceKind(std::string_view id);
+  // A completion for an overlay command on `target` (a source, layer or
+  // image ID) that reports a failure as a render error naming `what`
+  // (design D203). With `ignore_not_found`, MLN_STATUS_NOT_FOUND isn't
+  // reported: removing what a style load removed already, or updating a
+  // source it removed, is no failure.
   mln_completion OverlayCompletion(const char* what, const std::string& target,
-                                   bool ignore_not_found,
-                                   std::function<void()> on_failure = nullptr);
-  struct RejectedLayers {
-    int64_t id;
+                                   bool ignore_not_found);
+  // MapLibre's rejection of a source, layer or image of an overlay.
+  struct OverlayRejection {
+    int64_t overlay_id;
+    std::string item_id;
     uint64_t version;
     uint64_t style_loads;
+    std::string message;
+    // Whether the overlay isn't installed until it changes: not for GeoJSON
+    // data, which leaves the source with the data it had.
+    bool blocks;
   };
-  // Records that MapLibre rejected a layer of overlay `rejected.id`; on any
-  // thread.
-  void RejectOverlayLayers(const RejectedLayers& rejected);
-  void RemoveOverlayLayer(const std::string& id);
-  void RemoveOverlaySource(const std::string& id);
+  // A completion for the operation `what` of `op` that records a failure as
+  // a rejection of the overlay (design D341).
+  mln_completion RejectingCompletion(const char* what, const OverlayOp& op,
+                                     bool blocks = true);
+  // Records `rejection`; on any thread.
+  void RejectOverlay(OverlayRejection rejection);
+  void EmitOverlayFailure(OverlayFailure failure, const std::string& id,
+                          const std::string& message);
   void DestroySession();
   // Map thread: attaches a render session to the map at size_; returns
   // whether the attachment completed.
@@ -584,20 +593,42 @@ class MapTexture : public std::enable_shared_from_this<MapTexture> {
   uint64_t style_loads_seen_ = 0;
   // Style commands the map thread submitted.
   uint64_t style_commands_ = 0;
-  // The pending layer list query: whether there is one, and the style
-  // commands and loads at its submission, so that a list from before a style
-  // change is dropped.
-  bool layer_list_pending_ = false;
-  uint64_t layer_list_style_commands_ = 0;
-  uint64_t layer_list_style_loads_ = 0;
-  struct LayerList {
+  // The pending queries of the style's layers and sources for the overlays:
+  // whether they are pending, and the style commands and loads at their
+  // submission, so that lists from before a style change are dropped.
+  bool style_lists_pending_ = false;
+  // Counts the queries; a completion of an earlier query records nothing.
+  std::atomic<uint64_t> style_lists_request_{0};
+  uint64_t style_lists_style_commands_ = 0;
+  uint64_t style_lists_style_loads_ = 0;
+  struct StyleLists {
     int32_t status = 0;
+    const char* what = "";
     std::string diagnostic;
-    std::vector<StyleLayer> layers;
+    bool has_layers = false;
+    bool has_sources = false;
+    StyleSnapshot style;
   };
-  // Written by the query's completion, on any thread.
-  std::mutex layer_list_mutex_;
-  std::optional<LayerList> layer_list_;
+  // Written by the queries' completions, on any thread.
+  std::mutex style_lists_mutex_;
+  StyleLists style_lists_;
+  // The lookups of overlay images in the style that haven't completed, and
+  // the results that the map thread hasn't applied (design D334).
+  std::atomic<int> image_checks_pending_{0};
+  struct ImageCheckResult {
+    std::string id;
+    bool in_style;
+    uint64_t style_loads;
+  };
+  std::mutex image_checks_mutex_;
+  std::vector<ImageCheckResult> image_checks_;
+  // The sprites of the loading or loaded style that have neither loaded nor
+  // failed; OnEvents().
+  std::mutex sprites_mutex_;
+  std::set<std::string> sprites_pending_;
+  // The kind of each overlay source, for OnEvents() (designs D341 and D343).
+  std::mutex overlay_sources_mutex_;
+  std::map<std::string, SourceKind> overlay_sources_;
   // Attribution (design D325 of the add-attribution-api change). Set by
   // OnEvents() when the attribution may have changed; the map thread lists
   // the sources.
@@ -613,9 +644,9 @@ class MapTexture : public std::enable_shared_from_this<MapTexture> {
   // Written by the list's completion, on any thread.
   std::mutex attribution_list_mutex_;
   std::optional<SourceList> attribution_list_;
-  // The RejectOverlayLayers() calls that the map thread hasn't applied.
-  std::mutex rejected_layers_mutex_;
-  std::vector<RejectedLayers> rejected_layers_;
+  // The RejectOverlay() calls that the map thread hasn't applied.
+  std::mutex rejections_mutex_;
+  std::vector<OverlayRejection> rejections_;
   // The sequence number of the newest camera that a rendered frame includes,
   // and when Dart set it.
   int64_t applied_seq_ = 0;

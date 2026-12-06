@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdint>
 #include <initializer_list>
+#include <memory>
 #include <optional>
 #include <string>
 #include <utility>
@@ -302,22 +303,18 @@ inline std::optional<CameraCommand> FitCommandOf(int64_t request_id,
   return command;
 }
 
-// The layers of map_texture_overlay_set_layers(): each layer's JSON object,
-// the indexes of the sources they name in order of first use, and the
-// placement.
+// The layers and placement of map_texture_overlay_set_layers().
 struct OverlayLayers {
-  std::vector<std::string> layers;
-  std::vector<int32_t> sources;
+  std::vector<OverlayLayerSpec> layers;
   Placement placement;
 };
 
 // The layers of map_texture_overlay_set_layers(), or nothing for invalid
 // arguments: a placement kind that isn't a PlacementKind, a missing below
-// layer ID, text that isn't an array of objects, a layer whose ID isn't the
-// overlay's layer ID at its index, or a layer whose source isn't one of the
-// overlay's sources.
-inline std::optional<OverlayLayers> OverlayLayersOf(int64_t overlay_id,
-                                                    const char* layers_json,
+// layer ID, text that isn't an array of objects, a layer without an `id`
+// member that is a non-empty string, two layers with the same ID, or a
+// `source` member that isn't a string.
+inline std::optional<OverlayLayers> OverlayLayersOf(const char* layers_json,
                                                     int32_t placement_kind,
                                                     const char* below_layer_id) {
   if (layers_json == nullptr || placement_kind < 0 ||
@@ -334,19 +331,85 @@ inline std::optional<OverlayLayers> OverlayLayersOf(int64_t overlay_id,
   }
   auto layers = SplitJsonObjectArray(layers_json);
   if (!layers) return std::nullopt;
-  for (size_t i = 0; i < layers->size(); ++i) {
-    auto id = JsonStringMember((*layers)[i], "id");
-    if (!id || *id != OverlayLayerId(overlay_id, i)) return std::nullopt;
-    auto source = JsonStringMember((*layers)[i], "source");
-    auto index = source ? OverlaySourceIndex(overlay_id, *source) : std::nullopt;
-    if (!index) return std::nullopt;
-    if (std::find(out.sources.begin(), out.sources.end(), *index) ==
-        out.sources.end()) {
-      out.sources.push_back(*index);
+  for (std::string& layer : *layers) {
+    auto members = JsonObjectMembers(layer);
+    if (!members) return std::nullopt;
+    OverlayLayerSpec spec;
+    bool has_id = false;
+    for (const auto& [key, value] : *members) {
+      auto name = JsonStringValue(key);
+      if (name == "id" || name == "source") {
+        auto text = JsonStringValue(value);
+        if (!text) return std::nullopt;
+        (name == "id" ? spec.id : spec.source) = std::move(*text);
+        has_id = has_id || name == "id";
+      }
     }
+    if (!has_id || spec.id.empty()) return std::nullopt;
+    for (const OverlayLayerSpec& other : out.layers) {
+      if (other.id == spec.id) return std::nullopt;
+    }
+    spec.json = std::move(layer);
+    out.layers.push_back(std::move(spec));
   }
-  out.layers = std::move(*layers);
   return out;
+}
+
+// The properties of map_texture_overlay_set_layer_properties() as names and
+// JSON values, or nothing when `properties_json` isn't a JSON object.
+inline std::optional<std::vector<std::pair<std::string, std::string>>>
+OverlayLayerPropertiesOf(const char* properties_json) {
+  if (properties_json == nullptr) return std::nullopt;
+  auto members = JsonObjectMembers(properties_json);
+  if (!members) return std::nullopt;
+  for (auto& [key, value] : *members) {
+    auto name = JsonStringValue(key);
+    if (!name || name->empty()) return std::nullopt;
+    key = std::move(*name);
+  }
+  return members;
+}
+
+// Why the arguments of map_texture_overlay_set_source() are invalid, or null.
+inline const char* InvalidOverlaySource(const char* source_id, int32_t kind,
+                                        const char* source_json,
+                                        const uint8_t* geojson, int64_t length) {
+  if (source_id == nullptr || source_id[0] == '\0') {
+    return "the source ID is empty";
+  }
+  if (kind < 0 || kind > kLastSourceKind) return "unknown source kind";
+  if (source_json == nullptr || source_json[0] == '\0') {
+    return "the source JSON is empty";
+  }
+  if (geojson == nullptr) return length == 0 ? nullptr : "the GeoJSON is null";
+  if (static_cast<SourceKind>(kind) != SourceKind::kGeoJson) {
+    return "only a GeoJSON source takes data";
+  }
+  return length > 0 ? nullptr : "the GeoJSON is empty";
+}
+
+// The image of map_texture_overlay_set_image(), with a copy of its pixels, or
+// nothing for invalid arguments: a size that isn't positive, a number of
+// bytes other than width * height * 4, or a pixel ratio that isn't positive
+// and finite.
+inline std::optional<OverlayImage> OverlayImageOf(const uint8_t* pixels,
+                                                  int64_t length, int32_t width,
+                                                  int32_t height,
+                                                  double pixel_ratio,
+                                                  int32_t sdf) {
+  if (pixels == nullptr || width <= 0 || height <= 0 ||
+      length != static_cast<int64_t>(width) * height * 4 ||
+      !(pixel_ratio > 0) || !std::isfinite(pixel_ratio)) {
+    return std::nullopt;
+  }
+  OverlayImage image;
+  image.pixels = std::make_shared<const std::string>(
+      reinterpret_cast<const char*>(pixels), static_cast<size_t>(length));
+  image.width = width;
+  image.height = height;
+  image.pixel_ratio = static_cast<float>(pixel_ratio);
+  image.sdf = sdf != 0;
+  return image;
 }
 
 }  // namespace abi

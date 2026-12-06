@@ -12,6 +12,8 @@ export 'package:mapigrade/mapigrade.dart'
         MapigradeLoadException,
         MapigradeMetrics,
         MapigradeMetricsSnapshot,
+        MapigradeOverlayException,
+        MapigradeOverlayFailure,
         MapigradePolyline,
         MapigradePolylineLayer,
         MapigradeQueryException,
@@ -19,7 +21,10 @@ export 'package:mapigrade/mapigrade.dart'
         MapigradeStyle,
         MapigradeStyleException,
         MapigradeStyleFailure,
+        MapigradeStyleOverlay,
         OverlayPlacement,
+        OverlaySource,
+        OverlayStyleImage,
         QueriedFeature,
         StyleSource;
 

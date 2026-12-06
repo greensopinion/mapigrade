@@ -334,48 +334,114 @@ constexpr int32_t kBelowLabels = static_cast<int32_t>(PlacementKind::kBelowLabel
 constexpr int32_t kBelowLayer = static_cast<int32_t>(PlacementKind::kBelowLayer);
 constexpr int32_t kTop = static_cast<int32_t>(PlacementKind::kTop);
 
-TEST(OverlayLayersAreReadWithTheirSourcesInOrderOfFirstUse) {
+TEST(OverlayLayersAreReadWithTheirIdsAndSources) {
   const char* json =
-      R"([{"id": "mapigrade-overlay-7-0", "source": "mapigrade-overlay-7-source-2"},
-          {"id": "mapigrade-overlay-7-1", "source": "mapigrade-overlay-7-source-0"},
-          {"id": "mapigrade-overlay-7-2", "source": "mapigrade-overlay-7-source-2"}])";
-  auto layers = OverlayLayersOf(7, json, kBelowLayer, "road");
+      R"([{"id": "route-casing", "type": "line", "source": "route"},
+          {"source": "openmaptiles", "id": "water"},
+          {"id": "bg", "type": "background"}])";
+  auto layers = OverlayLayersOf(json, kBelowLayer, "road");
   CHECK(layers.has_value());
   if (!layers) return;
   CHECK(layers->layers.size() == 3);
-  CHECK((layers->sources == std::vector<int32_t>{2, 0}));
+  if (layers->layers.size() != 3) return;
+  CHECK(layers->layers[0].id == "route-casing" &&
+        layers->layers[0].source == "route" &&
+        layers->layers[0].json ==
+            R"({"id": "route-casing", "type": "line", "source": "route"})");
+  CHECK(layers->layers[1].id == "water" &&
+        layers->layers[1].source == "openmaptiles");
+  CHECK(layers->layers[2].id == "bg" && layers->layers[2].source.empty());
   CHECK(layers->placement.kind == PlacementKind::kBelowLayer &&
         layers->placement.below_layer_id == "road");
   // Other placements ignore the below layer ID.
-  auto top = OverlayLayersOf(7, "[]", kTop, "road");
+  auto top = OverlayLayersOf("[]", kTop, "road");
   CHECK(top && top->layers.empty() && top->placement.kind == PlacementKind::kTop &&
         top->placement.below_layer_id.empty());
-  auto labels = OverlayLayersOf(7, "[]", kBelowLabels, nullptr);
+  auto labels = OverlayLayersOf("[]", kBelowLabels, nullptr);
   CHECK(labels && labels->placement.kind == PlacementKind::kBelowLabels);
 }
 
 TEST(OverlayLayersRejectInvalidArguments) {
-  const char* one =
-      R"([{"id": "mapigrade-overlay-7-0", "source": "mapigrade-overlay-7-source-0"}])";
-  CHECK(OverlayLayersOf(7, one, kTop, nullptr).has_value());
-  CHECK(!OverlayLayersOf(7, nullptr, kTop, nullptr));
-  CHECK(!OverlayLayersOf(7, one, -1, nullptr));
-  CHECK(!OverlayLayersOf(7, one, map_texture::kLastPlacementKind + 1, nullptr));
-  CHECK(!OverlayLayersOf(7, one, kBelowLayer, nullptr));
-  CHECK(!OverlayLayersOf(7, one, kBelowLayer, ""));
-  CHECK(!OverlayLayersOf(7, "{}", kTop, nullptr));
-  // The ID of another overlay, of another index, or none.
-  CHECK(!OverlayLayersOf(8, one, kTop, nullptr));
-  CHECK(!OverlayLayersOf(
-      7, R"([{"id": "mapigrade-overlay-7-1", "source": "mapigrade-overlay-7-source-0"}])",
-      kTop, nullptr));
-  CHECK(!OverlayLayersOf(7, R"([{"source": "mapigrade-overlay-7-source-0"}])", kTop,
+  const char* one = R"([{"id": "a", "source": "s"}])";
+  CHECK(OverlayLayersOf(one, kTop, nullptr).has_value());
+  CHECK(!OverlayLayersOf(nullptr, kTop, nullptr));
+  CHECK(!OverlayLayersOf(one, -1, nullptr));
+  CHECK(!OverlayLayersOf(one, map_texture::kLastPlacementKind + 1, nullptr));
+  CHECK(!OverlayLayersOf(one, kBelowLayer, nullptr));
+  CHECK(!OverlayLayersOf(one, kBelowLayer, ""));
+  CHECK(!OverlayLayersOf("{}", kTop, nullptr));
+  // A layer that isn't a well-formed object.
+  CHECK(!OverlayLayersOf(R"([{"id": "a" "source": "s"}])", kTop, nullptr));
+  // No ID, an empty ID or an ID that isn't a string.
+  CHECK(!OverlayLayersOf(R"([{"source": "s"}])", kTop, nullptr));
+  CHECK(!OverlayLayersOf(R"([{"id": ""}])", kTop, nullptr));
+  CHECK(!OverlayLayersOf(R"([{"id": 7}])", kTop, nullptr));
+  // The same ID twice.
+  CHECK(!OverlayLayersOf(R"([{"id": "a"}, {"id": "b"}, {"id": "a"}])", kTop,
                          nullptr));
-  // No source, or a source of another overlay.
-  CHECK(!OverlayLayersOf(7, R"([{"id": "mapigrade-overlay-7-0"}])", kTop, nullptr));
-  CHECK(!OverlayLayersOf(
-      7, R"([{"id": "mapigrade-overlay-7-0", "source": "mapigrade-overlay-8-source-0"}])",
-      kTop, nullptr));
+  // A source that isn't a string.
+  CHECK(!OverlayLayersOf(R"([{"id": "a", "source": {"type": "geojson"}}])", kTop,
+                         nullptr));
+}
+
+TEST(OverlayLayerPropertiesAreReadAsNamesAndJsonValues) {
+  auto properties = OverlayLayerPropertiesOf(
+      R"({"line-color": "red", "filter": ["==", ["get", "a"], 1], "minzoom": 3})");
+  CHECK(properties.has_value());
+  if (!properties) return;
+  CHECK((*properties ==
+         std::vector<std::pair<std::string, std::string>>{
+             {"line-color", R"("red")"},
+             {"filter", R"(["==", ["get", "a"], 1])"},
+             {"minzoom", "3"}}));
+  auto none = OverlayLayerPropertiesOf("{}");
+  CHECK(none && none->empty());
+  CHECK(!OverlayLayerPropertiesOf(nullptr));
+  CHECK(!OverlayLayerPropertiesOf("[]"));
+  CHECK(!OverlayLayerPropertiesOf(R"({"": 1})"));
+  CHECK(!OverlayLayerPropertiesOf(R"({"a\x": 1})"));
+}
+
+TEST(OverlaySourceArgumentsAreChecked) {
+  const uint8_t data[] = {'{', '}'};
+  const int32_t json = static_cast<int32_t>(map_texture::SourceKind::kJson);
+  const int32_t geojson = static_cast<int32_t>(map_texture::SourceKind::kGeoJson);
+  CHECK(InvalidOverlaySource("s", json, "{}", nullptr, 0) == nullptr);
+  CHECK(InvalidOverlaySource("s", geojson, "{}", nullptr, 0) == nullptr);
+  CHECK(InvalidOverlaySource("s", geojson, "{}", data, 2) == nullptr);
+  CHECK(InvalidOverlaySource(nullptr, json, "{}", nullptr, 0) != nullptr);
+  CHECK(InvalidOverlaySource("", json, "{}", nullptr, 0) != nullptr);
+  CHECK(InvalidOverlaySource("s", -1, "{}", nullptr, 0) != nullptr);
+  CHECK(InvalidOverlaySource("s", map_texture::kLastSourceKind + 1, "{}", nullptr,
+                             0) != nullptr);
+  CHECK(InvalidOverlaySource("s", json, nullptr, nullptr, 0) != nullptr);
+  CHECK(InvalidOverlaySource("s", json, "", nullptr, 0) != nullptr);
+  CHECK(InvalidOverlaySource("s", geojson, "{}", nullptr, 2) != nullptr);
+  CHECK(InvalidOverlaySource("s", json, "{}", data, 2) != nullptr);
+  CHECK(InvalidOverlaySource("s", geojson, "{}", data, 0) != nullptr);
+  CHECK(InvalidOverlaySource("s", geojson, "{}", data, -1) != nullptr);
+}
+
+TEST(OverlayImageCopiesItsPixels) {
+  std::vector<uint8_t> pixels(2 * 3 * 4, 7);
+  auto image = OverlayImageOf(pixels.data(), 24, 2, 3, 2.0, 1);
+  CHECK(image.has_value());
+  if (!image) return;
+  CHECK(image->width == 2 && image->height == 3 && image->pixel_ratio == 2.0f &&
+        image->sdf);
+  CHECK(image->pixels && image->pixels->size() == 24 &&
+        (*image->pixels)[23] == 7);
+  auto plain = OverlayImageOf(pixels.data(), 24, 3, 2, 1.0, 0);
+  CHECK(plain && !plain->sdf);
+  CHECK(!OverlayImageOf(nullptr, 24, 2, 3, 1.0, 0));
+  CHECK(!OverlayImageOf(pixels.data(), 24, 0, 3, 1.0, 0));
+  CHECK(!OverlayImageOf(pixels.data(), 24, 2, 0, 1.0, 0));
+  CHECK(!OverlayImageOf(pixels.data(), 24, -2, -3, 1.0, 0));
+  CHECK(!OverlayImageOf(pixels.data(), 23, 2, 3, 1.0, 0));
+  CHECK(!OverlayImageOf(pixels.data(), 24, 2, 3, 0.0, 0));
+  CHECK(!OverlayImageOf(pixels.data(), 24, 2, 3, -1.0, 0));
+  CHECK(!OverlayImageOf(pixels.data(), 24, 2, 3, kNaN, 0));
+  CHECK(!OverlayImageOf(pixels.data(), 24, 2, 3, kInfinity, 0));
 }
 
 }  // namespace

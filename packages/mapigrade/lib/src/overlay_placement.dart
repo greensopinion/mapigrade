@@ -2,8 +2,8 @@ import 'package:flutter/foundation.dart';
 
 enum _Kind { belowLabels, belowLayer, top }
 
-/// Where an overlay that the map draws, such as a `MapigradePolylineLayer`,
-/// goes among the style's own layers.
+/// Where an overlay that the map draws, a `MapigradePolylineLayer` or a
+/// `MapigradeStyleOverlay`, goes among the style's own layers.
 @immutable
 final class OverlayPlacement {
   /// Directly above the last style layer that isn't a `symbol` layer, so that
@@ -18,8 +18,9 @@ final class OverlayPlacement {
 
   /// Directly below the style layer with the ID [id]. When the style has no
   /// such layer, the overlay is drawn above all style layers, and the map
-  /// widget reports a `MapigradeLoadException` that names [id], once for each
-  /// style load.
+  /// widget reports a `MapigradeOverlayException` with the failure
+  /// `MapigradeOverlayFailure.anchorMissing` whose `id` is [id], once for
+  /// each style load.
   const OverlayPlacement.belowLayer(String id) : this._(_Kind.belowLayer, id);
 
   /// Above all style layers.

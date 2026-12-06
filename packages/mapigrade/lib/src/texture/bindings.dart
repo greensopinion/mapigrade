@@ -30,6 +30,7 @@ const int mapTextureEventCameraTransitionEnded = 7;
 const int mapTextureEventCameraSettled = 8;
 const int mapTextureEventStyleResult = 9;
 const int mapTextureEventAttribution = 10;
+const int mapTextureEventOverlayFailed = 11;
 
 const int mapTextureStyleRoot = 0;
 const int mapTextureStyleLayer = 1;
@@ -275,6 +276,7 @@ final class MapTextureEventStruct extends Struct {
   @Int32()
   external int status;
   external MapTextureFrameViewStruct view;
+  external Pointer<Utf8> id;
 }
 
 final class MapTextureFrameStruct extends Struct {
@@ -672,15 +674,19 @@ external int mapTextureStyleGet(
   Pointer<Utf8> name,
 );
 
-/// `MAP_TEXTURE_SOURCE_LINE_METRICS` of `map_texture_overlay_set_source`.
-const mapTextureSourceLineMetrics = 1;
+/// `MAP_TEXTURE_SOURCE_JSON` of `map_texture_overlay_set_source`.
+const mapTextureSourceJson = 0;
+
+/// `MAP_TEXTURE_SOURCE_GEOJSON` of `map_texture_overlay_set_source`.
+const mapTextureSourceGeoJson = 1;
 
 @Native<
   Int32 Function(
     Int64,
     Int64,
+    Pointer<Utf8>,
     Int32,
-    Int32,
+    Pointer<Utf8>,
     Pointer<Uint8>,
     Int64,
     Pointer<Pointer<Utf8>>,
@@ -689,20 +695,21 @@ const mapTextureSourceLineMetrics = 1;
 external int mapTextureOverlaySetSource(
   int handle,
   int overlayId,
-  int sourceIndex,
-  int sourceOptions,
+  Pointer<Utf8> sourceId,
+  int kind,
+  Pointer<Utf8> sourceJson,
   Pointer<Uint8> geojson,
   int length,
   Pointer<Pointer<Utf8>> outError,
 );
 
-@Native<Int32 Function(Int64, Int64, Int32)>(
+@Native<Int32 Function(Int64, Int64, Pointer<Utf8>)>(
   symbol: 'map_texture_overlay_remove_source',
 )
 external int mapTextureOverlayRemoveSource(
   int handle,
   int overlayId,
-  int sourceIndex,
+  Pointer<Utf8> sourceId,
 );
 
 @Native<
@@ -724,6 +731,51 @@ external int mapTextureOverlaySetLayers(
   Pointer<Utf8> belowLayerId,
   int orderChild,
   int orderSeq,
+);
+
+@Native<
+  Int32 Function(Int64, Int64, Pointer<Utf8>, Pointer<Utf8>, Pointer<Utf8>)
+>(symbol: 'map_texture_overlay_set_layer_properties')
+external int mapTextureOverlaySetLayerProperties(
+  int handle,
+  int overlayId,
+  Pointer<Utf8> layerId,
+  Pointer<Utf8> layerJson,
+  Pointer<Utf8> propertiesJson,
+);
+
+@Native<
+  Int32 Function(
+    Int64,
+    Int64,
+    Pointer<Utf8>,
+    Pointer<Uint8>,
+    Int64,
+    Int32,
+    Int32,
+    Double,
+    Int32,
+  )
+>(symbol: 'map_texture_overlay_set_image')
+external int mapTextureOverlaySetImage(
+  int handle,
+  int overlayId,
+  Pointer<Utf8> imageId,
+  Pointer<Uint8> pixels,
+  int length,
+  int width,
+  int height,
+  double pixelRatio,
+  int sdf,
+);
+
+@Native<Int32 Function(Int64, Int64, Pointer<Utf8>)>(
+  symbol: 'map_texture_overlay_remove_image',
+)
+external int mapTextureOverlayRemoveImage(
+  int handle,
+  int overlayId,
+  Pointer<Utf8> imageId,
 );
 
 @Native<Int32 Function(Int64, Int64)>(symbol: 'map_texture_overlay_remove')

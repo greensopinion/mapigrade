@@ -49,6 +49,30 @@ enum {
   // a JSON array of the non-empty texts, in the order in which the map lists
   // its sources.
   MAP_TEXTURE_EVENT_ATTRIBUTION = 10,
+  // An overlay doesn't fit the loaded style, or MapLibre rejected a source,
+  // layer or image of it. `status` is a MAP_TEXTURE_OVERLAY_*, `id` the
+  // source, layer, image or placement layer ID concerned, and `message`
+  // describes the failure, with MapLibre's diagnostic for
+  // MAP_TEXTURE_OVERLAY_REJECTED. Each failure other than a rejection is sent
+  // once for each style load.
+  MAP_TEXTURE_EVENT_OVERLAY_FAILED = 11,
+};
+
+// Why an overlay failed.
+enum {
+  // The style has a source, layer or image with an ID of the overlay; the
+  // map adds nothing of the overlay.
+  MAP_TEXTURE_OVERLAY_ID_CONFLICT = 0,
+  // A layer of the overlay names a source that neither the style nor an
+  // overlay has; the map adds none of the overlay's layers.
+  MAP_TEXTURE_OVERLAY_SOURCE_MISSING = 1,
+  // The style has no layer with the ID of the overlay's placement; the map
+  // adds the overlay's layers above all style layers.
+  MAP_TEXTURE_OVERLAY_ANCHOR_MISSING = 2,
+  // MapLibre rejected a source, layer or image of the overlay, or the data of
+  // a GeoJSON source. Except for data, the map removes the overlay until it
+  // changes or a style loads.
+  MAP_TEXTURE_OVERLAY_REJECTED = 3,
 };
 
 // What map_texture_style_set() and map_texture_style_get() act on: a root
@@ -206,6 +230,9 @@ typedef struct map_texture_event {
   // Set for MAP_TEXTURE_EVENT_FRAME_DISPLAYED and MAP_TEXTURE_EVENT_FRAME_READY.
   // For MAP_TEXTURE_EVENT_CAMERA_SETTLED, only `view.map_update_generation`.
   map_texture_frame_view view;
+  // Set for MAP_TEXTURE_EVENT_OVERLAY_FAILED; otherwise null. UTF-8,
+  // null-terminated.
+  char* id;
 } map_texture_event;
 
 typedef void (*map_texture_event_callback)(map_texture_event* event);
@@ -547,46 +574,73 @@ MAP_TEXTURE_EXPORT int32_t map_texture_style_get(int64_t handle,
                                                  const char* layer_id,
                                                  const char* name);
 
-// Overlays: GeoJSON that the map draws with style layers of its own among the
-// style's layers, in the loaded style and in every style loaded later. An
-// overlay has GeoJSON sources, each at an index, and style layers. Its
-// sources have the IDs `mapigrade-overlay-<overlay_id>-source-<source_index>`,
-// and its style layers the IDs `mapigrade-overlay-<overlay_id>-<n>` for the
-// n-th layer of the array. An overlay is drawn once it has at least one style
-// layer and every source its style layers name.
+// Overlays: sources, style layers and style images that the map adds to the
+// loaded style and to every style loaded later. Dart chooses the overlay's ID
+// and the IDs of its sources, layers and images, which the map uses unchanged
+// in the style, and keeps the IDs of different overlays distinct. The map
+// adds an overlay's images, then its sources, then its layers. It adds the
+// layers once every source they name is a source of the overlay, of another
+// overlay, or of the style. It adds nothing of an overlay while the style has
+// a source, layer or image with one of the overlay's IDs. Failures are
+// reported as MAP_TEXTURE_EVENT_OVERLAY_FAILED, and a tile of an overlay's
+// source that fails to load as MAP_TEXTURE_EVENT_LOADING_FAILED.
 //
-// The options of a source, a bit set; they are fixed when the source is
-// added, so an option change on an index removes the source and adds it
-// again, with the overlay's layers.
-#define MAP_TEXTURE_SOURCE_LINE_METRICS 1
-// Copies the UTF-8 GeoJSON `geojson` of `length` bytes and gives it, with the
-// options `source_options`, to the overlay's source `source_index`. MapLibre
-// prepares it in the background, and reports GeoJSON it can't use as
-// MAP_TEXTURE_EVENT_RENDER_ERROR. Returns MAP_TEXTURE_ERROR_INVALID_ARGUMENT
-// for empty GeoJSON, a negative index or unknown options; then `*out_error`,
-// if non-null, is the message, to free with map_texture_string_free().
+// The kinds of a source. MAP_TEXTURE_SOURCE_JSON: `source_json` is a source
+// object of any type, and the source is removed and added again, with the
+// layers that name it, when the JSON changes. MAP_TEXTURE_SOURCE_GEOJSON:
+// `source_json` is a `geojson` source object whose `data` is an empty feature
+// collection, and the source's data is `geojson`; new data is set without
+// removing the source.
+#define MAP_TEXTURE_SOURCE_JSON 0
+#define MAP_TEXTURE_SOURCE_GEOJSON 1
+// Sets the overlay's source `source_id`. For MAP_TEXTURE_SOURCE_GEOJSON, the
+// call copies the UTF-8 GeoJSON `geojson` of `length` bytes, which MapLibre
+// prepares in the background; a null `geojson` keeps the data that the source
+// has. Returns MAP_TEXTURE_ERROR_INVALID_ARGUMENT for an empty ID or JSON, an
+// unknown kind, empty GeoJSON, or GeoJSON for MAP_TEXTURE_SOURCE_JSON; then
+// `*out_error`, if non-null, is the message, to free with
+// map_texture_string_free().
 MAP_TEXTURE_EXPORT int32_t map_texture_overlay_set_source(
-    int64_t handle, int64_t overlay_id, int32_t source_index,
-    int32_t source_options, const uint8_t* geojson, int64_t length,
+    int64_t handle, int64_t overlay_id, const char* source_id, int32_t kind,
+    const char* source_json, const uint8_t* geojson, int64_t length,
     char** out_error);
-// Removes the overlay's source `source_index`. Nothing happens when the
-// overlay has no such source.
+// Removes the overlay's source `source_id`. Nothing happens when the overlay
+// has no such source.
 MAP_TEXTURE_EXPORT int32_t map_texture_overlay_remove_source(
-    int64_t handle, int64_t overlay_id, int32_t source_index);
+    int64_t handle, int64_t overlay_id, const char* source_id);
 // Sets the overlay's style layers, placement and order key. `layers_json` is
-// a JSON array of style layer objects, in draw order, whose `id` members are
-// the layer IDs above and whose `source` members are source IDs of the
-// overlay; an array with other IDs or sources is rejected. `placement_kind`
-// is 0 for below the labels, 1 for below the style layer `below_layer_id`, 2
-// for the top. Overlays at the same place are drawn in increasing
-// (`order_child`, `order_seq`). A layer that MapLibre rejects, or a missing
-// `below_layer_id`, is reported as MAP_TEXTURE_EVENT_RENDER_ERROR or
-// MAP_TEXTURE_EVENT_LOADING_FAILED.
+// a JSON array of style layer objects, in draw order, each with an `id`
+// member; an array with a layer without one, or with two layers of the same
+// ID, is rejected. The map adds the layers whose JSON changed and moves the
+// others. `placement_kind` is 0 for below the labels, 1 for below the style
+// layer `below_layer_id`, 2 for the top. Overlays at the same place are drawn
+// in increasing (`order_child`, `order_seq`).
 MAP_TEXTURE_EXPORT int32_t map_texture_overlay_set_layers(
     int64_t handle, int64_t overlay_id, const char* layers_json,
     int32_t placement_kind, const char* below_layer_id, int64_t order_child,
     int64_t order_seq);
-// Removes the overlay's style layers and sources from the map.
+// Changes properties of the overlay's layer `layer_id` without removing it.
+// `layer_json` is the layer's new JSON object, which the map adds in later
+// styles, and `properties_json` a JSON object of the changed properties, as
+// the names of mln_map_set_style_layer_property() with their new values, or
+// null to reset one. Nothing happens when the overlay has no such layer.
+MAP_TEXTURE_EXPORT int32_t map_texture_overlay_set_layer_properties(
+    int64_t handle, int64_t overlay_id, const char* layer_id,
+    const char* layer_json, const char* properties_json);
+// Sets the overlay's style image `image_id`, and copies `pixels`:
+// premultiplied RGBA8 rows of `width` * 4 bytes from the top row down,
+// `length` bytes in all. `pixel_ratio` is the number of image pixels per
+// logical pixel, and a non-zero `sdf` makes the image a signed distance
+// field.
+MAP_TEXTURE_EXPORT int32_t map_texture_overlay_set_image(
+    int64_t handle, int64_t overlay_id, const char* image_id,
+    const uint8_t* pixels, int64_t length, int32_t width, int32_t height,
+    double pixel_ratio, int32_t sdf);
+// Removes the overlay's style image `image_id`. Nothing happens when the
+// overlay has no such image.
+MAP_TEXTURE_EXPORT int32_t map_texture_overlay_remove_image(
+    int64_t handle, int64_t overlay_id, const char* image_id);
+// Removes the overlay's style layers, sources and images from the map.
 MAP_TEXTURE_EXPORT int32_t map_texture_overlay_remove(int64_t handle,
                                                       int64_t overlay_id);
 MAP_TEXTURE_EXPORT int32_t map_texture_get_stats(int64_t handle,

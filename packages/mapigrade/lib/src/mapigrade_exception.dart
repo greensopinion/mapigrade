@@ -103,3 +103,58 @@ final class MapigradeStyleException extends MapigradeException {
   @override
   String get _typeName => 'MapigradeStyleException';
 }
+
+/// Why the map couldn't add an overlay to its style as the application gave
+/// it.
+enum MapigradeOverlayFailure {
+  /// The loaded style has a source, a layer or a sprite image with an ID of
+  /// the overlay. The map adds nothing of the overlay until a style without
+  /// that ID loads.
+  idConflict,
+
+  /// A layer of the overlay names a source that neither the loaded style nor
+  /// an overlay of the map has. The map adds none of the overlay's layers
+  /// until the source exists.
+  sourceMissing,
+
+  /// The loaded style has no layer with the ID of the overlay's
+  /// `OverlayPlacement.belowLayer`. The map draws the overlay above all
+  /// style layers.
+  anchorMissing,
+
+  /// MapLibre rejected a source, a layer or an image of the overlay. The map
+  /// draws none of the overlay's layers until the overlay changes or a style
+  /// loads.
+  rejected,
+}
+
+/// An overlay, the sources, style layers and style images that a
+/// `MapigradeStyleOverlay` or a `MapigradePolylineLayer` adds to the style of
+/// a map, doesn't fit the loaded style, or MapLibre rejected it. The map
+/// reports it once for each style load.
+final class MapigradeOverlayException extends MapigradeException {
+  /// A failure of kind [failure] that concerns [id], with [message].
+  const MapigradeOverlayException(this.failure, this.id, super.message);
+
+  /// Why the map couldn't add the overlay.
+  final MapigradeOverlayFailure failure;
+
+  /// The ID of the source, layer, image or placement layer concerned.
+  final String id;
+
+  @override
+  bool operator ==(Object other) =>
+      other is MapigradeOverlayException &&
+      other.failure == failure &&
+      other.id == id &&
+      other.message == message;
+
+  @override
+  int get hashCode => Object.hash(runtimeType, failure, id, message);
+
+  @override
+  String toString() => 'MapigradeOverlayException(${failure.name}): $message';
+
+  @override
+  String get _typeName => 'MapigradeOverlayException';
+}

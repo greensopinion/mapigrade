@@ -3,6 +3,9 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mapigrade/src/mapigrade_controller.dart';
 import 'package:mapigrade/src/mapigrade_exception.dart';
+import 'package:mapigrade/src/overlay_host.dart';
+import 'package:mapigrade/src/overlay_placement.dart';
+import 'package:mapigrade/src/style_overlay/overlay_source.dart';
 import 'package:mapigrade/src/texture/map_texture_controller.dart';
 
 import 'map/fake_map_controller.dart';
@@ -11,7 +14,13 @@ import 'map/fake_map_controller.dart';
 MapigradeController attached(FakeMapController map) {
   final controller = MapigradeController();
   final owner = Object();
-  bindControllerWithWorld(controller, owner, (_) => null, onConflict: (_) {});
+  bindControllerWithWorld(
+    controller,
+    owner,
+    (_) => null,
+    onConflict: (_) {},
+    overlays: OverlayHost(report: (_) {}),
+  );
   setControllerMap(controller, owner, map);
   return controller;
 }
@@ -186,11 +195,62 @@ void main() {
         style.setLayerProperty('mapigrade-overlay-1-0', 'visibility', 1),
         throwsArgumentError,
       );
+      expect(map.styleCalls, isEmpty);
+    });
+
+    test('setLayerProperty completes with an ArgumentError for a layer of an '
+        'overlay, and layerProperty reads it', () async {
+      final map = FakeMapController();
+      final host = OverlayHost(report: (_) {});
+      final controller = MapigradeController();
+      final owner = Object();
+      bindControllerWithWorld(
+        controller,
+        owner,
+        (_) => null,
+        onConflict: (_) {},
+        overlays: host,
+      );
+      setControllerMap(controller, owner, map);
+      host
+          .register(childIndex: 0)
+          .update(
+            sources: {'route': OverlaySource.geoJsonText('{}')},
+            layers: [
+              {'id': 'route-line', 'type': 'line', 'source': 'route'},
+            ],
+            placement: const OverlayPlacement.belowLabels(),
+          );
+      final overlayError = throwsA(
+        isA<ArgumentError>().having(
+          (e) => e.message,
+          'message',
+          contains('belongs to an overlay'),
+        ),
+      );
+
       await expectLater(
-        style.layerProperty('mapigrade-overlay-1-0', 'visibility'),
-        throwsArgumentError,
+        controller.style.setLayerProperty('route-line', 'line-width', 2),
+        overlayError,
+      );
+      await expectLater(
+        controller.style.setLayerProperty(
+          'mapigrade-overlay-1-0',
+          'line-width',
+          2,
+        ),
+        overlayError,
       );
       expect(map.styleCalls, isEmpty);
+
+      map.onStyleCall = (_, _, _) async => 4;
+      expect(
+        await controller.style.layerProperty('route-line', 'line-width'),
+        4,
+      );
+      expect(map.styleCalls, [
+        (StyleTarget.layer, 'route-line', 'line-width', null),
+      ]);
     });
   });
 
@@ -213,6 +273,7 @@ void main() {
         owner,
         (_) => null,
         onConflict: (_) {},
+        overlays: OverlayHost(report: (_) {}),
       );
       setControllerMap(controller, owner, map);
       releaseController(controller, owner);

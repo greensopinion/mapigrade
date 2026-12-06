@@ -171,6 +171,8 @@ class _MapScreenState extends State<MapScreen>
           _error = message;
         case RenderError(:final message):
           _error = message;
+        case OverlayFailed(:final message):
+          _error = message;
         case MapIdle():
           _status = 'idle';
         // The harness's map doesn't own its camera.
