@@ -32,15 +32,15 @@
 - [x] 4.1 Add `style_overlay_test.dart` to `packages/test_harness/integration_test` with the scenarios of the `style-overlay` spec that need a map: circle position, raster source, clustered points, asset icon at 2x, SDF color, layer on a style source, casing and arrows from one source, collision, missing source, style switch, GeoJSON update without a frame lacking the layer, raster opacity animation, removal, rejected layer and its correction
 - [x] 4.2 Add the feature-state scenarios of the `feature-query` delta and the attribution scenarios of the `attribution` delta to their integration tests
 - [ ] 4.3 Run the integration tests on macOS, the iPhone 13 and the Pixel; every test passes on each, and each flaky result is root-caused and fixed before continuing
-- [ ] 4.4 Commit: the style overlay, its core changes and tests (commit 1 of D345); `api-conventions` is applied before this change
+- [x] 4.4 Commit: the style overlay, its core changes and tests (commit 1 of D345); `api-conventions` is applied before this change
 
 ## 5. MapigradePolylineLayer on MapigradeStyleOverlay
 
-- [ ] 5.1 Rebuild `MapigradePolylineLayer` on `MapigradeStyleOverlay` through an internal constructor that skips only the reserved-prefix check, with background encoding to bytes above 20,000 points (D339, D345); verify with the unchanged polyline unit tests
+- [x] 5.1 Rebuild `MapigradePolylineLayer` on `MapigradeStyleOverlay` through an internal constructor that skips only the reserved-prefix check, with background encoding to bytes above 20,000 points (D339, D345); verify with the unchanged polyline unit tests
 - [ ] 5.2 Run the unchanged polyline integration tests on macOS, the iPhone 13 and the Pixel, and the polyline benchmark on the iPhone 13; the tests pass and frame rates match the previous run within run-to-run variation
-- [ ] 5.3 Report a polyline layer's missing anchor as `MapigradeOverlayException` with `anchorMissing`, and update the polyline tests to the `polyline-layer` delta's scenarios; run them on macOS
-- [ ] 5.4 Add CHANGELOG entries to `mapigrade` and `flutter_mapigrade`: the new feature, and the **BREAKING** failure types with their migration
-- [ ] 5.5 Commit: polyline layer on the style overlay (commit 2 of D345)
+- [x] 5.3 Report a polyline layer's missing anchor as `MapigradeOverlayException` with `anchorMissing`, and update the polyline tests to the `polyline-layer` delta's scenarios; run them on macOS
+- [x] 5.4 Add CHANGELOG entries to `mapigrade` and `flutter_mapigrade`: the new feature, and the **BREAKING** failure types with their migration
+- [x] 5.5 Commit: polyline layer on the style overlay (commit 2 of D345)
 
 ## 6. Docs, example and demo
 

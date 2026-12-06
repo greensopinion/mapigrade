@@ -192,7 +192,7 @@ void main() {
         throwsArgumentError,
       );
       await expectLater(
-        style.setLayerProperty('mapigrade-overlay-1-0', 'visibility', 1),
+        style.setLayerProperty('mapigrade-polyline-1-0', 'visibility', 1),
         throwsArgumentError,
       );
       expect(map.styleCalls, isEmpty);
@@ -235,7 +235,7 @@ void main() {
       );
       await expectLater(
         controller.style.setLayerProperty(
-          'mapigrade-overlay-1-0',
+          'mapigrade-polyline-1-0',
           'line-width',
           2,
         ),

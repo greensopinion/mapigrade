@@ -14,6 +14,20 @@ import 'overlay_style_image.dart';
 /// its own overlays.
 const reservedOverlayIdPrefix = 'mapigrade-';
 
+/// A style overlay of the package's own widgets, whose IDs start with
+/// [reservedOverlayIdPrefix].
+MapigradeStyleOverlay styleOverlayWithReservedIds({
+  required Map<String, OverlaySource> sources,
+  required List<Map<String, Object?>> layers,
+  required OverlayPlacement placement,
+}) => MapigradeStyleOverlay._(
+  sources: sources,
+  layers: layers,
+  images: const {},
+  placement: placement,
+  reservedIds: true,
+);
+
 /// Sources, style layers and style images that the map of the map widget
 /// above it, such as `MapigradeMap`, adds to its style and draws among the
 /// style's own layers: a style overlay.
@@ -93,14 +107,30 @@ const reservedOverlayIdPrefix = 'mapigrade-';
 final class MapigradeStyleOverlay extends StatefulWidget {
   /// A style overlay of [sources], [layers] and [images] at [placement].
   MapigradeStyleOverlay({
+    Key? key,
+    Map<String, OverlaySource> sources = const {},
+    List<Map<String, Object?>> layers = const [],
+    Map<String, OverlayStyleImage> images = const {},
+    OverlayPlacement placement = const OverlayPlacement.belowLabels(),
+  }) : this._(
+         key: key,
+         sources: sources,
+         layers: layers,
+         images: images,
+         placement: placement,
+         reservedIds: false,
+       );
+
+  MapigradeStyleOverlay._({
     super.key,
-    this.sources = const {},
-    this.layers = const [],
-    this.images = const {},
-    this.placement = const OverlayPlacement.belowLabels(),
+    required this.sources,
+    required this.layers,
+    required this.images,
+    required this.placement,
+    required bool reservedIds,
   }) {
-    _checkIds(sources.keys, 'sources', 'source');
-    _checkIds(images.keys, 'images', 'image');
+    _checkIds(sources.keys, 'sources', 'source', reservedIds);
+    _checkIds(images.keys, 'images', 'image', reservedIds);
     final layerIds = <String>{};
     for (var i = 0; i < layers.length; i++) {
       final id = layers[i]['id'];
@@ -111,7 +141,7 @@ final class MapigradeStyleOverlay extends StatefulWidget {
           'a layer needs an "id" that is a String',
         );
       }
-      _checkIds([id], 'layers[$i]', 'layer');
+      _checkIds([id], 'layers[$i]', 'layer', reservedIds);
       if (!layerIds.add(id)) {
         throw ArgumentError.value(
           id,
@@ -122,12 +152,17 @@ final class MapigradeStyleOverlay extends StatefulWidget {
     }
   }
 
-  static void _checkIds(Iterable<String> ids, String argument, String kind) {
+  static void _checkIds(
+    Iterable<String> ids,
+    String argument,
+    String kind,
+    bool reservedIds,
+  ) {
     for (final id in ids) {
       if (id.isEmpty) {
         throw ArgumentError.value(id, argument, 'a $kind ID must not be empty');
       }
-      if (id.startsWith(reservedOverlayIdPrefix)) {
+      if (!reservedIds && id.startsWith(reservedOverlayIdPrefix)) {
         throw ArgumentError.value(
           id,
           argument,

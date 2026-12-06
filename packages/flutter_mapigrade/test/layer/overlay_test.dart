@@ -90,7 +90,7 @@ class _FakeController implements MapTextureController {
   }) {
     if (dataFailure case final failure?) throw failure;
     final source = int.parse(sourceId.split('-').last);
-    expect(sourceId, 'mapigrade-overlay-$overlayId-source-$source');
+    expect(sourceId, 'mapigrade-polyline-$overlayId-source-$source');
     expect(geoJson, isTrue);
     log.add('set_source $overlayId $source');
     this.data.add((
@@ -463,7 +463,7 @@ void main() {
       expect(fake.properties, isNotEmpty);
       expect(
         fake.properties.map((p) => p.$1),
-        everyElement(startsWith('mapigrade-overlay-1-')),
+        everyElement(startsWith('mapigrade-polyline-1-')),
       );
       expect(
         fake.properties.map((p) => p.$2),
@@ -516,11 +516,11 @@ void main() {
       final layers = jsonDecode(fake.layers.single.layersJson) as List;
       expect(
         [for (final l in layers) (l as Map)['id']],
-        ['mapigrade-overlay-1-0', 'mapigrade-overlay-1-1'],
+        ['mapigrade-polyline-1-0', 'mapigrade-polyline-1-1'],
       );
       expect(
         {for (final l in layers) (l as Map)['source']},
-        {'mapigrade-overlay-1-source-0'},
+        {'mapigrade-polyline-1-source-0'},
       );
       expect(fake.data.single.source, 0);
       expect(fake.data.single.lineMetrics, isFalse);
@@ -557,10 +557,10 @@ void main() {
       expect(
         [for (final l in layers) (l as Map)['source']],
         [
-          'mapigrade-overlay-1-source-0',
-          'mapigrade-overlay-1-source-0',
-          'mapigrade-overlay-1-source-1',
-          'mapigrade-overlay-1-source-1',
+          'mapigrade-polyline-1-source-0',
+          'mapigrade-polyline-1-source-0',
+          'mapigrade-polyline-1-source-1',
+          'mapigrade-polyline-1-source-1',
         ],
       );
 
@@ -702,7 +702,7 @@ void main() {
       fake.mapEvents.add(const OverlayFailed(3, 'x', 'rejected'));
       // The plain source of the polyline layer.
       fake.mapEvents.add(
-        const OverlayFailed(1, 'mapigrade-overlay-1-source-0', 'missing'),
+        const OverlayFailed(1, 'mapigrade-polyline-1-source-0', 'missing'),
       );
 
       expect(errors, const [
@@ -850,7 +850,7 @@ void main() {
         (jsonDecode(fake.layers.single.layersJson) as List).map(
           (l) => (l as Map)['source'],
         ),
-        everyElement('mapigrade-overlay-1-source-0'),
+        everyElement('mapigrade-polyline-1-source-0'),
       );
       expect(gates, hasLength(3));
       await release(tester, 2);

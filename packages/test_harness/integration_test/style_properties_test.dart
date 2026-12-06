@@ -375,7 +375,7 @@ void main() {
     expect(invalid.failure, MapigradeStyleFailure.invalidValue);
 
     await expectLater(
-      map.style.setLayerProperty('mapigrade-overlay-1-0', 'visibility', 'none'),
+      map.style.setLayerProperty('mapigrade-polyline-1-0', 'visibility', 'none'),
       throwsArgumentError,
     );
     await expectLater(
