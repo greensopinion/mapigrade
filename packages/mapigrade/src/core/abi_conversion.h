@@ -9,6 +9,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -229,9 +230,19 @@ inline mln_gesture_input GestureInputOf(const map_texture_gesture_input& input) 
     // The plugin never presses with MLN_GESTURE_DRAG_DEFER, so it has no
     // decision to send.
     case MLN_GESTURE_INPUT_DRAG_DECISION:
+    // The plugin waits for the double-tap interval to confirm a tap.
+    case MLN_GESTURE_INPUT_CONFIRM_TAP:
       break;
   }
   return out;
+}
+
+// Whether `message`, of an MLN_RUNTIME_EVENT_MAP_RENDER_ERROR, says that a
+// window didn't take a frame. A resize on Android closes the window that the
+// session may still draw a frame for, and the next frame goes to its
+// replacement.
+inline bool IsFailedSwap(std::string_view message) {
+  return message.starts_with("eglSwapBuffers() failed");
 }
 
 inline void GestureResultOf(const mln_gesture_result& result,

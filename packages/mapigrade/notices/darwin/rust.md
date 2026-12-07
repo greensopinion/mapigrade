@@ -1897,7 +1897,7 @@ Used by: codespan-reporting 0.13.1, fsst-rs 0.7.0, sys-locale 0.3.2, unicode-lin
 
 ## Apache License 2.0 (Apache-2.0)
 
-Used by: toml_datetime 1.1.2+spec-1.1.0, toml_edit 0.25.18+spec-1.1.0, toml_parser 1.1.5+spec-1.1.0
+Used by: toml_datetime 1.1.3+spec-1.1.0, toml_edit 0.25.18+spec-1.1.0, toml_parser 1.1.7+spec-1.1.0
 
 ```
                                  Apache License
@@ -2944,7 +2944,7 @@ limitations under the License.
 
 ## Apache License 2.0 (Apache-2.0)
 
-Used by: arrayvec 0.7.8, base64 0.22.1, bitflags 2.13.2, cfg-if 1.0.5, equivalent 1.0.3, euclid 0.22.14, flate2 1.1.11, geo-types 0.7.20, geojson 1.0.0, hash32 0.3.1, hashbrown 0.15.5, hashbrown 0.17.1, heapless 0.8.0, heck 0.5.0, indexmap 2.14.2, khronos-egl 6.0.0, lock_api 0.4.14, log 0.4.35, num-traits 0.2.19, once_cell 1.21.4, parking_lot 0.12.5, parking_lot_core 0.9.12, percent-encoding 2.3.2, png 0.18.1, robust 1.2.0, rustc-hash 1.1.0, scopeguard 1.2.0, smallvec 1.16.4, stable_deref_trait 1.2.1, syn 1.0.109, unicode-bidi 0.3.18, unicode-properties 0.1.5, unicode-width 0.2.3, unicode-xid 0.2.6
+Used by: arrayvec 0.7.8, base64 0.22.1, bitflags 2.13.2, cfg-if 1.0.5, equivalent 1.0.3, euclid 0.22.14, flate2 1.1.11, geo 0.34.0, geo-types 0.7.21, geojson 1.0.0, hash32 0.3.1, hashbrown 0.15.5, hashbrown 0.17.1, heapless 0.9.4, heck 0.5.0, indexmap 2.14.2, khronos-egl 6.0.0, lock_api 0.4.14, log 0.4.35, num-traits 0.2.19, once_cell 1.21.4, parking_lot 0.12.5, parking_lot_core 0.9.12, percent-encoding 2.3.2, png 0.18.1, robust 1.2.0, rustc-hash 1.1.0, scopeguard 1.2.0, smallvec 1.16.4, stable_deref_trait 1.2.1, syn 1.0.109, unicode-bidi 0.3.18, unicode-properties 0.1.5, unicode-width 0.2.3, unicode-xid 0.2.6
 
 ```
                               Apache License
@@ -5007,7 +5007,7 @@ third-party archives.
 
 ## Apache License 2.0 (Apache-2.0)
 
-Used by: ab_glyph_rasterizer 0.1.10, earcut 0.4.12, enum_dispatch 0.3.13, etagere 0.3.0, fast-mvt 0.8.1, fdeflate 0.3.7, geo 0.33.1, geo-index 0.4.0, geo-traits 0.3.0, half 2.7.1, i_overlay 4.5.2, image-webp 0.2.4, itoa 1.0.18, libc 0.2.191, miniz_oxide 0.8.9, miniz_oxide 0.9.1, mlt-core 0.24.0, naga 30.0.1, naga-types 30.0.1, num_enum 0.7.6, num_enum_derive 0.7.6, objc2-core-foundation 0.3.2, objc2-core-graphics 0.3.2, objc2-core-text 0.3.2, objc2-io-surface 0.3.2, objc2-metal 0.3.2, objc2-quartz-core 0.3.2, pin-project-lite 0.2.17, proc-macro2 1.0.107, quote 1.0.47, rand 0.10.3, raw-window-handle 0.6.2, rstar 0.12.2, rustc-hash 2.1.3, rustversion 1.0.23, serde 1.0.229, serde_core 1.0.229, serde_derive 1.0.229, serde_json 1.0.154, sif-itree 0.4.1, simdutf8 0.1.5, spirv 0.4.0+sdk-1.4.341.0, syn 2.0.119, syn 3.0.9, thiserror 1.0.69, thiserror 2.0.21, thiserror-impl 1.0.69, thiserror-impl 2.0.21, unicode-ident 1.0.27, usize_cast 1.1.0, wide 0.7.33
+Used by: ab_glyph_rasterizer 0.1.10, earcut 0.4.12, enum_dispatch 0.3.13, etagere 0.3.0, fast-mvt 0.8.1, fdeflate 0.3.7, geo-index 0.4.0, geo-traits 0.3.0, half 2.7.1, i_overlay 9.2.1, image-webp 0.2.4, itoa 1.0.18, libc 0.2.191, miniz_oxide 0.8.9, miniz_oxide 0.9.1, mlt-core 0.25.1, naga 30.0.1, naga-types 30.0.1, num_enum 0.7.6, num_enum_derive 0.7.6, objc2-core-foundation 0.3.2, objc2-core-graphics 0.3.2, objc2-core-text 0.3.2, objc2-io-surface 0.3.2, objc2-metal 0.3.2, objc2-quartz-core 0.3.2, pin-project-lite 0.2.17, proc-macro2 1.0.107, quote 1.0.47, rand 0.10.3, raw-window-handle 0.6.2, rstar 0.14.0, rustc-hash 2.1.3, rustversion 1.0.23, serde 1.0.229, serde_core 1.0.229, serde_derive 1.0.229, serde_json 1.0.154, sif-itree 0.4.1, simdutf8 0.1.5, spirv 0.4.0+sdk-1.4.341.0, syn 2.0.119, syn 3.0.9, thiserror 1.0.69, thiserror 2.0.21, thiserror-impl 1.0.69, thiserror-impl 2.0.21, unicode-ident 1.0.27, usize_cast 1.1.0, wide 0.7.33
 
 ```
 Apache License
@@ -5088,7 +5088,7 @@ limitations under the License.
 
 ## BSD 2-Clause "Simplified" License (BSD-2-Clause)
 
-Used by: mln-rs-builtins 0.0.23, mln-rs-engine 0.0.23, mln-rs-gfx 0.0.23, mln-rs-gl 0.0.23, mln-rs-glsl 0.0.23, mln-rs-location-puck 0.0.23, mln-rs-mtl 0.0.23, mln-rs-plugin 0.0.23, mln-rs-style 0.0.23, mln-rs-vulkan 0.0.23, mln-rs-wire 0.0.23, mln-rs-wire-derive 0.0.23
+Used by: mln-rs-builtins 0.0.24, mln-rs-engine 0.0.24, mln-rs-gfx 0.0.24, mln-rs-gl 0.0.24, mln-rs-glsl 0.0.24, mln-rs-mtl 0.0.24, mln-rs-plugin 0.0.24, mln-rs-style 0.0.24, mln-rs-style-derive 0.0.24, mln-rs-vulkan 0.0.24, mln-rs-wire 0.0.24, mln-rs-wire-derive 0.0.24
 
 ```
 BSD 2-Clause License
@@ -5123,7 +5123,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ## BSD 2-Clause "Simplified" License (BSD-2-Clause)
 
-Used by: mln-rs-c 0.0.23
+Used by: mln-rs-c 0.0.24
 
 ```
 BSD 2-Clause License
@@ -5155,7 +5155,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ## BSD 2-Clause "Simplified" License (BSD-2-Clause)
 
-Used by: mln-rs-runtime 0.0.23
+Used by: mln-rs-plugin-abi 0.0.24, mln-rs-runtime 0.0.24
 
 ```
 Copyright (c) <year> <owner> 
@@ -5260,7 +5260,7 @@ DEALINGS IN THE SOFTWARE.
 
 ## ISC License (ISC)
 
-Used by: mln-rs-style 0.0.23
+Used by: mln-rs-style 0.0.24
 
 ```
 Copyright (c) 2016, Mapbox
@@ -5324,7 +5324,7 @@ THIS SOFTWARE.
 
 ## ISC License (ISC)
 
-Used by: mln-rs-builtins 0.0.23
+Used by: mln-rs-builtins 0.0.24
 
 ```
 ISC License
@@ -5361,6 +5361,39 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
+
+```
+
+## MIT License (MIT)
+
+Used by: ordered-float 5.5.1
+
+```
+Copyright (c) 2015 Jonathan Reem
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
 
 ```
 
@@ -5724,7 +5757,7 @@ SOFTWARE.
 
 ## MIT License (MIT)
 
-Used by: i_float 1.16.0, i_shape 1.18.0
+Used by: i_float 5.0.0, i_shape 5.0.0
 
 ```
 MIT License
@@ -5753,7 +5786,7 @@ SOFTWARE.
 
 ## MIT License (MIT)
 
-Used by: i_tree 0.18.0
+Used by: i_tree 0.20.0
 
 ```
 MIT License
@@ -5782,7 +5815,7 @@ SOFTWARE.
 
 ## MIT License (MIT)
 
-Used by: block2 0.6.2, hotpath 0.32.1, hotpath-macros 0.32.1, i_key_sort 0.10.3, libm 0.2.16, objc2 0.6.5, objc2-encode 4.1.0, objc2-foundation 0.3.2, wuff 0.2.10
+Used by: block2 0.6.2, hotpath 0.33.3, hotpath-macros 0.33.3, i_key_sort 0.12.0, libm 0.2.16, objc2 0.6.5, objc2-encode 4.1.0, objc2-foundation 0.3.2, wuff 0.2.10
 
 ```
 MIT License
@@ -6071,7 +6104,7 @@ SOFTWARE.
 
 ## Unicode License v3 (Unicode-3.0)
 
-Used by: mln-rs-engine 0.0.23
+Used by: mln-rs-engine 0.0.24
 
 ```
 The Unicode tables in src/text (arabic_tables.rs, bidi_mirroring.rs) are

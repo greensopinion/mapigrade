@@ -82,11 +82,12 @@ id<MTLDevice> Device() {
 // the process.
 mln_gpu_device GpuDevice() {
   static mln_gpu_device device = [] {
-    mln_metal_device_descriptor descriptor{};
+    mln_gpu_device_descriptor descriptor{};
     descriptor.size = sizeof(descriptor);
-    descriptor.device = (__bridge void*)Device();
+    descriptor.kind = MLN_GPU_DEVICE_KIND_METAL;
+    descriptor.data.metal.device = (__bridge void*)Device();
     mln_gpu_device wrapped = MLN_HANDLE_NULL;
-    mln_gpu_device_wrap_metal(&descriptor, &wrapped, nullptr);
+    mln_gpu_device_wrap(&descriptor, &wrapped, nullptr);
     return wrapped;
   }();
   return device;
@@ -406,16 +407,19 @@ class FakeBufferTarget : public BufferRenderTarget {
   int FrameSlot(mln_acquired_frame frame, bool* out_current) override {
     mln_metal_texture_frame metal{};
     metal.size = sizeof(metal);
+    mln_acquired_frame_info info{};
+    info.size = sizeof(info);
     if (mln_acquired_frame_get_metal_texture(frame, &metal, nullptr) !=
             MLN_STATUS_OK ||
-        metal.slot >= current_.size()) {
+        mln_acquired_frame_get_info(frame, &info, nullptr) != MLN_STATUS_OK ||
+        info.slot >= current_.size()) {
       return -1;
     }
-    *out_current = metal.texture == (__bridge void*)current_[metal.slot];
+    *out_current = metal.texture == (__bridge void*)current_[info.slot];
     std::lock_guard lock(mutex);
-    if (held.count(static_cast<int>(metal.slot)) > 0) ++renders_into_held;
-    frame_slots[frame] = static_cast<int>(metal.slot);
-    return static_cast<int>(metal.slot);
+    if (held.count(static_cast<int>(info.slot)) > 0) ++renders_into_held;
+    frame_slots[frame] = static_cast<int>(info.slot);
+    return static_cast<int>(info.slot);
   }
 
   void FrameAvailable(int slot) override {

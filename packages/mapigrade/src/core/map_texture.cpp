@@ -2518,6 +2518,7 @@ void MapTexture::OnEvents(void* user_data, const mln_event_batch_view* events) {
                    message.empty() ? "map loading failed" : message.c_str());
         break;
       case MLN_RUNTIME_EVENT_MAP_RENDER_ERROR:
+        if (abi::IsFailedSwap(message)) break;
         self->Emit(MAP_TEXTURE_EVENT_RENDER_ERROR,
                    message.empty() ? "render error" : message.c_str());
         break;

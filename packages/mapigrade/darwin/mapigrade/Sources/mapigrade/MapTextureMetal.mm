@@ -268,12 +268,13 @@ class MetalRenderTarget : public BufferRenderTarget {
                     mln_render_session* out_session,
                     const AsyncCall& call) override {
     if (gpu_device_ == MLN_HANDLE_NULL) {
-      mln_metal_device_descriptor device{};
+      mln_gpu_device_descriptor device{};
       device.size = sizeof(device);
-      device.device = (__bridge void*)device_;
-      device.command_queue = (__bridge void*)queue_;
+      device.kind = MLN_GPU_DEVICE_KIND_METAL;
+      device.data.metal.device = (__bridge void*)device_;
+      device.data.metal.command_queue = (__bridge void*)queue_;
       mln_status status =
-          mln_gpu_device_wrap_metal(&device, &gpu_device_, call.diagnostic);
+          mln_gpu_device_wrap(&device, &gpu_device_, call.diagnostic);
       if (status != MLN_STATUS_OK) return status;
     }
     Ring ring{};
@@ -298,14 +299,17 @@ class MetalRenderTarget : public BufferRenderTarget {
   int FrameSlot(mln_acquired_frame frame, bool* out_current) override {
     mln_metal_texture_frame metal{};
     metal.size = sizeof(metal);
+    mln_acquired_frame_info info{};
+    info.size = sizeof(info);
     if (mln_acquired_frame_get_metal_texture(frame, &metal, nullptr) !=
             MLN_STATUS_OK ||
-        metal.slot >= kBufferCount) {
+        mln_acquired_frame_get_info(frame, &info, nullptr) != MLN_STATUS_OK ||
+        info.slot >= kBufferCount) {
       return -1;
     }
     *out_current =
-        metal.texture == (__bridge void*)current_.textures[metal.slot];
-    return static_cast<int>(metal.slot);
+        metal.texture == (__bridge void*)current_.textures[info.slot];
+    return static_cast<int>(info.slot);
   }
 
   bool CopyToBuffer(int index) override {
