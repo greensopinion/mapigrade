@@ -4,6 +4,7 @@
 #if TARGET_OS_IOS
 #import <UIKit/UIKit.h>
 #endif
+#include <dlfcn.h>
 #include <mach/mach.h>
 #include <pthread.h>
 
@@ -32,18 +33,69 @@ void RecordReleased(CVPixelBufferRef buffer) {
                          IOSurfaceGetAllocSize(surface));
 }
 
+namespace {
+
+// Whether `thread` is a worker thread of Grand Central Dispatch: the function
+// at the base of its stack is start_wqthread. Such a thread has no name, and
+// the system starts and stops it on demand. Suspends `thread` to read its
+// stack, so `thread` must not be the calling thread.
+bool IsDispatchWorker(thread_act_t thread) {
+#if defined(__arm64__)
+  if (thread_suspend(thread) != KERN_SUCCESS) return false;
+  uintptr_t base_return = 0;
+  arm_thread_state64_t state;
+  mach_msg_type_number_t state_count = ARM_THREAD_STATE64_COUNT;
+  if (thread_get_state(thread, ARM_THREAD_STATE64,
+                       reinterpret_cast<thread_state_t>(&state),
+                       &state_count) == KERN_SUCCESS) {
+    base_return = arm_thread_state64_get_lr(state);
+    uintptr_t fp = arm_thread_state64_get_fp(state);
+    for (int i = 0; i < 1024 && fp != 0; ++i) {
+      // A frame record: the caller's frame pointer and the return address.
+      uintptr_t record[2] = {};
+      vm_size_t read = 0;
+      if (vm_read_overwrite(mach_task_self(), fp, sizeof(record),
+                            reinterpret_cast<vm_address_t>(record),
+                            &read) != KERN_SUCCESS) {
+        break;
+      }
+      if (record[1] != 0) base_return = record[1];
+      if (record[0] <= fp) break;
+      fp = record[0];
+    }
+  }
+  thread_resume(thread);
+  // Without the pointer authentication bits of an arm64e return address.
+  void* address = reinterpret_cast<void*>(base_return & 0x0000007fffffffffULL);
+  Dl_info info;
+  return dladdr(address, &info) != 0 && info.dli_sname != nullptr &&
+         strcmp(info.dli_sname, "start_wqthread") == 0;
+#else
+  return false;
+#endif
+}
+
+}  // namespace
+
 extern "C" char* map_texture_process_thread_names_for_testing(void) {
   thread_act_array_t threads = nullptr;
   mach_msg_type_number_t count = 0;
   if (task_threads(mach_task_self(), &threads, &count) != KERN_SUCCESS) {
     return nullptr;
   }
+  thread_act_t self = mach_thread_self();
+  mach_port_deallocate(mach_task_self(), self);
   std::string names;
   for (mach_msg_type_number_t i = 0; i < count; ++i) {
     char name[64] = {};
     pthread_t thread = pthread_from_mach_thread_np(threads[i]);
     if (thread != nullptr) pthread_getname_np(thread, name, sizeof(name));
-    names += name;
+    if (name[0] == '\0' && threads[i] != self &&
+        IsDispatchWorker(threads[i])) {
+      names += "(dispatch worker)";
+    } else {
+      names += name;
+    }
     if (i + 1 < count) names += '\n';
     mach_port_deallocate(mach_task_self(), threads[i]);
   }

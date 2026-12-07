@@ -8,7 +8,8 @@ import 'bindings.dart';
 int processThreadCount() => mapTextureProcessThreadCount();
 
 /// The name of each thread of this process, with an empty name for a thread
-/// without one, for lifecycle tests on macOS and iOS. Empty on failure.
+/// without one, for lifecycle tests on macOS and iOS. A worker thread of Grand
+/// Central Dispatch has the name `(dispatch worker)`. Empty on failure.
 List<String> processThreadNamesForTesting() {
   final names = mapTextureProcessThreadNamesForTesting();
   if (names == nullptr) return const [];

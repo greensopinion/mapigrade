@@ -655,7 +655,8 @@ MAP_TEXTURE_EXPORT void map_texture_event_free(map_texture_event* event);
 // The number of threads in this process, for the lifecycle test.
 MAP_TEXTURE_EXPORT int32_t map_texture_process_thread_count(void);
 // For tests, on macOS and iOS: the name of each thread of this process, one per
-// line, with an empty line for a thread without a name, or null on failure.
+// line, with an empty line for a thread without a name, or null on failure. A
+// worker thread of Grand Central Dispatch has the name "(dispatch worker)".
 // Free the result with map_texture_string_free(). Not defined on Android.
 MAP_TEXTURE_EXPORT char* map_texture_process_thread_names_for_testing(void);
 
