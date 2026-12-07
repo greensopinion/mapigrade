@@ -1,3 +1,13 @@
+## 0.2.2-beta.2
+
+- This beta uses a build of MapLibre Native FFI that MapLibre didn't publish: FFI commit `6d1a5ed`, which is FFI commit `379b0bb` with mln-rs commit `5674e95`. The Android, iOS and macOS builds download it from this repository's GitHub release [`maplibre-native-ffi-6d1a5ed`](https://github.com/greensopinion/mapigrade/releases/tag/maplibre-native-ffi-6d1a5ed).
+- Fixed: on iPhones and iPads with an A9 or A10 chip, such as the iPad (5th generation), maps drew no lines or stayed blank, in 0.2.0 to 0.2.2-beta.1.
+- Maps now follow the device's network status: they start no network requests while the device is offline, and retry the waiting ones when it's online again. On Android this needs the permission `android.permission.ACCESS_NETWORK_STATE` in your app's manifest; without it, maps behave as before.
+- `onError` can now receive a `MapigradeRenderException` for a GPU error that wasn't reported before, such as one that leaves a map blank.
+- The filter of a `symbol` layer can read `["pitch"]` and `["bearing"]`, for example to display labels only while the map is tilted.
+- Fixed: icons were sometimes hidden as if they overlapped a nearby icon, when a sprite image has a `content` box.
+- Fixed: a `background-pattern` was drawn up to a quarter of a pixel out of place on Android.
+
 ## 0.2.2-beta.1
 
 - This beta uses a build of MapLibre Native FFI that MapLibre didn't publish: FFI commit `5c36fd1`, which is the FFI of release 0.202612.2 with mln-rs commit `feb4ad9`. The Android, iOS and macOS builds download it from this repository's GitHub release [`maplibre-native-ffi-5c36fd1`](https://github.com/greensopinion/mapigrade/releases/tag/maplibre-native-ffi-5c36fd1).
