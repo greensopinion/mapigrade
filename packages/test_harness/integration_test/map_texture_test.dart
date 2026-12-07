@@ -1107,7 +1107,6 @@ void main() {
       controller.loadStyleJson(server.tileStyle);
       await idle;
       await tester.pump();
-      final shown = controller.selectedFrame!;
 
       await cover(tester, controller);
       server.hold = true;
@@ -1115,6 +1114,10 @@ void main() {
       controller.setCamera(last);
       final displayed = <FrameCamera>[];
       final sub = controller.frames.listen(displayed.add);
+      // Read here, not at the idle event: a frame that finished rendering
+      // before the idle event can still be selected while the page covers the
+      // map.
+      final shown = controller.selectedFrame!;
       navigator.currentState!.pop();
       await until(
         tester,
