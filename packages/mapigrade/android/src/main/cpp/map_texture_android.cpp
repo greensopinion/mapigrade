@@ -295,13 +295,14 @@ class AndroidSurfaceTarget : public SurfaceRenderTarget {
     EGLSurface surface = window_.surface();
     if (surface == EGL_NO_SURFACE) return MLN_STATUS_NATIVE_ERROR;
     if (gpu_device_ == MLN_HANDLE_NULL) {
-      mln_open_gl_context_descriptor context{};
-      context.platform = MLN_OPEN_GL_CONTEXT_PLATFORM_EGL;
-      context.data.egl.display = display_;
-      context.data.egl.config = config_;
-      context.data.egl.share_context = context_;
+      mln_gpu_device_descriptor device{};
+      device.size = sizeof(device);
+      device.kind = MLN_GPU_DEVICE_KIND_EGL;
+      device.data.egl.display = display_;
+      device.data.egl.config = config_;
+      device.data.egl.share_context = context_;
       mln_status status =
-          mln_gpu_device_wrap_open_gl(&context, &gpu_device_, call.diagnostic);
+          mln_gpu_device_wrap(&device, &gpu_device_, call.diagnostic);
       if (status != MLN_STATUS_OK) return status;
     }
     mln_render_target target = Target(size, surface);

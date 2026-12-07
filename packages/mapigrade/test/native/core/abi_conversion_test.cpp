@@ -243,9 +243,19 @@ TEST(EachGestureInputTypeIsTranslated) {
   CHECK(decision.type == MLN_GESTURE_INPUT_DRAG_DECISION &&
         decision.data.drag_decision.id == 0 &&
         decision.data.drag_decision.drag_action == 0);
+  mln_gesture_input confirm =
+      GestureInputOf(Input(MLN_GESTURE_INPUT_CONFIRM_TAP));
+  CHECK(confirm.type == MLN_GESTURE_INPUT_CONFIRM_TAP);
   // A type that the FFI doesn't define is passed on for it to reject.
   mln_gesture_input unknown = GestureInputOf(Input(99));
   CHECK(unknown.type == 99 && unknown.data.pointer_down.id == 0);
+}
+
+TEST(OnlyAFailedSwapIsAFailedSwap) {
+  CHECK(IsFailedSwap("eglSwapBuffers() failed: An Surface argument does not "
+                     "name a valid surface"));
+  CHECK(!IsFailedSwap("Drawing LineShader failed: eglSwapBuffers() failed"));
+  CHECK(!IsFailedSwap(""));
 }
 
 TEST(GestureResultIsFlattened) {

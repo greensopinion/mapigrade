@@ -180,13 +180,13 @@ int main() {
       options.driver = MLN_RENDER_DRIVER_CALLER_GRAPHICS_THREAD;
       Waiter attached;
       mln_completion attach_done = attached.Completion();
-      mln_metal_device_descriptor device_descriptor{};
+      mln_gpu_device_descriptor device_descriptor{};
       device_descriptor.size = sizeof(device_descriptor);
-      device_descriptor.device = (__bridge void*)device;
-      status = mln_gpu_device_wrap_metal(&device_descriptor, &gpu_device,
-                                         &diagnostic);
-      Check(status == MLN_STATUS_OK, "mln_gpu_device_wrap_metal", status,
-            diagnostic);
+      device_descriptor.kind = MLN_GPU_DEVICE_KIND_METAL;
+      device_descriptor.data.metal.device = (__bridge void*)device;
+      status =
+          mln_gpu_device_wrap(&device_descriptor, &gpu_device, &diagnostic);
+      Check(status == MLN_STATUS_OK, "mln_gpu_device_wrap", status, diagnostic);
       status = mln_map_attach(map, &target, gpu_device, &options, &session,
                               &attach_done, &diagnostic);
       if (!Check(status == MLN_STATUS_OK, "mln_map_attach", status,
