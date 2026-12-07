@@ -505,11 +505,16 @@ void main() {
           ],
         ),
       );
-      await _settle(tester);
-      final p = map.frame(tester).project(const LatLng(0.0005, 0))!;
-      final c = await map.pixelAt(p);
-      expect(c[0], greaterThan(200), reason: '$c');
-      expect(c[1], lessThan(80), reason: '$c');
+      // The frame that has the polyline is displayed an unknown time after the
+      // style loads, so wait for the pixel and not for a duration.
+      var c = <int>[];
+      bool red() => c.isNotEmpty && c[0] > 200 && c[1] < 80;
+      for (var i = 0; i < 500 && !red(); ++i) {
+        await tester.pump(const Duration(milliseconds: 20));
+        final p = map.frame(tester).project(const LatLng(0.0005, 0))!;
+        c = await map.pixelAt(p);
+      }
+      expect(red(), isTrue, reason: '$c');
     });
 
     testWidgets('a feature query finds the road at its position under pitch', (
