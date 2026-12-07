@@ -33,10 +33,12 @@ List<String> subtractNames(List<String> a, List<String> b) {
   ];
 }
 
-/// Whether [name] is a thread of a pool that the Dart VM or Android starts
-/// and stops on demand, independently of the maps.
+/// Whether [name] is a thread of a pool that the Dart VM, Android or Grand
+/// Central Dispatch starts and stops on demand, independently of the maps.
 bool isPoolThread(String name) =>
-    name == 'DartWorker' || name.startsWith('binder:');
+    name == 'DartWorker' ||
+    name == '(dispatch worker)' ||
+    name.startsWith('binder:');
 
 /// The threads of the process at one time, to compare with a later census.
 class ThreadCensus {
