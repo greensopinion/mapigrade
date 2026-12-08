@@ -35,7 +35,9 @@
 # A call in which no test has finished for 8 minutes since its build finished
 # or its last test finished is stopped, and so is a call after 45 minutes
 # (D361 of the faster-ci-runs change, D368 of the
-# ci-ios-simulator-integration-tests change). After a call
+# ci-ios-simulator-integration-tests change). A call in which flutter hasn't
+# connected to the app 3 minutes after the build finished is stopped too. A
+# bundle's call that failed before a test started runs again, once. After a call
 # that failed, a file with a failed test, or with a test that hadn't finished
 # while another test of the file had passed, failed. A file in which no test
 # passed or failed, as after a crash of the app in an earlier file, runs again
@@ -64,7 +66,7 @@ fi
 run_file() {
   start_file
   test_file_command "$1" > "$2" 2>&1 &
-  local flutter_pid=$! waited=0 idle=0 finished=0 count stopped=
+  local flutter_pid=$! waited=0 idle=0 finished=0 count limit stopped=
   # The subshell's stderr is discarded, where it reports that tail was
   # stopped.
   (tail -n +1 -f "$2" | python3 -I -u "$results_tool" show) 2> /dev/null &
@@ -77,11 +79,17 @@ run_file() {
         idle=0
       fi
     fi
+    limit=480
+    if awaiting_app "$2"; then limit=180; fi
     if ((waited >= 2700)); then
       echo "The call took 45 minutes; stopping it" >&2
       stopped=1
-    elif ((idle >= 480)) && writes_results "$1"; then
-      echo "No test finished in 8 minutes after the build or the last test; stopping the call" >&2
+    elif ((idle >= limit)) && writes_results "$1"; then
+      if ((limit == 180)); then
+        echo "flutter didn't connect to the app in 3 minutes after the build; stopping the call" >&2
+      else
+        echo "No test finished in 8 minutes after the build or the last test; stopping the call" >&2
+      fi
       stopped=1
     fi
     if [[ -n $stopped ]]; then
@@ -106,6 +114,21 @@ run_file() {
 # build.
 progress_lines() {
   grep -cE '"type":"testDone"|Xcode build done\.|✓ Built ' "$1" 2> /dev/null
+}
+
+# Whether the output $1 reports a finished build, but not that flutter has
+# connected to the app. The first testDone event, of loading the test file,
+# reports the connection.
+awaiting_app() {
+  grep -qE 'Xcode build done\.|✓ Built ' "$1" 2> /dev/null \
+    && ! grep -q '"type":"testDone"' "$1"
+}
+
+# Whether the output $1 reports that a test started, loading the test file
+# excluded.
+test_started() {
+  # Not grep -q: with pipefail, the first grep's SIGPIPE would fail the pipeline.
+  [[ -n $(grep '"type":"testStart"' "$1" 2> /dev/null | grep -v '"name":"loading ') ]]
 }
 
 # The waits, in minutes, before the calls that follow an HTTP 429 response. The
@@ -204,19 +227,31 @@ run_single() {
   record_failure "$test" "$run"
 }
 
-# Runs the test files $2... as a bundle in one call, for run $1, and sorts the
-# files of a failed call by their outcome (D361).
+# Runs the test files $2... as a bundle in one call, for run $1. A call that
+# failed before a test started runs once more: one call per file would build the
+# app for each file. Sorts the files of a failed call by their outcome (D361).
 run_bundle() {
   local run=$1
   shift
-  local output="$runs_dir/bundle-$run.txt" outcome test sorted status
+  local name="bundle-$run" output outcome test sorted status
+  output="$runs_dir/$name.txt"
   echo "== bundle of $# files, run $run:" "$@"
   write_bundle "$@"
   run_file_retrying_rate_limit "$bundle_file" "$output"
   status=$?
+  if ((status != 0)) && ! test_started "$output"; then
+    echo "NO TEST STARTED: the bundle, run $run; running it again" >&2
+    save_evidence "$name-no-tests" "$output"
+    prepare_device
+    name="$name-second"
+    output="$runs_dir/$name.txt"
+    echo "== bundle of $# files, run $run (second run)"
+    run_file_retrying_rate_limit "$bundle_file" "$output"
+    status=$?
+  fi
   rm -f "$bundle_file"
   ((status == 0)) && return 0
-  save_evidence "bundle-$run" "$output"
+  save_evidence "$name" "$output"
   sorted=$(python3 -I "$results_tool" sort "$output" "$@")
   if ! grep -qvE '^passed ' <<< "$sorted"; then
     echo "The bundle's call failed, but no test file in it failed" >&2
