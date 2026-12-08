@@ -256,6 +256,13 @@ The system SHALL let Dart set the maximum size, in bytes, of the cache in which 
 - **WHEN** Dart sets a limit of -1
 - **THEN** the call fails with an error, and maps created afterwards use the value that was in effect before the call
 
+### Requirement: Display of a cached view is independent of the cache's size
+The time from a map's creation until it displays the first full frame of a view whose resources are all in the cache SHALL NOT increase with the number of resources in the cache. The first map that opens a cache file written by an earlier version of the package is excepted: it MAY take longer, once for that file.
+
+#### Scenario: Large cache and small cache
+- **WHEN** the same view, whose resources are all in the cache, is displayed by the first map of a new process once with a cache that holds at least 300 MiB of tiles and once with a cache that holds less than 10 MiB, with the same limit of 300 MiB
+- **THEN** the times from the map's creation to its first full frame, measured over repeated loads on the same device, are in the same range for both caches
+
 ### Requirement: Surface replacement and removal on Android
 On Android, when the application's Flutter activity stops, the system SHALL stop rendering into the surface whose buffers Flutter displays and release it, before the activity's stop callback returns. While the activity is stopped, the system SHALL NOT render. When the activity starts again, the system SHALL render the next frame into a new surface with the most recent camera, without recreating the map or loading its style again. After a resize, the system SHALL render the next frame into a surface of the new physical size, without recreating the map, its style or its loaded tiles. When a later resize or start replaces a surface before the system renders into it, the system SHALL NOT report a render error for the replaced surface.
 
