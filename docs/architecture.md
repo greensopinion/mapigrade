@@ -1,6 +1,6 @@
 # Architecture
 
-This document describes the implementation on macOS and iOS (Threads, Frame path), what `MapigradeMap` adds to it (`MapigradeMap`), and how Android differs from it (Android). Paths are relative to `packages/mapigrade/`.
+This document describes the implementation on macOS and iOS (Threads, Frame path), what `MapigradeMap` adds to it (`MapigradeMap`), how Android differs from it (Android), and how an app gets the native libraries (Packaging). Paths are relative to `packages/mapigrade/`.
 
 ## Threads
 
@@ -228,4 +228,28 @@ Android has six display slots, which share the one image texture (designs D133 a
 
 Flutter doesn't report when it has finished with an image, so a chosen slot becomes free when Dart has chosen three later frames (design D133). The map thread renders at most once per display refresh interval and doesn't wait for Dart's choice; a ready frame that Dart hasn't chosen is replaced by the next one (design D134).
 
-Dart finds the plugin's functions through the build hook `hook/build.dart`, which names `libmapigrade.so` as the bindings' code asset. [packaging.md](packaging.md) describes how the APK contains the libraries.
+## Packaging
+
+An app contains two native libraries: the plugin's, compiled from source in the app's build, and the MapLibre Native FFI's, which is prebuilt. `maplibre_ffi.lock` pins the FFI to an upstream release or to a build that we host (["Hosted FFI builds"](releasing.md#hosted-ffi-builds)). A local FFI build replaces the pinned one ("Build MapLibre Native FFI" in [CONTRIBUTING.md](../CONTRIBUTING.md)).
+
+### macOS and iOS
+
+`darwin/mapigrade/Package.swift` declares the FFI as a binary target, which Swift Package Manager downloads as an xcframework zip. Xcode embeds and signs `MaplibreNativeC.framework` and `mapigrade.framework` in the app.
+
+`Package.swift` declares the plugin's product as dynamic (design D303 of the dynamic-darwin-product change). Keep it dynamic: Xcode strips every global symbol from the app executable when it archives an app, so Dart's `@Native` lookup wouldn't find the `map_texture_*` functions in an archived app if they were linked into the executable. `flutter build` and `flutter run --release` don't strip these symbols, so they don't reveal the failure; the consumer build archives a macOS app and checks the framework's exports (D307). As a dynamic library, the plugin must link its own dependencies, including Flutter's framework (D304).
+
+The FFI's macOS slice is universal, and its iOS simulator slice is arm64 only. Xcode doesn't apply an app's `ARCHS` and `EXCLUDED_ARCHS` to the plugin's package targets, so simulator builds must cover the active architecture only. `flutter run` and `flutter test` build that way, but `flutter build ios --simulator` fails (D305).
+
+### Android
+
+`android/build.gradle.kts` gets the FFI library from one of three places:
+
+- a local build, when the Gradle property `mapigrade.ffiDir` names one;
+- with a release pin, the FFI's runtime AAR from Maven Central;
+- with a hosted pin, the hosted build's archives, which Gradle downloads, checks and caches while it configures the project (design D272 of the hosted-ffi-builds change).
+
+CMake compiles the plugin into `libmapigrade.so` and links it against `libmaplibre-native-c.so`; the APK contains both for each ABI. `libmapigrade.so` links the NDK's C++ runtime statically. This is safe because only the C ABI is used between the two libraries.
+
+The plugin class loads `libmapigrade.so` with `System.loadLibrary`, which doesn't make its symbols visible to `@Native`'s process lookup. The build hook `hook/build.dart` therefore declares the library as a code asset with link mode `DynamicLoadingSystem`: Flutter adds no file to the APK, and Dart's lookup by name returns the library that is already loaded (design D56 of the android-texture-vertical-slice change).
+
+The FFI sends HTTP requests through the platform's `HttpURLConnection` over JNI, so they follow the app's network security configuration, and the FFI needs no keep rules.
