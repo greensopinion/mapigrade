@@ -1,0 +1,73 @@
+# MapLibre Native FFI builds
+
+This document describes how to change the MapLibre Native FFI build that Mapigrade uses: switch the pin, make a hosted build, or build the FFI locally. Run every command from the repository root.
+
+## Release pins and hosted pins
+
+`packages/mapigrade/maplibre_ffi.lock` pins the MapLibre Native FFI in one of two ways (design D269 of the hosted-ffi-builds change):
+
+- a *release pin* names an upstream FFI release; Android builds take the FFI's runtime AAR from Maven Central;
+- a *hosted pin* names a *hosted build*: the FFI built by us at one commit, with the artifacts that an upstream release at that commit has for Apple platforms and Android, uploaded as the assets of a GitHub prerelease `maplibre-native-ffi-<short commit>` of `greensopinion/mapigrade`. Android builds download its Android archives.
+
+Only a prerelease of the packages may have a hosted pin; `ffi_pins_test.dart` fails for a stable version with one. Never replace or delete a hosted asset once a commit or a published package references it: Swift Package Manager and Gradle check the checksums in the lock, so a new build of the same commit gets a new tag (`…-2`, `…-3`).
+
+## Switch the pin
+
+```sh
+scripts/pin_ffi.sh hosted maplibre-native-ffi-<short commit>   # a hosted build
+scripts/pin_ffi.sh release v0.202612.0                         # an upstream release
+```
+
+The script writes the lock from the release's `SHA256SUMS` (and, for a hosted build, its `ffi-build.json`), writes the xcframework URL and checksum into `Package.swift`, downloads the pinned build's tarballs and `MaplibreNativeC.xcframework.zip` into `third_party/maplibre-native-ffi-release/<version or tag>/`, unpacks the framework there for the native tests, and copies the notices of the tarballs into `packages/mapigrade/notices/`. It doesn't build the FFI, so switching back to an earlier hosted build is as fast as switching to a release. When a step fails, it restores the files it changed. Then:
+
+1. Run the unit tests of both packages. On a branch with a stable version and a hosted pin, `the package can be released with its FFI pin` fails, as intended.
+2. Build the test harness for macOS, and for Android without `mapigrade.ffiDir`, so that the build uses the pinned artifacts.
+3. If you keep a local build ("Local builds"), run `scripts/build_maplibre_ffi.sh` to rebuild it at the new commit.
+4. Commit `packages/mapigrade/maplibre_ffi.lock`, `packages/mapigrade/darwin/mapigrade/Package.swift` and `packages/mapigrade/notices/` together.
+
+## Notices
+
+Commit `packages/mapigrade/notices/` with every change to `packages/mapigrade/maplibre_ffi.lock`, so that the review of an FFI update shows its changes to the notices. The package's test `test/notices/ffi_notices_test.dart` fails when the committed notices differ from those of the fetched tarballs of the pinned build. A notice that the Apple and the Android presets have with the same content is in `notices/common/`; otherwise the Apple presets' copy is in `notices/darwin/`, which only macOS and iOS builds contain, and the Android presets' copy in `notices/android/`, which only Android builds contain. When the presets of one family have different versions of a notice, such as `rust.md`, whose crates Cargo resolves per target, `scripts/copy_ffi_notices.sh` writes their merge with `scripts/merge_notices.py` (design D278). The script copies an HTML notice, such as `rust-std.html`, as its text in a `.txt` file, which `scripts/html_notice_to_text.py` writes, so that the license page shows no markup. The script copies every notice file of the tarballs, and the package lists the notice files that an app's build contains, so a release that adds or removes a notice file needs no change to the code or the tests. Review such a change in the diff of `notices/`: check that a removed notice's component is gone from the release's libraries, and what an added notice covers. To give a new notice's entry a name other than its file name, add the file to `noticeNames` in `lib/src/notices/third_party_notices.dart`.
+
+## Make a hosted build
+
+1. Set `MAPLIBRE_FFI_REPO` and `MAPLIBRE_FFI_COMMIT` in the lock. To build an mln-rs commit that the FFI commit doesn't record, first make a commit on `greensopinion/maplibre-native-ffi` that contains the FFI commit with its `third_party/mln-rs` submodule at that mln-rs commit (design D276), and set those two values to it.
+2. Run `scripts/build_hosted_ffi.sh`. It checks out the commit, builds and packages the presets of the FFI's xcframework and Android runtime with the FFI's own tasks, checks every library with `scripts/check_ffi_artifacts.sh` (exports, dependencies, `libicucore` imports, 16 KB alignment), and writes the assets and release notes into `third_party/maplibre-native-ffi-hosted/<tag>/`. It writes nothing when a check fails. A full build takes about 40 minutes on an M-series Mac, and needs the tvOS and visionOS platforms installed in Xcode, and Homebrew's `vulkan-loader` and `molten-vk` for the macOS presets' Vulkan backend, which the FFI's `.config/mise.macos.toml` lists.
+3. Create the prerelease and upload the assets:
+
+   ```sh
+   gh release create <tag> --repo greensopinion/mapigrade --prerelease \
+     --title <tag> --notes-file third_party/maplibre-native-ffi-hosted/<tag>/release-notes.md \
+     third_party/maplibre-native-ffi-hosted/<tag>/assets/*
+   ```
+
+4. Pin it, as in "Switch the pin".
+
+## Local builds
+
+The package and the repository's apps use the pinned build, so they build without a local FFI build. A local build is optional: build one to test an FFI commit that has no release or hosted build, after setting `MAPLIBRE_FFI_COMMIT` in the lock file. While it exists, the apps of the repository use it in place of the pinned build on every platform; delete `third_party/maplibre-native-ffi/` and the manifest cache (below) to use the pinned build again.
+
+```sh
+scripts/build_maplibre_ffi.sh                  # all presets, about 10 minutes
+scripts/build_maplibre_ffi.sh ios-arm64        # one preset
+```
+
+`scripts/build_maplibre_ffi.sh` builds the FFI at the commit and presets pinned in `packages/mapigrade/maplibre_ffi.lock`: the Apple presets in `MAPLIBRE_FFI_PRESETS` and the Android presets in `MAPLIBRE_FFI_ANDROID_PRESETS`. A preset name as argument builds only that preset; an unknown name fails with the list of known ones.
+
+The script:
+
+1. clones the repository in `MAPLIBRE_FFI_REPO` into `third_party/maplibre-native-ffi-src/` and checks out the pinned commit;
+2. trusts the checkout's mise configuration and runs `mise bootstrap --yes --only tools`, which installs the tools that the FFI pins, including Rust and its targets, CMake and Ninja. It leaves out the rest of the FFI's bootstrap, which installs Homebrew packages for bindings that this build doesn't use;
+3. for each preset, runs the FFI's `mise run build <preset>` (`mise -E android run build <preset>` for an Android preset), which syncs the FFI's submodules, compiles mln-rs with Cargo and installs the library, and copies the install tree into `third_party/maplibre-native-ffi/<preset>/`;
+4. combines the `Frameworks/MaplibreNativeC.framework` that the install of each Apple preset creates into `MaplibreNativeC.xcframework` for the Flutter plugin; Android presets are not part of it. An xcframework has one slice per platform, so the script first combines the `macos-arm64` and `macos-x64` frameworks with `lipo` into one universal framework, which release macOS builds need, because they build for arm64 and x86_64;
+5. deletes Swift Package Manager's manifest cache, `~/Library/Caches/org.swift.swiftpm/manifests/manifest.db*`.
+
+`darwin/mapigrade/Package.swift` uses `MaplibreNativeC.xcframework` when the symlink `Frameworks/MaplibreNativeC.xcframework` resolves, and otherwise downloads the xcframework zip that `packages/mapigrade/maplibre_ffi.lock` names. Swift Package Manager caches its choice by the manifest's contents, so after you remove or rename `third_party/maplibre-native-ffi/MaplibreNativeC.xcframework`, delete `~/Library/Caches/org.swift.swiftpm/manifests/manifest.db*` before the next build. Otherwise the build fails with "does not contain a binary artifact". After you change the zip's URL or checksum in the lock file, run `scripts/update_ffi_pins.sh`, which writes them into `Package.swift`.
+
+Output in `third_party/maplibre-native-ffi/` (gitignored):
+
+- `<preset>/lib/libmaplibre-native-c.dylib`, `<preset>/include/maplibre_native_c.h` and `<preset>/share/maplibre-native-c/` (the FFI license and third-party notices)
+- `android-arm64/lib/libmaplibre-native-c.so`, with the same `include/` and `share/maplibre-native-c/` as the Apple presets; the plugin's Gradle build links it and packages it in the APK
+- `MaplibreNativeC.xcframework` with three slices: `macos-arm64_x86_64`, `ios-arm64` and `ios-arm64-simulator`
+
+Measured on an Apple M2 Max, macOS 26.6.2, Xcode 26.6, from an empty `third_party/` (2026-11-27): the four presets took about 10 minutes, including the clone and the tool installation. Configure and build: `macos-arm64` 159 s, `ios-arm64` 131 s, `ios-simulator-arm64` 137 s, `android-arm64` 160 s. `libmaplibre-native-c.dylib` is about 13 MB per Apple preset, and `libmaplibre-native-c.so` 15 MB. The `macos-x64` preset, added later, wasn't part of that measurement.

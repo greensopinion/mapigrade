@@ -45,7 +45,8 @@ Other open-source Flutter packages that display MapLibre maps include [`maplibre
 - Limitations: [docs/limitations.md](docs/limitations.md)
 - Benchmarks: [docs/benchmarks.md](docs/benchmarks.md)
 - Historical documents: [docs/history/](docs/history/)
-- Build, tests, measurements and FFI updates: [CONTRIBUTING.md](CONTRIBUTING.md)
+- Build, tests and measurements: [CONTRIBUTING.md](CONTRIBUTING.md)
+- MapLibre Native FFI builds and updates: [docs/ffi-builds.md](docs/ffi-builds.md)
 
 ## Repository layout
 
@@ -61,7 +62,7 @@ The full layout is in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Development requirements
 
-Apps that use the plugin don't build MapLibre Native FFI. The plugin uses the prebuilt libraries of the pinned FFI release, through Swift Package Manager on iOS and macOS and from Maven Central on Android. The demo app, the example and the test harness in this repository use the same release. A local FFI build is optional; it is for testing an FFI commit that has no release ([CONTRIBUTING.md](CONTRIBUTING.md), "Build MapLibre Native FFI").
+Apps that use the plugin don't build MapLibre Native FFI. The plugin uses the prebuilt libraries of the pinned FFI release, through Swift Package Manager on iOS and macOS and from Maven Central on Android. The demo app, the example and the test harness in this repository use the same release. A local FFI build is optional; it is for testing an FFI commit that has no release ([docs/ffi-builds.md](docs/ffi-builds.md#local-builds)).
 
 We develop and test on an Apple silicon Mac with macOS 14.3 or later, Xcode 26.6 and Flutter 3.47.5, and for Android, the Android SDK with NDK 30.0.16248370. These are the versions we test with, not minimum versions; other versions may work. The full list, including what an iPhone and an Android device need, and the pinned versions are in [CONTRIBUTING.md](CONTRIBUTING.md).
 

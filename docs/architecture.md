@@ -230,7 +230,7 @@ Flutter doesn't report when it has finished with an image, so a chosen slot beco
 
 ## Packaging
 
-An app contains two native libraries: the plugin's, compiled from source in the app's build, and the MapLibre Native FFI's, which is prebuilt. `maplibre_ffi.lock` pins the FFI to an upstream release or to a build that we host (["Hosted FFI builds"](releasing.md#hosted-ffi-builds)). A local FFI build replaces the pinned one ("Build MapLibre Native FFI" in [CONTRIBUTING.md](../CONTRIBUTING.md)).
+An app contains two native libraries: the plugin's, compiled from source in the app's build, and the MapLibre Native FFI's, which is prebuilt. `maplibre_ffi.lock` pins the FFI to an upstream release or to a build that we host. A local FFI build replaces the pinned one. [ffi-builds.md](ffi-builds.md) describes both.
 
 ### macOS and iOS
 

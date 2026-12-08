@@ -13,10 +13,10 @@ packages/demo/                           demo app: a gallery of showcases on you
                                          iOS, macOS): a Tour de France Femmes flyover with styles
                                          and frame rates, and a feature inspector
 packages/test_harness/                   test harness app: integration tests, benchmarks, color check
-docs/                                    architecture, packaging, measurements, limitations, concept
-                                         and follow-up documents
+docs/                                    architecture, benchmarks, limitations, FFI builds, releasing
+  history/                               documents kept for historical reference
 pubspec.yaml                             pub workspace of the Dart packages
-scripts/build_maplibre_ffi.sh            builds MapLibre Native FFI locally (required while no release contains the pinned commit)
+scripts/build_maplibre_ffi.sh            builds MapLibre Native FFI locally (optional)
 scripts/set_version.sh                   sets the version of both packages
 third_party/                             fetched FFI release, and the local FFI checkout and build output (gitignored)
 ```
@@ -27,7 +27,7 @@ third_party/                             fetched FFI release, and the local FFI 
 - Xcode 26.6 with the macOS and iOS SDKs, and an iOS simulator runtime
 - Flutter 3.47.5 with macOS desktop support
 - For an iPhone: iOS 15.0 or later, an Apple account added in Xcode (Settings > Accounts) for automatic signing, and the device paired with Xcode. The test harness's iOS project uses development team `2J9XYBV642`; change it in Xcode (Runner > Signing & Capabilities) for another team
-- For a local FFI build (see Build MapLibre Native FFI): git and [mise](https://mise.jdx.dev) (`brew install mise`). The build script installs the tools that the FFI's mise configuration pins, including Rust, CMake and Ninja; you don't need them on your path
+- For a local FFI build ([docs/ffi-builds.md](docs/ffi-builds.md#local-builds)): git and [mise](https://mise.jdx.dev) (`brew install mise`). The build script installs the tools that the FFI's mise configuration pins, including Rust, CMake and Ninja; you don't need them on your path
 - CMake for the C++ unit tests (`brew install cmake`)
 - For Android: the Android SDK with NDK 30.0.16248370 (Android Studio's SDK Manager, or `sdkmanager "ndk;30.0.16248370"`). The FFI build and Gradle find the SDK through `ANDROID_HOME`; the FFI build uses `~/Library/Android/sdk` when it isn't set, and installs the NDK and CMake versions that the FFI pins into it
 - For an Android device: `arm64-v8a`, `armeabi-v7a` or `x86_64`, Android 10 (API 29) or later, with USB debugging turned on and this Mac authorized on the device. For the emulator: an arm64 system image of API 29 or later; we used `sdk_gphone16k_arm64` (API 37, 16 KB pages)
@@ -36,7 +36,7 @@ third_party/                             fetched FFI release, and the local FFI 
 
 | Component | Version |
 | --- | --- |
-| MapLibre Native FFI | commit `b8074e8f51c68087d9fea30250bacfaa49b871e3` on `main`, which no release contains, so every build needs a local FFI build of the presets `macos-arm64`, `macos-x64`, `ios-arm64`, `ios-simulator-arm64` and `android-arm64` (`packages/mapigrade/maplibre_ffi.lock`) |
+| MapLibre Native FFI | the build that `packages/mapigrade/maplibre_ffi.lock` pins ([docs/ffi-builds.md](docs/ffi-builds.md)) |
 | Flutter | 3.47.5 stable (framework `6a19cca564`, engine `ab598368592d`), Dart 3.13.4 |
 | Xcode | 26.6 (17F113), macOS and iOS SDKs; deployment targets macOS 14.3 and iOS 15.0 |
 | Android NDK | 30.0.16248370, the version that the FFI's `mise.toml` pins; `minSdk` 24 (the map needs API level 29), ABIs `arm64-v8a`, `armeabi-v7a` and `x86_64` |
@@ -113,7 +113,116 @@ The iOS and Android lifecycle tests use test hooks (`package:mapigrade/src/testi
 
 ## Measurements
 
-The benchmark and the memory and color measurements are described, with their commands and results, in [docs/benchmarks.md](docs/benchmarks.md).
+The results, and what each benchmark measures, are in [docs/benchmarks.md](docs/benchmarks.md). The commands of each section start at the repository root. The wake time is measured by the integration test "time from a wake to the first displayed frame" in `map_texture_test.dart`.
+
+### `MapigradeMap`
+
+```sh
+cd packages/test_harness
+# --dart-define=MAP_BENCHMARK_PITCH=0 for pitch 0; the default is 60
+flutter build macos --release --dart-define=MAP_BENCHMARK=true
+open -W --env MLT_WINDOW_SIZE=1600x1000 --stdout result.txt \
+  build/macos/Build/Products/Release/test_harness.app
+flutter build ios --release --dart-define=MAP_BENCHMARK=true
+xcrun devicectl device install app --device <device> build/ios/iphoneos/Runner.app
+xcrun devicectl device process launch --device <device> --console \
+  -e '{"MLT_KEEP_AWAKE":"1"}' com.greensopinion.mapigradeTestHarness
+flutter build apk --release --dart-define=MAP_BENCHMARK=true
+adb install -r build/app/outputs/flutter-apk/app-release.apk
+adb shell am start -S -n com.greensopinion.mapigrade_test_harness/.MainActivity
+adb logcat -s flutter | grep MAP_BENCHMARK
+```
+
+The app prints one line starting with `MAP_BENCHMARK_RESULT` per phase, then exits.
+
+### Frame rate during a continuous pan
+
+```sh
+cd packages/test_harness
+# macOS: open brings the window to the front. Keep the whole window visible during the
+# run: a window behind others, or partly under another window, gets fewer frames or none.
+flutter build macos --release --dart-define=BENCHMARK=true
+open -W --env MLT_WINDOW_SIZE=1600x1000 --env MLT_WINDOW_SCREEN=builtin \
+  --stdout result.txt build/macos/Build/Products/Release/test_harness.app
+
+# iPhone (add --dart-define=BENCHMARK_SUSTAINED_S=300 for the 5-minute pan,
+# and --dart-define=COPY=true for the copy)
+flutter build ios --release --dart-define=BENCHMARK=true
+xcrun devicectl device install app --device <device> build/ios/iphoneos/Runner.app
+xcrun devicectl device process launch --device <device> --console \
+  -e '{"MLT_KEEP_AWAKE":"1"}' com.greensopinion.mapigradeTestHarness
+
+# Android
+flutter build apk --release --dart-define=BENCHMARK=true
+adb install -r build/app/outputs/flutter-apk/app-release.apk
+adb shell am start -S -n com.greensopinion.mapigrade_test_harness/.MainActivity
+adb logcat -s flutter | grep BENCHMARK_
+```
+
+The app prints one line starting with `BENCHMARK_RESULT` (or `BENCHMARK_SUSTAINED_RESULT`) and exits. Android's log truncates long lines, so the app also prints the main values in a line starting with `BENCHMARK_KEY`. On Android, keep the screen on and unlocked: when the screen turns off, the activity stops, the plugin pauses rendering, and the run doesn't finish.
+
+### `MapigradeLayer` alignment with children
+
+```sh
+cd packages/test_harness
+flutter build macos --release --dart-define=ALIGNMENT_BENCHMARK=true \
+  --dart-define=ALIGNMENT_CHILDREN=1 --dart-define=ALIGNMENT_MODE=predict1 \
+  --dart-define=ALIGNMENT_PHASES=pan100,pan500,pan1000,stop,fling,reverse
+open -W --env MLT_WINDOW_SIZE=1600x1000 --env MLT_WINDOW_SCREEN=builtin \
+  --stdout result.txt build/macos/Build/Products/Release/test_harness.app
+```
+
+On the iPhone, build with the same defines and install and launch the app as in "Frame rate during a continuous pan". The app prints one `ALIGNMENT_RESULT` line per phase and exits. `ALIGNMENT_MODE` also accepts `none`, `predict2` and `predict3`.
+
+### Memory
+
+Memory on Android:
+
+```sh
+cd packages/test_harness
+flutter drive -d <device> --driver=test_driver/integration_test.dart \
+  --target=integration_test/memory_measurement.dart
+```
+
+Memory in the background, on an iPhone. When the foreground census is done, press the Home button, wait 15 s and open the app again:
+
+```sh
+cd packages/test_harness
+flutter drive --profile -d <iPhone id> --driver=test_driver/integration_test.dart \
+  --target=integration_test/background_memory_measurement.dart
+```
+
+Memory in the background, on an Android device:
+
+```sh
+cd packages/test_harness
+../../scripts/android_background_memory.sh <device id> <output prefix>
+```
+
+Memory of a map hidden in the application, on an Android device:
+
+```sh
+cd packages/test_harness
+../../scripts/android_covered_memory.sh <device id> <output prefix>
+```
+
+### CPU readback
+
+```sh
+xcrun xctrace record --device <id> --template 'Metal System Trace' --attach <pid>
+```
+
+`xctrace` launches an app by its bundle identifier, which the Debug and Release builds share. Delete `build/macos/Build/Products/Debug/test_harness.app` before tracing the Release build on the Mac, or `xctrace` starts the Debug build.
+
+### Color check
+
+On the Mac, run `flutter run -d macos -t lib/color_check.dart` in `packages/test_harness`, and measure the colors in a screenshot of the window. On an iPhone or an Android device:
+
+```sh
+cd packages/test_harness
+flutter drive -d <device> --driver=test_driver/integration_test.dart \
+  --target=integration_test/color_measurement.dart
+```
 
 ## README screenshots
 
@@ -146,38 +255,3 @@ packages/demo/tool/record_readme.sh
 A run takes about 3 minutes: about 1 minute to build, 21 s of warm-up, 20 s of recording and about 1 minute to encode. The demo's window opens without a title bar. You can use the Mac during the run, because the capture records the demo's window even where other windows cover it. The script stops without changing the video when a tool or the permission is missing, or when the video is over 10,000,000 bytes at CRF 24, 25 and 26; 10 MB is the limit for a video attachment on GitHub's free plan.
 
 To publish the video, edit `README.md` on github.com, drag `packages/demo/build/readme_demo.mp4` into the editor, and replace the earlier video's URL with the `https://github.com/user-attachments/assets/...` URL that GitHub inserts, on a line of its own. GitHub doesn't list or delete attachments, so the earlier video stays at its URL.
-
-## Build MapLibre Native FFI
-
-`packages/mapigrade/maplibre_ffi.lock` pins an FFI release, so the package and the repository's apps build without a local FFI build: they take the FFI from the release through Swift Package Manager and Maven Central. A local build is optional: build one to test an FFI commit that has no release, after setting `MAPLIBRE_FFI_COMMIT` in the lock file. While it exists, the apps of the repository use it in place of the release on every platform; delete `third_party/maplibre-native-ffi/` and the manifest cache (below) to use the release again.
-
-```sh
-scripts/build_maplibre_ffi.sh                  # all presets, about 10 minutes
-scripts/build_maplibre_ffi.sh ios-arm64        # one preset
-```
-
-`scripts/build_maplibre_ffi.sh` builds the FFI at the commit and presets pinned in `packages/mapigrade/maplibre_ffi.lock`: the Apple presets in `MAPLIBRE_FFI_PRESETS` and the Android presets in `MAPLIBRE_FFI_ANDROID_PRESETS`. A preset name as argument builds only that preset; an unknown name fails with the list of known ones.
-
-The script:
-
-1. clones `https://github.com/maplibre/maplibre-native-ffi.git` into `third_party/maplibre-native-ffi-src/` and checks out the pinned commit;
-2. trusts the checkout's mise configuration and runs `mise bootstrap --yes --only tools`, which installs the tools that the FFI pins, including Rust and its targets, CMake and Ninja. It leaves out the rest of the FFI's bootstrap, which installs Homebrew packages for bindings that this build doesn't use;
-3. for each preset, runs the FFI's `mise run build <preset>` (`mise -E android run build <preset>` for an Android preset), which syncs the FFI's submodules, compiles mln-rs with Cargo and installs the library, and copies the install tree into `third_party/maplibre-native-ffi/<preset>/`;
-4. combines the `Frameworks/MaplibreNativeC.framework` that the install of each Apple preset creates into `MaplibreNativeC.xcframework` for the Flutter plugin; Android presets are not part of it. An xcframework has one slice per platform, so the script first combines the `macos-arm64` and `macos-x64` frameworks with `lipo` into one universal framework, which release macOS builds need, because they build for arm64 and x86_64;
-5. deletes Swift Package Manager's manifest cache, `~/Library/Caches/org.swift.swiftpm/manifests/manifest.db*`.
-
-`darwin/mapigrade/Package.swift` uses `MaplibreNativeC.xcframework` when the symlink `Frameworks/MaplibreNativeC.xcframework` resolves, and otherwise downloads the xcframework zip that `packages/mapigrade/maplibre_ffi.lock` names. Swift Package Manager caches its choice by the manifest's contents, so after you remove or rename `third_party/maplibre-native-ffi/MaplibreNativeC.xcframework`, delete `~/Library/Caches/org.swift.swiftpm/manifests/manifest.db*` before the next build. Otherwise the build fails with "does not contain a binary artifact". After you change the zip's URL or checksum in the lock file, run `scripts/update_ffi_pins.sh`, which writes them into `Package.swift`.
-
-Output in `third_party/maplibre-native-ffi/` (gitignored):
-
-- `<preset>/lib/libmaplibre-native-c.dylib`, `<preset>/include/maplibre_native_c.h` and `<preset>/share/maplibre-native-c/` (the FFI license and third-party notices)
-- `android-arm64/lib/libmaplibre-native-c.so`, with the same `include/` and `share/maplibre-native-c/` as the Apple presets; the plugin's Gradle build links it and packages it in the APK
-- `MaplibreNativeC.xcframework` with three slices: `macos-arm64_x86_64`, `ios-arm64` and `ios-arm64-simulator`
-
-Measured on an Apple M2 Max, macOS 26.6.2, Xcode 26.6, from an empty `third_party/` (2026-11-27): the four presets took about 10 minutes, including the clone and the tool installation. Configure and build: `macos-arm64` 159 s, `ios-arm64` 131 s, `ios-simulator-arm64` 137 s, `android-arm64` 160 s. `libmaplibre-native-c.dylib` is about 13 MB per Apple preset, and `libmaplibre-native-c.so` 15 MB. The `macos-x64` preset, added later, wasn't part of that measurement.
-
-## Update the FFI
-
-To pin MapLibre Native FFI to a new upstream release, or to a hosted build of an unreleased commit, run `scripts/pin_ffi.sh release v<version>` or `scripts/pin_ffi.sh hosted <tag>` ("Hosted FFI builds" in [docs/releasing.md](docs/releasing.md)). It writes `packages/mapigrade/maplibre_ffi.lock` and the xcframework URL and checksum in `Package.swift`, downloads the pinned build's tarballs and `MaplibreNativeC.xcframework.zip` into `third_party/maplibre-native-ffi-release/<version or tag>/` and unpacks the framework there for the native tests, and copies the notices of the tarballs into `packages/mapigrade/notices/`. Then run the tests. If you keep a local build (below), run `scripts/build_maplibre_ffi.sh` to rebuild it at the new commit.
-
-`packages/mapigrade/notices/` is committed. Commit it with every change to `packages/mapigrade/maplibre_ffi.lock`, so that the review of an FFI update shows its changes to the notices. The package's test `test/notices/ffi_notices_test.dart` fails when the committed notices differ from those of the fetched tarballs of the pinned build. A notice that the Apple and the Android presets have with the same content is in `notices/common/`; otherwise the Apple presets' copy is in `notices/darwin/`, which only macOS and iOS builds contain, and the Android presets' copy in `notices/android/`, which only Android builds contain. When the presets of one family have different versions of a notice, such as `rust.md`, whose crates Cargo resolves per target, the script writes their merge (`scripts/merge_notices.py`). The script copies an HTML notice, such as `rust-std.html`, as its text in a `.txt` file, which `scripts/html_notice_to_text.py` writes, so that the license page shows no markup. The script copies every notice file of the tarballs, and the package lists the notice files that an app's build contains, so a release that adds or removes a notice file needs no change to the code or the tests. Review such a change in the diff of `notices/`: check that a removed notice's component is gone from the release's libraries, and what an added notice covers. To give a new notice's entry a name other than its file name, add the file to `noticeNames` in `lib/src/notices/third_party_notices.dart`.

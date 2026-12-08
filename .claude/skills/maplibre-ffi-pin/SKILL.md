@@ -5,7 +5,7 @@ description: Switch mapigrade's MapLibre Native FFI pin to an upstream release o
 
 # Pin the MapLibre Native FFI
 
-`docs/releasing.md`, "Hosted FFI builds", states the procedure's reasons and details; design D269 to D278 of the hosted-ffi-builds change state the decisions. Run every command from the repository root.
+`docs/ffi-builds.md` states the procedure's reasons and details; design D269 to D278 of the hosted-ffi-builds change state the decisions. Run every command from the repository root.
 
 Decide which task the user wants:
 

@@ -5,7 +5,7 @@ description: Create a commit on greensopinion/maplibre-native-ffi that contains 
 
 # Fork commit of the FFI with another mln-rs
 
-Design D276 of the hosted-ffi-builds change (`openspec/changes/archive/*-hosted-ffi-builds/design.md`, or `openspec/changes/hosted-ffi-builds/` before the archive) states why. `docs/releasing.md`, "Hosted FFI builds", states where the commit is used.
+Design D276 of the hosted-ffi-builds change (`openspec/changes/archive/*-hosted-ffi-builds/design.md`, or `openspec/changes/hosted-ffi-builds/` before the archive) states why. `docs/ffi-builds.md`, "Make a hosted build", states where the commit is used.
 
 ## Inputs
 
