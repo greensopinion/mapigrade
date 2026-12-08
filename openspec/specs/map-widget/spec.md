@@ -7,7 +7,7 @@ Defines `MapigradeMap`, a widget that displays a MapLibre map without `flutter_m
 ## Requirements
 
 ### Requirement: Map widget
-`mapigrade` SHALL provide `MapigradeMap`, a widget that displays a map style in its full size through a Flutter `Texture`, as the `map-texture` capability describes. It SHALL take a `StyleSource`, an initial camera, camera limits, gesture options, an optional `MapigradeController`, an optional `MapigradeCameraController`, header rules, an optional `MapigradeMetrics`, callbacks for a loaded style and for failures, the tap callbacks of the `map-gestures` capability, and children drawn above the map. It SHALL NOT depend on `flutter_map`. Header rules, `asset://` URLs and the Android network security configuration SHALL behave as the `map-layer` requirements "HTTP headers", "Flutter assets" and "Android network security configuration" describe for `MapigradeLayer`. Failures SHALL be reported as the `map-layer` requirement "Failure reporting" describes, with the types `MapigradeLoadException`, `MapigradeRenderException` and `MapigradeCreateException`. The metrics object SHALL behave as the `map-layer` requirement "Metrics" describes for the layer.
+`mapigrade` SHALL provide `MapigradeMap`, a widget that displays a map style in its full size through a Flutter `Texture`, as the `map-texture` capability describes. It SHALL take a `StyleSource`, an initial camera, camera limits, gesture options, an optional `MapigradeController`, an optional `MapigradeCameraController`, header rules, an optional `MapigradeMetrics`, callbacks for a loaded style and for failures, the tap callbacks of the `map-gestures` capability, and children drawn above the map. It SHALL NOT depend on `flutter_map`. Header rules, `asset://` URLs and the Android network security configuration SHALL behave as the `map-layer` requirements "HTTP headers", "Flutter assets" and "Android network security configuration" describe for `MapigradeLayer`. Failures SHALL be reported as the `map-layer` requirement "Failure reporting" describes, with the types `MapigradeLoadException`, `MapigradeRenderException`, `MapigradeCreateException` and `MapigradeOverlayException`. The metrics object SHALL behave as the `map-layer` requirement "Metrics" describes for the layer.
 
 #### Scenario: Map displayed
 - **WHEN** an application places a `MapigradeMap` with a style URL and an initial camera
@@ -24,6 +24,10 @@ Defines `MapigradeMap`, a widget that displays a MapLibre map without `flutter_m
 #### Scenario: No flutter_map
 - **WHEN** an application that depends only on `mapigrade` places a `MapigradeMap`
 - **THEN** `flutter_map` isn't in the application's dependency graph
+
+#### Scenario: Overlay failure in a MapigradeMap
+- **WHEN** a `MapigradeMap` has a style overlay in its children with a layer that names a source that neither the style nor a style overlay has
+- **THEN** the failure callback receives one `MapigradeOverlayException` with the failure `sourceMissing`
 
 ### Requirement: Process-wide settings
 `mapigrade` SHALL provide `Mapigrade`, a class with only static members: `isSupported`, which states whether a map can be created in this process, and `maximumCacheSizeBytes`, the maximum size of the tile cache as the `map-texture` requirement "Maximum tile cache size" describes. `MapigradeLayer.isSupported` and `MapigradeLayer.maximumCacheSizeBytes` SHALL read and write the same values. Where `Mapigrade.isSupported` is false, a `MapigradeMap` SHALL report one `MapigradeCreateException`, draw nothing, and still build its children.

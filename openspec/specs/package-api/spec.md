@@ -10,20 +10,20 @@ Defines the Dart API that the package offers to applications: which names the ma
 The repository SHALL publish two packages, each with one public library:
 
 - `package:mapigrade/mapigrade.dart`, for applications that display a MapLibre map without depending on `flutter_map`. It SHALL export exactly these names:
-  - shared with `flutter_mapigrade`: `MapigradeController`, `MapigradeAttribution`, `MapigradeException`, `MapigradeLoadException`, `MapigradeRenderException`, `MapigradeCreateException`, `MapigradeQueryException`, `MapigradeStyle`, `MapigradeStyleException`, `MapigradeStyleFailure`, `HttpHeaderRule`, `MapigradeMetrics`, `MapigradeMetricsSnapshot`, `QueriedFeature`, `MapigradePolyline`, `MapigradePolylineLayer`, `OverlayPlacement` and `StyleSource`;
+  - shared with `flutter_mapigrade`: `MapigradeController`, `MapigradeAttribution`, `MapigradeException`, `MapigradeLoadException`, `MapigradeRenderException`, `MapigradeCreateException`, `MapigradeQueryException`, `MapigradeOverlayException`, `MapigradeOverlayFailure`, `MapigradeStyle`, `MapigradeStyleException`, `MapigradeStyleFailure`, `HttpHeaderRule`, `MapigradeMetrics`, `MapigradeMetricsSnapshot`, `QueriedFeature`, `MapigradePolyline`, `MapigradePolylineLayer`, `MapigradeStyleOverlay`, `OverlayPlacement`, `OverlaySource`, `OverlayStyleImage` and `StyleSource`;
   - for `MapigradeMap`: `MapigradeMap`, `Mapigrade`, `MapigradeCameraController`, `MapigradeCamera`, `CameraChange`, `CameraChangeSource`, `CameraTransitionOutcome`, `CameraLimits`, `GeoBounds`, `MapigradeGestures`, `MapigradeTap`, `MapigradeFrame`, `MapigradeMarkers`, `MapigradeMarker` and `MarkerAlignment`;
   - re-exported from `package:latlong2/latlong.dart`: `LatLng`, the type of the coordinates in the API, so that an application that imports only this library can name it.
-- `package:flutter_mapigrade/flutter_mapigrade.dart`, for applications that display the map in a `flutter_map` map. It SHALL export exactly `MapigradeLayer` and `LayerAlignment`, and the eighteen names that `mapigrade` shares with it, which it re-exports from `mapigrade`. It SHALL NOT export `LatLng`.
+- `package:flutter_mapigrade/flutter_mapigrade.dart`, for applications that display the map in a `flutter_map` map. It SHALL export exactly `MapigradeLayer` and `LayerAlignment`, and the twenty-three names that `mapigrade` shares with it, which it re-exports from `mapigrade`. It SHALL NOT export `LatLng`.
 
 Every export directive of either library SHALL list the names it exports. Neither package SHALL contain another library outside `lib/src/`.
 
 #### Scenario: Export namespace
 - **WHEN** the API test of `mapigrade` resolves its main library
-- **THEN** the names the library exports are exactly the thirty-four names above, and each export directive lists the names it exports
+- **THEN** the names the library exports are exactly the thirty-nine names above, and each export directive lists the names it exports
 
 #### Scenario: Export namespace of flutter_mapigrade
 - **WHEN** the API test of `flutter_mapigrade` resolves its main library
-- **THEN** the names the library exports are exactly the twenty names above, and each of the eighteen shared names is the declaration that `mapigrade` exports
+- **THEN** the names the library exports are exactly the twenty-five names above, and each of the twenty-three shared names is the declaration that `mapigrade` exports
 
 #### Scenario: Declaration added to an exported file
 - **WHEN** a developer adds a top-level declaration to a source file that a main library exports from, without adding its name to that export's list

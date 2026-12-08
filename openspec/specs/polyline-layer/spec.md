@@ -95,7 +95,7 @@ The polyline layer SHALL take a placement, `OverlayPlacement`, with three values
 - `OverlayPlacement.belowLayer(id)`: the polylines SHALL be drawn directly below the style layer with the ID `id`.
 - `OverlayPlacement.top()`: the polylines SHALL be drawn above all style layers.
 
-The style's layers SHALL NOT include the layers that polyline layers add. When the style has no layer with the ID of a `belowLayer` placement, the polylines SHALL be drawn above all style layers, and the `MapigradeLayer` SHALL report a load failure that names the ID, once for each style load. When the application gives a polyline layer a different placement, the map SHALL draw its polylines at the new placement.
+The style's layers SHALL NOT include the layers that overlays add. When the style has no layer with the ID of a `belowLayer` placement, the polylines SHALL be drawn above all style layers, and the `MapigradeLayer` SHALL report a `MapigradeOverlayException` with the failure `anchorMissing` whose `id` is the ID, once for each style load. When the application gives a polyline layer a different placement, the map SHALL draw its polylines at the new placement.
 
 #### Scenario: Route below labels
 - **WHEN** a polyline layer with the default placement draws a polyline 12 logical pixels wide through the position of a road name in the style
@@ -115,7 +115,7 @@ The style's layers SHALL NOT include the layers that polyline layers add. When t
 
 #### Scenario: Named layer missing
 - **WHEN** a polyline layer has the placement `OverlayPlacement.belowLayer('road-label')` and the style that loads has no layer with that ID
-- **THEN** the polylines are drawn above all style layers, and the application's failure handler receives one `MapigradeLoadException` whose message names `road-label`
+- **THEN** the polylines are drawn above all style layers, and the application's failure handler receives one `MapigradeOverlayException` with the failure `anchorMissing` and the `id` `road-label`
 
 #### Scenario: Above everything
 - **WHEN** a polyline layer has the placement `OverlayPlacement.top()`
@@ -163,4 +163,4 @@ The requirements of this capability that name `MapigradeLayer`, its `children`, 
 
 #### Scenario: Missing placement layer in a MapigradeMap
 - **WHEN** a polyline layer in a `MapigradeMap` has the placement `OverlayPlacement.belowLayer('road-label')` and the style has no layer with that ID
-- **THEN** the polylines are drawn above all style layers, and the map's failure callback receives one `MapigradeLoadException` that names `road-label`
+- **THEN** the polylines are drawn above all style layers, and the map's failure callback receives one `MapigradeOverlayException` with the failure `anchorMissing` and the `id` `road-label`
