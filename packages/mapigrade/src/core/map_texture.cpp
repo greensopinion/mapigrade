@@ -790,12 +790,8 @@ bool MapTexture::SelectNewest(int* out_slot, FrameInfo* out_info) {
     return true;
   }
   auto* target = target_->AsBufferTarget();
-  // The first choice of a frame of a new set releases the frame kept from
-  // before the resize.
-  int slot = buffers_.SelectNewest([&](int, const FrameInfo& info) {
-    *out_info = info;
-    target->ReleaseFallbackLocked();
-  });
+  int slot = buffers_.SelectNewest(
+      [&](int, const FrameInfo& info) { *out_info = info; });
   if (slot < 0) return false;
   *out_slot = slot;
   displayed_slot_ = slot;
@@ -843,6 +839,9 @@ void* MapTexture::Present(int slot) {
   void* buffer = nullptr;
   auto presented = buffers_.Present(slot, [&](const BufferState::Presented& p) {
     buffer = target->CopyBufferLocked(p.index);
+    // Not when Dart chooses the frame: the raster thread can then still draw
+    // an earlier scene, which displays the fallback.
+    if (p.index >= 0) target->ReleaseFallbackLocked();
   });
   if (presented.is_new) {
     int64_t now = NowNs();

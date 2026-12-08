@@ -1,3 +1,7 @@
+## Unreleased
+
+- Fixed: on macOS, a map could disappear for one frame after a resize, or after the page that covered it closed, in 0.2.2-beta.2 and earlier.
+
 ## 0.2.2-beta.2
 
 - This beta uses a build of MapLibre Native FFI that MapLibre didn't publish: FFI commit `6d1a5ed`, which is FFI commit `379b0bb` with mln-rs commit `5674e95`. The Android, iOS and macOS builds download it from this repository's GitHub release [`maplibre-native-ffi-6d1a5ed`](https://github.com/greensopinion/mapigrade/releases/tag/maplibre-native-ffi-6d1a5ed).

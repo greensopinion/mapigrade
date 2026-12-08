@@ -131,8 +131,9 @@ class BufferRenderTarget : public RenderTarget {
   // The return type is platform-specific (macOS: CVPixelBufferRef).
   virtual void* CopyBufferLocked(int index) = 0;
 
-  // The platform thread, under the BufferState lock: Dart chose a frame of
-  // the current set, so the fallback is no longer needed.
+  // Under the BufferState lock, on Flutter's raster thread when it first
+  // presents a frame of the current set that Dart chose, or on the map thread
+  // when a sleep keeps nothing: the fallback is no longer needed.
   virtual void ReleaseFallbackLocked() = 0;
 
   // Attach() and SetTarget() make the session render into the render
