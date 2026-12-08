@@ -88,6 +88,13 @@ bool IsDispatchWorker(thread_act_t thread) {
 
 }  // namespace
 
+// Maps have no image readers on macOS and iOS.
+extern "C" int32_t map_texture_closed_windows_for_testing(int32_t) { return 0; }
+
+extern "C" void map_texture_set_window_delay_for_testing(int64_t) {}
+
+extern "C" int32_t map_texture_open_readers_for_testing(void) { return 0; }
+
 extern "C" char* map_texture_process_thread_names_for_testing(void) {
   thread_act_array_t threads = nullptr;
   mach_msg_type_number_t count = 0;

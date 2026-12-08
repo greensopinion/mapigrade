@@ -1507,6 +1507,201 @@ void main() {
     expect(errors.map((e) => e.message), isEmpty);
   });
 
+  // Designs D430 to D432 of the keep-android-readers-open change.
+  group('Android image readers', () {
+    const skipReason = 'only Android maps have image readers';
+
+    /// A map without a view, of [size] with a pixel ratio of 1, that has
+    /// finished a frame. Nothing but the test resizes it.
+    Future<MapTextureController> createMap(Size size) async {
+      final controller = await MapTextureController.create(
+        pixelRatio: 1,
+        copyFree: copyFree,
+      );
+      controllers.add(controller);
+      final frame = waitFor<FrameCamera>(controller.readyFrames, (_) => true);
+      controller.resize(size, 1);
+      controller.loadStyleJson(colorStyle('#336699'));
+      await frame;
+      return controller;
+    }
+
+    List<RenderError> collectErrors(MapTextureController controller) {
+      final errors = <RenderError>[];
+      final sub = controller.events
+          .where((e) => e is RenderError)
+          .cast<RenderError>()
+          .listen(errors.add);
+      addTearDown(sub.cancel);
+      return errors;
+    }
+
+    Future<FrameCamera> frameOf(MapTextureController controller, Size size) =>
+        waitFor<FrameCamera>(
+          controller.readyFrames,
+          (f) => f.physicalSize == size,
+        );
+
+    testWidgets('a resize before the first frame of a size keeps the window in '
+        'use open', (tester) async {
+      if (!Platform.isAndroid) return markTestSkipped(skipReason);
+      addTearDown(() => setRenderingPausedForTesting(false));
+      final controller = await createMap(const Size(300, 200));
+      final errors = collectErrors(controller);
+      resetClosedWindowsForTesting();
+
+      // While paused, the map thread replaces windows and renders no frame, so
+      // the reader of the first resize has no image when the second replaces
+      // it.
+      setRenderingPausedForTesting(true);
+      controller.resize(const Size(310, 210), 1);
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      controller.resize(const Size(320, 220), 1);
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      expect(closedWindowsForTesting(), 0);
+
+      final frame = frameOf(controller, const Size(320, 220));
+      setRenderingPausedForTesting(false);
+      await frame;
+      expect(closedWindowsForTesting(), 0);
+      expect(errors.map((e) => e.message), isEmpty);
+    });
+
+    testWidgets('a resize during a window replacement keeps the new window '
+        'open', (tester) async {
+      if (!Platform.isAndroid) return markTestSkipped(skipReason);
+      addTearDown(() => setWindowDelayForTesting(Duration.zero));
+      final controller = await createMap(const Size(300, 200));
+      final errors = collectErrors(controller);
+      resetClosedWindowsForTesting();
+
+      final frame = frameOf(controller, const Size(320, 220))..ignore();
+      setWindowDelayForTesting(const Duration(milliseconds: 500));
+      controller.resize(const Size(310, 210), 1);
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      controller.resize(const Size(320, 220), 1);
+      await Future<void>.delayed(const Duration(milliseconds: 600));
+      expect(closedWindowsForTesting(), 0);
+
+      setWindowDelayForTesting(Duration.zero);
+      await frame;
+      expect(closedWindowsForTesting(), 0);
+      expect(errors.map((e) => e.message), isEmpty);
+    });
+
+    testWidgets('readers of replaced windows are closed', (tester) async {
+      if (!Platform.isAndroid) return markTestSkipped(skipReason);
+      addTearDown(() => setAsleepForTesting(false));
+      Future<void> untilOpenReaders(
+        int count, {
+        void Function(int i)? each,
+      }) async {
+        final stopwatch = Stopwatch()..start();
+        for (var i = 0; openReadersForTesting() != count; i++) {
+          if (stopwatch.elapsed > const Duration(seconds: 20)) {
+            fail('${openReadersForTesting()} open readers, expected $count');
+          }
+          each?.call(i);
+          await Future<void>.delayed(const Duration(milliseconds: 16));
+        }
+      }
+
+      expect(waitForReleasesForTesting(), isTrue);
+      expect(openReadersForTesting(), 0);
+
+      const size = Size(320, 220);
+      final controller = await createMap(const Size(300, 200));
+      for (var i = 0; i < 20; i++) {
+        final resized = Size(301.0 + i, 201.0 + i);
+        controller.resize(resized, 1);
+        // Every other resize is replaced before its first frame.
+        if (i.isEven) continue;
+        await frameOf(controller, resized);
+        controller.selectNewest();
+      }
+      expect(controller.readyFrame?.physicalSize, size);
+      // The images of replaced readers are closed as Dart chooses later
+      // frames.
+      await untilOpenReaders(
+        1,
+        each: (i) {
+          controller.setCamera(
+            MapCamera(latitude: 0, longitude: i * 0.01, zoom: 3),
+          );
+          controller.selectNewest();
+        },
+      );
+
+      setAsleepForTesting(true);
+      await untilOpenReaders(0);
+      final frame = waitFor<FrameCamera>(controller.readyFrames, (_) => true);
+      setAsleepForTesting(false);
+      await frame;
+      expect(openReadersForTesting(), 1);
+
+      controllers.remove(controller);
+      controller.dispose();
+      expect(waitForReleasesForTesting(), isTrue);
+      expect(openReadersForTesting(), 0);
+    });
+  });
+
+  testWidgets('resizes with pending frames report no render error', (
+    tester,
+  ) async {
+    final view = viewSize();
+    final ratio = tester.view.devicePixelRatio;
+    Size sizeOf(int burst, int i) => Size(
+      (view.width * (0.3 + 0.1 * i)).floorToDouble() + burst,
+      (view.height * (0.2 + 0.1 * i)).floorToDouble() + burst,
+    );
+    if (Platform.isAndroid) resetClosedWindowsForTesting();
+    for (var map = 0; map < 5; map++) {
+      final controller = await MapTextureController.create(
+        pixelRatio: ratio,
+        copyFree: copyFree,
+      );
+      controllers.add(controller);
+      final errors = <RenderError>[];
+      final sub = controller.events
+          .where((e) => e is RenderError)
+          .cast<RenderError>()
+          .listen(errors.add);
+      controller.loadStyleJson(colorStyle('#336699'));
+      var cameras = 0;
+      void move() => controller.setCamera(
+        MapCamera(latitude: 0, longitude: 0.01 * cameras++, zoom: 3),
+      );
+      for (var burst = 0; burst < 20; burst++) {
+        final last = sizeOf(burst, 3);
+        final physical = Size(
+          (last.width * ratio).roundToDouble(),
+          (last.height * ratio).roundToDouble(),
+        );
+        final frame = waitFor<FrameCamera>(
+          controller.readyFrames,
+          (f) => f.physicalSize == physical,
+        );
+        // From no wait to one that lets the map thread install the window and
+        // start a frame.
+        final wait = Duration(milliseconds: burst % 4 * 4);
+        for (var i = 0; i <= 3; i++) {
+          move();
+          controller.resize(sizeOf(burst, i), ratio);
+          move();
+          if (wait > Duration.zero) await Future<void>.delayed(wait);
+        }
+        await frame;
+        controller.selectNewest();
+      }
+      await sub.cancel();
+      controllers.remove(controller);
+      controller.dispose();
+      expect(errors.map((e) => e.message), isEmpty);
+    }
+    if (Platform.isAndroid) expect(closedWindowsForTesting(), 0);
+  });
+
   // Before the fixes in docs/flutter-texture-cache-followup.md, almost every
   // display buffer replaced by a resize stayed alive until the map was
   // disposed. Flutter's own texture cache keeps them during a burst of

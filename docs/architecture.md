@@ -161,7 +161,7 @@ A map also sleeps while it is hidden in its shown application, for example under
 A sleep starts on the platform thread (`MapTexture::SetSleep`), and no GPU work is submitted after the call returns. The map thread then detaches and destroys the render session, and releases the display buffers. Because the session uses the display buffers or the window surface until it is detached, the map thread abandons a session that it can't detach before it releases them (designs D333 and D334 of the service-session-after-abandon change). The platform thread releases what the platform holds:
 
 - macOS and iOS: the slots' Flutter textures. On iOS, the plugin also makes Flutter's texture cache release the buffers it kept (design D292). On macOS the cache keeps them until Flutter creates later textures.
-- Android: the images and the image readers, after the map thread has destroyed the window surface.
+- Android: the images, after the map thread has destroyed the window surface, and then the image readers.
 
 A map that keeps the displayed frame also keeps that frame's buffer and texture (design D298), or on Android its image and image reader (design D299).
 
@@ -201,7 +201,7 @@ Android uses the same core, C ABI and Dart API. The core has two kinds of render
                                                        Flutter raster thread takes the pushed image
  onActivityStopped ──► sleep the engine's maps ─────►  detach the session, destroy the window surface;
    (SetEngineAsleep)                                   the main thread waits for it, then closes
-                                                       the images and the readers
+                                                       the images, and later the readers
  onActivityStarted ──► new ImageReader, wake ───────►  create the window surface, attach a new session
  onTrimMemory(≥ BACKGROUND), onLowMemory ───────────►  release cached renderer resources
 ```
@@ -209,6 +209,8 @@ Android uses the same core, C ABI and Dart API. The core has two kinds of render
 `MapTextureController.create` and `resize` run on Android's main thread, because Dart's UI thread is merged with it. The surface target calls `MapSurface` through JNI there: it creates the image texture and, for each physical size, an `ImageReader`, whose `Surface` goes to the map thread as an `ANativeWindow` (designs D130 and D136 of the android-layer-children-alignment change). The map thread never calls into Java and never waits for the main thread.
 
 For a new window, the map thread creates an EGL window surface, makes the session render into it, and destroys the window surface that the session no longer uses (`WindowSwap` in `src/core/window_swap.h`). If the session refuses the new surface, it keeps the previous one; if the replacement fails later, the map thread attaches a new session (designs D328 to D332 of the report-failed-target-replacement change). Both are reported to Dart as a render error. The map thread skips a window that a later resize has replaced (design D358 of the skip-closed-android-windows change).
+
+Rendering into the window of a closed `ImageReader` can crash the GPU driver, so a reader stays open while the map thread may use its window (design D430 of the keep-android-readers-open change). The map thread's tasks and `WindowSwap` share the ownership of each window. When the last of them releases it, a task posted to the main thread tells `MapSurface`, which closes the reader once it is no longer the current reader and its images are closed. After a resize or a sleep, the readers are therefore closed in a later turn of the main thread's looper.
 
 The main thread waits for the map thread when a map is created, when a map goes to sleep, and when an engine detaches the plugin, but not when Dart disposes a map. So that the waits at sleep and detach are short, `eglSwapBuffers` is configured never to wait for a buffer (design D53 of the android-texture-vertical-slice change).
 

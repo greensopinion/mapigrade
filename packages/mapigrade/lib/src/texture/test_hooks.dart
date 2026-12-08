@@ -53,6 +53,22 @@ enum HideForTesting {
 /// windows and shows the application. Does nothing on iOS and Android.
 void hideForTesting(HideForTesting how) => mapTextureHideForTesting(how.index);
 
+/// On Android, the number of times since the last
+/// [resetClosedWindowsForTesting] that a map used the window of a closed image
+/// reader.
+int closedWindowsForTesting() => mapTextureClosedWindowsForTesting(0);
+
+/// Starts a new count for [closedWindowsForTesting].
+void resetClosedWindowsForTesting() => mapTextureClosedWindowsForTesting(1);
+
+/// On Android, makes every map wait for [delay] before it renders into a new
+/// window.
+void setWindowDelayForTesting(Duration delay) =>
+    mapTextureSetWindowDelayForTesting(delay.inMilliseconds);
+
+/// On Android, the number of open image readers of all maps.
+int openReadersForTesting() => mapTextureOpenReadersForTesting();
+
 /// Asks every map to release cached renderer resources, as the platform does
 /// after a memory warning.
 void reduceMemoryUseForTesting() => mapTextureReduceMemoryUseForTesting();
