@@ -18,7 +18,8 @@
 # library is a generated bootstrap, in which a second engine on macOS finds no
 # entry point. flutter drive prints no JSON events, so the script decides on
 # that file from the exit status alone. For a call with a failed file the
-# script also saves the app's unified log since the call started.
+# script also saves the app's unified log and crash reports since the call
+# started.
 set -uo pipefail
 
 # shellcheck source=scripts/integration_test_runs.sh
@@ -29,8 +30,10 @@ prepare_device() {
 }
 
 file_started=
+start_marker=$(mktemp)
 start_file() {
   file_started=$(date '+%Y-%m-%d %H:%M:%S')
+  touch "$start_marker"
 }
 
 test_file_command() {
@@ -50,6 +53,16 @@ writes_results() {
 save_platform_evidence() {
   log show --style compact --start "$file_started" \
     --predicate 'process == "test_harness"' > "$evidence_dir/$1-system.txt" 2>&1
+  local reports=$HOME/Library/Logs/DiagnosticReports report waited
+  # The system writes a crash report some seconds after the crash.
+  for ((waited = 0; waited < 20; waited += 2)); do
+    [[ -n $(find "$reports" -name 'test_harness*.ips' -newer "$start_marker" 2> /dev/null) ]] && break
+    sleep 2
+  done
+  find "$reports" -name 'test_harness*.ips' -newer "$start_marker" 2> /dev/null |
+    while IFS= read -r report; do
+      cp "$report" "$evidence_dir/$1-$(basename "$report")"
+    done
 }
 
 run_test_files "$@"
