@@ -4710,10 +4710,14 @@ void BufferMapHiddenKeepsDisplayedFrame() {
   CHECK(owner->Present(shown.slot) == fallback);
   CHECK(target->has_fallback.load());
   Event woken = NewestReady();
+  // Flutter's raster thread can still draw the scene built before the choice,
+  // so the kept frame stays until the chosen frame is presented.
   Choose(handle, woken);
-  CHECK(!target->has_fallback.load());
+  int other_slot = (woken.slot + 1) % map_texture::kBufferCount;
+  CHECK(owner->Present(other_slot) == fallback);
   CHECK(owner->Present(woken.slot) ==
         reinterpret_cast<void*>(intptr_t{woken.slot + 1}));
+  CHECK(!target->has_fallback.load());
   CHECK(Stats(handle).session_attachments == 2);
   CHECK(CountOfType(MAP_TEXTURE_EVENT_STYLE_LOADED) == style_loads);
   CHECK(RenderErrors().empty());
