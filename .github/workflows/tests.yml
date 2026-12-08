@@ -22,6 +22,12 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      # Design D427 of the ci-device-tests change.
+      - name: Check the device tests' shell script
+        run: shellcheck --severity=warning packages/device_tests/run.sh
+      - name: Test the results of cloud runs
+        working-directory: packages/device_tests
+        run: python3 -m unittest session_results_test
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: 3.47.5

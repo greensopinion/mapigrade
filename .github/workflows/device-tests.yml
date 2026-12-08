@@ -1,0 +1,121 @@
+# The device tests on an Android x86_64 emulator, on the release build that
+# `run.sh local` makes (designs D425 and D426 of the ci-device-tests change).
+name: Device tests
+
+on:
+  pull_request:
+    paths:
+      - packages/mapigrade/android/**
+      - packages/mapigrade/src/**
+      - packages/mapigrade/hook/**
+      - packages/mapigrade/lib/**
+      - packages/mapigrade/pubspec.yaml
+      - packages/mapigrade/maplibre_ffi.lock
+      - packages/device_tests/**
+      - .github/workflows/device-tests.yml
+  push:
+    branches: [main]
+    paths:
+      - packages/mapigrade/android/**
+      - packages/mapigrade/src/**
+      - packages/mapigrade/hook/**
+      - packages/mapigrade/lib/**
+      - packages/mapigrade/pubspec.yaml
+      - packages/mapigrade/maplibre_ffi.lock
+      - packages/device_tests/**
+      - .github/workflows/device-tests.yml
+  workflow_dispatch:
+    inputs:
+      repeat:
+        description: The number of successive runs
+        type: number
+        default: 1
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  android-x86_64:
+    name: Device tests on an x86_64 emulator
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.47.5
+          channel: stable
+      # The plugin builds with NDK 30; Flutter's app template and the jni
+      # plugin use NDK 28.2 and CMake 3.22.1, which Gradle would otherwise
+      # download during the build, once with a corrupt archive. A failed
+      # download is retried.
+      - name: Install the Android NDKs and CMake
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          for attempt in 1 2 3; do
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+              "ndk;30.0.16248370" "ndk;28.2.13676358" "cmake;3.22.1" && exit 0
+            echo "sdkmanager failed (attempt $attempt)"
+            sleep 10
+          done
+          exit 1
+      # Maven Central answers runners with HTTP 429 at times, and Gradle doesn't
+      # retry it. With the dependencies of an earlier run restored, Gradle
+      # requests only those that changed since.
+      - name: Restore Gradle's dependency cache
+        id: gradle-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper/dists
+          key: gradle-device-tests-${{ runner.os }}-${{ hashFiles('pubspec.lock', 'packages/mapigrade/android/build.gradle.kts', 'packages/mapigrade/maplibre_ffi.lock', 'packages/device_tests/android/**/*.kts', 'packages/device_tests/android/gradle/wrapper/gradle-wrapper.properties', '.github/workflows/device-tests.yml') }}
+          restore-keys: gradle-device-tests-${{ runner.os }}-
+      - name: Run the device tests
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          REPEAT: ${{ inputs.repeat || 1 }}
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          emulator-options: -no-window -no-snapshot -noaudio -no-boot-anim -gpu swiftshader_indirect
+          working-directory: packages/device_tests
+          script: ./run.sh local -d emulator-5554 --repeat "$REPEAT"
+      # A Gradle daemon process that is still running holds the cache's lock file.
+      - name: Stop Gradle
+        if: always() && steps.gradle-cache.outputs.cache-hit != 'true' && hashFiles('packages/device_tests/build/app/outputs/apk/androidTest/release/app-release-androidTest.apk') != ''
+        run: |
+          pkill -f GradleDaemon || true
+          rm -f ~/.gradle/caches/modules-2/modules-2.lock ~/.gradle/caches/modules-2/gc.properties
+      # A test that fails doesn't make the cache incomplete, but a build that
+      # fails does, so the cache is saved when the build wrote its APK.
+      - name: Save Gradle's dependency cache
+        if: always() && steps.gradle-cache.outputs.cache-hit != 'true' && hashFiles('packages/device_tests/build/app/outputs/apk/androidTest/release/app-release-androidTest.apk') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper/dists
+          key: ${{ steps.gradle-cache.outputs.cache-primary-key }}
+      - name: Upload the evidence of the failed run
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: device-test-evidence
+          path: packages/device_tests/build/device-tests/local/
+          if-no-files-found: ignore
