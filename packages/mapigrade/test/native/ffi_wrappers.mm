@@ -17,6 +17,7 @@ mln_status runtime_create_status = MLN_STATUS_OK;
 std::string runtime_create_message;
 std::vector<HeaderRule> header_rules;
 std::string last_asset_path = "<null>";
+std::string last_user_agent = "<null>";
 std::function<mln_status(const std::string&)> feature_state_hook;
 std::vector<uint32_t> event_types;
 std::vector<uint32_t> demand_flags;
@@ -102,6 +103,7 @@ void Reset() {
   runtime_create_message.clear();
   header_rules.clear();
   last_asset_path = "<null>";
+  last_user_agent = "<null>";
   feature_state_hook = nullptr;
   event_types.clear();
   demand_flags.clear();
@@ -236,6 +238,11 @@ std::string LastAssetPath() {
   return last_asset_path;
 }
 
+std::string LastUserAgent() {
+  std::lock_guard lock(mutex);
+  return last_user_agent;
+}
+
 }  // namespace ffi_wrappers
 
 using namespace ffi_wrappers;
@@ -252,6 +259,10 @@ mln_status test_mln_runtime_create(const mln_runtime_options* options,
         options == nullptr || options->asset_path.data == nullptr
             ? "<null>"
             : Text(options->asset_path);
+    last_user_agent =
+        options == nullptr || options->user_agent.data == nullptr
+            ? "<null>"
+            : Text(options->user_agent);
     if (runtime_create_status != MLN_STATUS_OK) {
       SetDiagnostic(out_diagnostic, runtime_create_message);
       return runtime_create_status;

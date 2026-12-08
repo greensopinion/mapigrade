@@ -34,6 +34,7 @@ Future<MapTextureController> _failingCreate({
   required double pixelRatio,
   required bool copyFree,
   required List<HttpHeaderRule> httpHeaders,
+  required String? defaultUserAgent,
 }) async =>
     throw const MapTextureException('map_texture_create failed with -3');
 
@@ -230,6 +231,7 @@ void main() {
         required double pixelRatio,
         required bool copyFree,
         required List<HttpHeaderRule> httpHeaders,
+        required String? defaultUserAgent,
       }) async => fake,
     );
     await tester.pumpWidget(
@@ -333,6 +335,34 @@ void main() {
     expect(find.byKey(_markerKey), findsOneWidget);
   });
 
+  testWidgets('passes defaultUserAgent to the factory once', (tester) async {
+    final calls = <String?>[];
+    Future<MapTextureController> create({
+      required double pixelRatio,
+      required bool copyFree,
+      required List<HttpHeaderRule> httpHeaders,
+      required String? defaultUserAgent,
+    }) async {
+      calls.add(defaultUserAgent);
+      return _FakeController();
+    }
+
+    MapTextureLayer layer(String? userAgent) => MapTextureLayer(
+      style: StyleSource.url('https://example.com/style.json'),
+      createController: create,
+      defaultUserAgent: userAgent,
+    );
+
+    await tester.pumpWidget(_map(layer('ExampleApp/1.2')));
+    await tester.pumpWidget(_map(layer('ExampleApp/1.3'), pixelRatio: 2));
+    expect(tester.takeException(), isNull);
+    expect(calls, ['ExampleApp/1.2']);
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(_map(layer(null)));
+    expect(calls, ['ExampleApp/1.2', null]);
+  });
+
   testWidgets('passes httpHeaders to the factory once', (tester) async {
     final calls = <List<HttpHeaderRule>>[];
     final controllers = <_FakeController>[];
@@ -340,6 +370,7 @@ void main() {
       required double pixelRatio,
       required bool copyFree,
       required List<HttpHeaderRule> httpHeaders,
+      required String? defaultUserAgent,
     }) async {
       calls.add(httpHeaders);
       final controller = _FakeController();
@@ -388,6 +419,7 @@ void main() {
             required double pixelRatio,
             required bool copyFree,
             required List<HttpHeaderRule> httpHeaders,
+            required String? defaultUserAgent,
           }) async => throw const MapTextureException(message),
           onError: failures.add,
         ),
@@ -417,6 +449,7 @@ void main() {
                 required double pixelRatio,
                 required bool copyFree,
                 required List<HttpHeaderRule> httpHeaders,
+                required String? defaultUserAgent,
               }) {
                 creations++;
                 return creation.future;
@@ -490,6 +523,7 @@ void main() {
       required double pixelRatio,
       required bool copyFree,
       required List<HttpHeaderRule> httpHeaders,
+      required String? defaultUserAgent,
     }) async {
       final controller = _FakeController();
       controllers.add(controller);
@@ -657,6 +691,7 @@ void main() {
                   required double pixelRatio,
                   required bool copyFree,
                   required List<HttpHeaderRule> httpHeaders,
+                  required String? defaultUserAgent,
                 }) async => layerController,
                 onChildCamera: (id, camera) => childCameras.add((id, camera)),
                 children: children ?? [probe('child')],
@@ -932,6 +967,7 @@ void main() {
           required double pixelRatio,
           required bool copyFree,
           required List<HttpHeaderRule> httpHeaders,
+          required String? defaultUserAgent,
         }) async => map;
 
     Widget map(List<MapTextureLayer> layers) => MediaQuery(
@@ -1080,6 +1116,7 @@ void main() {
               required double pixelRatio,
               required bool copyFree,
               required List<HttpHeaderRule> httpHeaders,
+              required String? defaultUserAgent,
             }) => creation.future,
           ),
         ]),

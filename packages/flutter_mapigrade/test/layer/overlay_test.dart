@@ -224,6 +224,7 @@ void main() {
     required double pixelRatio,
     required bool copyFree,
     required List<dynamic> httpHeaders,
+    required String? defaultUserAgent,
   }) async => fake;
 
   setUp(() {
@@ -241,6 +242,7 @@ void main() {
         required double pixelRatio,
         required bool copyFree,
         required List<dynamic> httpHeaders,
+        required String? defaultUserAgent,
       }) => creation.future;
       await tester.pumpWidget(
         _app([
@@ -273,6 +275,7 @@ void main() {
         required double pixelRatio,
         required bool copyFree,
         required List<dynamic> httpHeaders,
+        required String? defaultUserAgent,
       }) => creation.future;
       await tester.pumpWidget(
         _app([
@@ -654,6 +657,7 @@ void main() {
         required double pixelRatio,
         required bool copyFree,
         required List<dynamic> httpHeaders,
+        required String? defaultUserAgent,
       }) async => throw const MapTextureException('map_texture_create failed');
       await tester.pumpWidget(
         _app(

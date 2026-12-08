@@ -123,5 +123,7 @@ int PartialFramesReported();
 
 // The asset path of the last runtime created, or "<null>" for none.
 std::string LastAssetPath();
+// The User-Agent option of the last runtime created, or "<null>" for none.
+std::string LastUserAgent();
 
 }  // namespace ffi_wrappers

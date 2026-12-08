@@ -54,6 +54,7 @@ void main() {
     debugCreateMapigradeMap = ({
       required pixelRatio,
       required httpHeaders,
+      required defaultUserAgent,
       required initialCamera,
       required limits,
     }) async => map;

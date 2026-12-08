@@ -79,6 +79,7 @@ int64_t map_texture_create(int64_t engine, double pixel_ratio,
                            map_texture_event_callback callback,
                            const char* const* header_strings,
                            const int32_t* header_counts, int32_t rule_count,
+                           const char* user_agent,
                            const map_texture_camera* initial_camera,
                            const map_texture_limits* limits,
                            char** out_error) {
@@ -114,6 +115,7 @@ int64_t map_texture_create(int64_t engine, double pixel_ratio,
   int64_t handle = reservation.handle;
   auto texture = MapTexture::Create(handle, engine, pixel_ratio, copy_free != 0,
                                     reservation.cache_size, std::move(rules),
+                                    user_agent != nullptr ? user_agent : "",
                                     callback, &error, owned);
   if (!texture) return fail(MAP_TEXTURE_ERROR_CREATE_FAILED, error);
   Registry().Add(handle, std::move(texture));

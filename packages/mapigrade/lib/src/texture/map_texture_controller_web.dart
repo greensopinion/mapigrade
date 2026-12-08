@@ -9,6 +9,7 @@ Future<MapTextureController> createMapTextureController({
   required double pixelRatio,
   required bool copyFree,
   required List<HeaderRule> httpHeaders,
+  String? defaultUserAgent,
   NativeCamera? initialCamera,
   NativeLimits? limits,
 }) => throw StateError('mapigrade has no native library on web');

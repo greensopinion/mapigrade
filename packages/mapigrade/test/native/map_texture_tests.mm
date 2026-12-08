@@ -660,7 +660,7 @@ int64_t CreateMapWithRules(const std::vector<const char*>& strings,
   int64_t handle = map_texture_create(
       engine, 2.0, 1, OnEvent, strings.empty() ? nullptr : strings.data(),
       counts.empty() ? nullptr : counts.data(),
-      static_cast<int32_t>(counts.size()), nullptr, nullptr, &message);
+      static_cast<int32_t>(counts.size()), nullptr, nullptr, nullptr, &message);
   CHECK((handle > 0) == (message == nullptr));
   if (error != nullptr) *error = message == nullptr ? "" : message;
   map_texture_string_free(message);
@@ -2234,7 +2234,7 @@ void CacheSizeFailureIsReportedAndMapRenders() {
     events.clear();
   }
   int64_t handle = map_texture_create(kEngine, 2.0, 1, OnEvent, nullptr,
-                                      nullptr, 0, nullptr, nullptr, nullptr);
+                                      nullptr, 0, nullptr, nullptr, nullptr, nullptr);
   ffi_wrappers::SetMaximumCacheSizeStatus(MLN_STATUS_OK);
   CHECK(handle > 0);
   CHECK(EventsOfType(MAP_TEXTURE_EVENT_RENDER_ERROR).size() == 1);
@@ -2309,6 +2309,30 @@ void NoHeaderTransformWithoutRules() {
   map_texture_dispose(handle);
 }
 
+int64_t CreateMapWithUserAgent(const char* user_agent) {
+  FinishReleases();
+  ffi_wrappers::Reset();
+  return map_texture_create(kEngine, 2.0, 1, OnEvent, nullptr, nullptr, 0,
+                            user_agent, nullptr, nullptr, nullptr);
+}
+
+void UserAgentSetsRuntimeOption() {
+  int64_t handle = CreateMapWithUserAgent("ExampleApp/1.2 (+https://example.com)");
+  CHECK(handle > 0);
+  CHECK(ffi_wrappers::LastUserAgent() ==
+        "ExampleApp/1.2 (+https://example.com)");
+  map_texture_dispose(handle);
+}
+
+void NoUserAgentKeepsDefault() {
+  for (const char* user_agent : {static_cast<const char*>(nullptr), ""}) {
+    int64_t handle = CreateMapWithUserAgent(user_agent);
+    CHECK(handle > 0);
+    CHECK(ffi_wrappers::LastUserAgent() == "<null>");
+    map_texture_dispose(handle);
+  }
+}
+
 void EmptyAssetPathKeepsDefault() {
   int64_t handle = CreateMap(/*style=*/false);
   CHECK(ffi_wrappers::LastAssetPath() == "<null>");
@@ -2331,7 +2355,7 @@ void InvalidRuleArraysFailCreate() {
   std::string error;
   ffi_wrappers::Reset();
   char* message = nullptr;
-  CHECK(map_texture_create(kEngine, 2.0, 1, OnEvent, nullptr, nullptr, 1, nullptr, nullptr,
+  CHECK(map_texture_create(kEngine, 2.0, 1, OnEvent, nullptr, nullptr, 1, nullptr, nullptr, nullptr,
                            &message) ==
         MAP_TEXTURE_ERROR_INVALID_ARGUMENT);
   CHECK(message != nullptr);
@@ -2340,7 +2364,7 @@ void InvalidRuleArraysFailCreate() {
         MAP_TEXTURE_ERROR_INVALID_ARGUMENT);
   CHECK(!error.empty());
   // A null out_error is allowed.
-  CHECK(map_texture_create(kEngine, 2.0, 1, nullptr, nullptr, nullptr, 0, nullptr, nullptr,
+  CHECK(map_texture_create(kEngine, 2.0, 1, nullptr, nullptr, nullptr, 0, nullptr, nullptr, nullptr,
                            nullptr) ==
         MAP_TEXTURE_ERROR_INVALID_ARGUMENT);
   CHECK(ffi_wrappers::Calls().empty());
@@ -2355,7 +2379,7 @@ void FailedInitReportsMessage() {
   }
   char* message = nullptr;
   int64_t result = map_texture_create(kEngine, 2.0, 1, OnEvent, nullptr,
-                                      nullptr, 0, nullptr, nullptr, &message);
+                                      nullptr, 0, nullptr, nullptr, nullptr, &message);
   ffi_wrappers::SetRuntimeCreateResult(MLN_STATUS_OK, "");
   std::string error = message == nullptr ? "" : message;
   map_texture_string_free(message);
@@ -2402,9 +2426,9 @@ void DisposeEngineMapsDisposesOnlyThatEngine() {
   int64_t first = CreateMap(/*style=*/false);
   // Without the reset of CreateMapWithRules, which the live map uses.
   int64_t second =
-      map_texture_create(kEngine, 2.0, 1, OnEvent, nullptr, nullptr, 0, nullptr, nullptr, nullptr);
+      map_texture_create(kEngine, 2.0, 1, OnEvent, nullptr, nullptr, 0, nullptr, nullptr, nullptr, nullptr);
   int64_t other = map_texture_create(kOtherEngine, 2.0, 1, OnEvent, nullptr,
-                                     nullptr, 0, nullptr, nullptr, nullptr);
+                                     nullptr, 0, nullptr, nullptr, nullptr, nullptr);
   CHECK(second > 0);
   CHECK(other > 0);
   map_texture::DisposeEngineMaps(kEngine);
@@ -3595,7 +3619,7 @@ int64_t CreateOwnedMap(const map_texture_camera& camera,
   use_buffer_target = buffer_target;
   char* message = nullptr;
   int64_t handle = map_texture_create(kEngine, 2.0, 1, OnEvent, nullptr,
-                                      nullptr, 0, &camera, &limits, &message);
+                                      nullptr, 0, nullptr, &camera, &limits, &message);
   use_buffer_target = false;
   CHECK(handle > 0);
   if (message != nullptr) std::fprintf(stderr, "%s\n", message);
@@ -3672,17 +3696,17 @@ void OwnedMapRejectsInvalidStart() {
   limits.min_zoom = 10;
   limits.max_zoom = 5;
   char* message = nullptr;
-  CHECK(map_texture_create(kEngine, 2.0, 1, OnEvent, nullptr, nullptr, 0,
+  CHECK(map_texture_create(kEngine, 2.0, 1, OnEvent, nullptr, nullptr, 0, nullptr,
                            &camera, &limits, &message) ==
         MAP_TEXTURE_ERROR_INVALID_ARGUMENT);
   CHECK(message != nullptr && std::string(message) == "invalid camera limits");
   map_texture_string_free(message);
-  CHECK(map_texture_create(kEngine, 2.0, 1, OnEvent, nullptr, nullptr, 0,
+  CHECK(map_texture_create(kEngine, 2.0, 1, OnEvent, nullptr, nullptr, 0, nullptr,
                            &camera, nullptr, nullptr) ==
         MAP_TEXTURE_ERROR_INVALID_ARGUMENT);
   camera.zoom = NAN;
   limits = WideLimits();
-  CHECK(map_texture_create(kEngine, 2.0, 1, OnEvent, nullptr, nullptr, 0,
+  CHECK(map_texture_create(kEngine, 2.0, 1, OnEvent, nullptr, nullptr, 0, nullptr,
                            &camera, &limits, nullptr) ==
         MAP_TEXTURE_ERROR_INVALID_ARGUMENT);
 }
@@ -4595,7 +4619,7 @@ void EngineSleepLeavesOtherEngineRendering() {
   // second map is created before either loads a style.
   char* message = nullptr;
   int64_t second = map_texture_create(kOtherEngine, 2.0, 1, OnEvent, nullptr,
-                                      nullptr, 0, nullptr, nullptr, &message);
+                                      nullptr, 0, nullptr, nullptr, nullptr, &message);
   map_texture_string_free(message);
   use_buffer_target = false;
   REQUIRE(first > 0 && second > 0);
@@ -5244,6 +5268,8 @@ int main(int argc, char** argv) {
       {"RuleWithoutHeadersIsRegistered", RuleWithoutHeadersIsRegistered},
       {"NoHeaderTransformWithoutRules", NoHeaderTransformWithoutRules},
       {"EmptyAssetPathKeepsDefault", EmptyAssetPathKeepsDefault},
+      {"UserAgentSetsRuntimeOption", UserAgentSetsRuntimeOption},
+      {"NoUserAgentKeepsDefault", NoUserAgentKeepsDefault},
       {"RejectedHeaderFailsCreate", RejectedHeaderFailsCreate},
       {"InvalidRuleArraysFailCreate", InvalidRuleArraysFailCreate},
       {"FailedInitReportsMessage", FailedInitReportsMessage},

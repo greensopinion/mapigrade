@@ -4,6 +4,7 @@
 library;
 
 export 'camera_projection.dart';
+export 'default_user_agent.dart';
 export 'map/mapigrade.dart' show Mapigrade;
 export 'mapigrade_controller.dart'
     show

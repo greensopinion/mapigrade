@@ -76,11 +76,36 @@ void main() {
   });
 
   test('a managed header name throws without the value', () {
-    for (final name in ['Host', 'user-agent', 'TRANSFER-ENCODING']) {
+    for (final name in [
+      'Accept-Encoding',
+      'Connection',
+      'Content-Length',
+      'Host',
+      'If-Modified-Since',
+      'If-None-Match',
+      'Keep-Alive',
+      'Proxy-Authorization',
+      'Proxy-Connection',
+      'Range',
+      'TE',
+      'Trailer',
+      'TRANSFER-ENCODING',
+      'upgrade',
+    ]) {
       expect(
         () => HttpHeaderRule(url: 'https://a/**', headers: {name: 'secret'}),
         argumentError(allOf(contains(name), isNot(contains('secret')))),
       );
+    }
+  });
+
+  test('User-Agent passes in any letter case', () {
+    for (final name in ['User-Agent', 'user-agent', 'USER-AGENT']) {
+      final rule = HttpHeaderRule(
+        url: 'https://a/**',
+        headers: {name: 'TilesClient/2.0'},
+      );
+      expect(rule.headers, {name: 'TilesClient/2.0'});
     }
   });
 

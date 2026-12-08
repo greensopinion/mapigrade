@@ -27,6 +27,19 @@ void main() {
     messenger.setMockMethodCallHandler(engineChannel, null);
   });
 
+  test('create throws ArgumentError for an invalid defaultUserAgent, '
+      'before asking for the engine token', () async {
+    nativeLibraryAvailableOverride = true;
+    final calls = mockChannel(() async => 1);
+    await expectLater(
+      MapTextureController.create(pixelRatio: 1, defaultUserAgent: ''),
+      throwsA(
+        isA<ArgumentError>().having((e) => e.name, 'name', 'defaultUserAgent'),
+      ),
+    );
+    expect(calls, isEmpty);
+  });
+
   test('create throws MapTextureException without the native library, '
       'before asking for the engine token', () async {
     nativeLibraryAvailableOverride = false;

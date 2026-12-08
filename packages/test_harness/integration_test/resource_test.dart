@@ -1,8 +1,9 @@
-// Integration tests for HTTP header rules, asset:// URLs and the Android
-// network security configuration (map-layer spec requirements "HTTP headers",
-// "Flutter assets" and "Android network security configuration", design D84 of
-// the http-headers-and-assets change and D215 of the update-ffi-0-202610-3
-// change). The harness's Android network security configuration allows
+// Integration tests for HTTP header rules, the default User-Agent, asset://
+// URLs and the Android network security configuration (map-layer spec
+// requirements "HTTP headers", "Default User-Agent", "Flutter assets" and
+// "Android network security configuration", design D84 of the
+// http-headers-and-assets change, D215 of the update-ffi-0-202610-3 change and
+// D414 of the add-user-agent change). The harness's Android network security configuration allows
 // cleartext traffic to 127.0.0.1, which the local servers use, and not to
 // localhost.
 //
@@ -20,6 +21,7 @@ import 'package:flutter_mapigrade/flutter_mapigrade.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:mapigrade/mapigrade.dart' show MapigradeCamera, MapigradeMap;
 
 import 'view_size.dart';
 
@@ -40,9 +42,10 @@ class RecordedRequest {
   final Map<String, List<String>> headers;
 }
 
-/// An HTTP server on the loopback address that serves [routes], answers any
-/// other path that ends in `.pbf` with an empty tile, and records each
-/// request.
+/// An HTTP server on the loopback address that serves [routes], answers a
+/// path for which [redirect] returns a URL with a redirect to that URL,
+/// answers any other path that ends in `.pbf` with an empty tile, and records
+/// each request.
 class LoopbackServer {
   LoopbackServer._(this._server, this.routes) {
     _server.listen((request) {
@@ -52,7 +55,10 @@ class LoopbackServer {
       requests.add(RecordedRequest(path, headers));
       final route = routes[path];
       final response = request.response;
-      if (route == null) {
+      if (redirect?.call(path) case final location?) {
+        response.statusCode = HttpStatus.found;
+        response.headers.set(HttpHeaders.locationHeader, location);
+      } else if (route == null) {
         if (!path.endsWith('.pbf')) response.statusCode = HttpStatus.notFound;
       } else {
         response.headers.contentType = route.$1;
@@ -72,6 +78,10 @@ class LoopbackServer {
   final HttpServer _server;
   final Map<String, (ContentType, List<int>)> routes;
   final requests = <RecordedRequest>[];
+
+  /// The URL that a request for a path is redirected to, or null to serve
+  /// the path.
+  String? Function(String path)? redirect;
 
   /// The URL of [path] on this server.
   String url(String path) => 'http://127.0.0.1:${_server.port}$path';
@@ -123,6 +133,10 @@ Object tileStyle(LoopbackServer server, List<String> prefixes) => {
 /// The values of the header `X-Access-Key` in [request].
 List<String>? accessKeys(RecordedRequest request) =>
     request.headers['x-access-key'];
+
+/// The values of the header `User-Agent` in [request].
+List<String>? userAgents(RecordedRequest request) =>
+    request.headers['user-agent'];
 
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -233,6 +247,196 @@ void main() {
       }
       for (final request in server.tileRequests('/a/v1/')) {
         expect(accessKeys(request), ['k1'], reason: request.path);
+      }
+    });
+  });
+
+  group('User-Agent', () {
+    const appAgent = 'ExampleApp/1.2 (+https://example.com)';
+    const ruleAgent = 'TilesClient/2.0';
+    late LoopbackServer server;
+
+    /// Starts [server] with a style whose tiles are under [prefixes], and
+    /// places the layer with [rules], [defaultUserAgent] and that style.
+    Future<void> placeLayer(
+      WidgetTester tester,
+      List<String> prefixes, {
+      String? defaultUserAgent,
+      List<HttpHeaderRule> Function(LoopbackServer)? rules,
+    }) async {
+      final routes = <String, (ContentType, List<int>)>{};
+      server = await LoopbackServer.start(routes);
+      addTearDown(server.close);
+      routes['/style.json'] = json(tileStyle(server, prefixes));
+      await tester.pumpWidget(
+        appWith(
+          MapigradeLayer(
+            style: StyleSource.url(server.url('/style.json')),
+            httpHeaders: rules?.call(server) ?? const [],
+            defaultUserAgent: defaultUserAgent,
+            onError: (e) => fail('unexpected failure $e'),
+          ),
+        ),
+      );
+      await server.waitForTiles(prefixes);
+    }
+
+    Iterable<RecordedRequest> styleRequests() =>
+        server.requests.where((r) => r.path == '/style.json');
+
+    testWidgets('the default is sent on every request', (tester) async {
+      await placeLayer(tester, ['/a/'], defaultUserAgent: appAgent);
+      expect(styleRequests(), isNotEmpty);
+      for (final request in server.requests) {
+        expect(userAgents(request), [appAgent], reason: request.path);
+      }
+    });
+
+    testWidgets('a MapigradeMap sends the default on every request', (
+      tester,
+    ) async {
+      final routes = <String, (ContentType, List<int>)>{};
+      server = await LoopbackServer.start(routes);
+      addTearDown(server.close);
+      routes['/style.json'] = json(tileStyle(server, ['/a/']));
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Center(
+            child: SizedBox.fromSize(
+              size: fitView(const Size(400, 300)),
+              child: MapigradeMap(
+                style: StyleSource.url(server.url('/style.json')),
+                initialCamera: const MapigradeCamera(center: center, zoom: 11),
+                defaultUserAgent: appAgent,
+                onError: (e) => fail('unexpected failure $e'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await server.waitForTiles(['/a/']);
+      for (final request in server.requests) {
+        expect(userAgents(request), [appAgent], reason: request.path);
+      }
+    });
+
+    testWidgets('without a default, MapLibre\'s default is sent', (
+      tester,
+    ) async {
+      await placeLayer(tester, ['/a/']);
+      expect(styleRequests(), isNotEmpty);
+      for (final request in server.requests) {
+        expect(userAgents(request), [
+          startsWith('mln-rs/'),
+        ], reason: request.path);
+      }
+    });
+
+    testWidgets('a rule without a User-Agent keeps the default', (
+      tester,
+    ) async {
+      await placeLayer(
+        tester,
+        ['/a/'],
+        defaultUserAgent: appAgent,
+        rules: (server) => [
+          HttpHeaderRule(
+            url: server.url('/a/**'),
+            headers: {'X-Access-Key': 'k1'},
+          ),
+        ],
+      );
+      for (final request in server.tileRequests('/a/')) {
+        expect(accessKeys(request), ['k1'], reason: request.path);
+        expect(userAgents(request), [appAgent], reason: request.path);
+      }
+    });
+
+    testWidgets('a rule\'s User-Agent replaces the default for the requests '
+        'it matches', (tester) async {
+      await placeLayer(
+        tester,
+        ['/a/', '/b/'],
+        defaultUserAgent: appAgent,
+        rules: (server) => [
+          HttpHeaderRule(
+            url: server.url('/a/**'),
+            headers: {'User-Agent': ruleAgent},
+          ),
+        ],
+      );
+      for (final request in server.tileRequests('/a/')) {
+        expect(userAgents(request), [ruleAgent], reason: request.path);
+      }
+      for (final request in [
+        ...server.tileRequests('/b/'),
+        ...styleRequests(),
+      ]) {
+        expect(userAgents(request), [appAgent], reason: request.path);
+      }
+    });
+
+    testWidgets('a rule\'s User-Agent replaces MapLibre\'s default', (
+      tester,
+    ) async {
+      await placeLayer(
+        tester,
+        ['/a/', '/b/'],
+        rules: (server) => [
+          HttpHeaderRule(
+            url: server.url('/a/**'),
+            headers: {'user-agent': ruleAgent},
+          ),
+        ],
+      );
+      for (final request in server.tileRequests('/a/')) {
+        expect(userAgents(request), [ruleAgent], reason: request.path);
+      }
+      for (final request in [
+        ...server.tileRequests('/b/'),
+        ...styleRequests(),
+      ]) {
+        expect(userAgents(request), [
+          startsWith('mln-rs/'),
+        ], reason: request.path);
+      }
+    });
+
+    testWidgets('a request after a redirect to another origin has the '
+        'default', (tester) async {
+      // Another port, and therefore another origin.
+      final storage = await LoopbackServer.start({});
+      addTearDown(storage.close);
+      final routes = <String, (ContentType, List<int>)>{};
+      server = await LoopbackServer.start(routes);
+      addTearDown(server.close);
+      server.redirect = (path) =>
+          path.startsWith('/a/') ? storage.url(path) : null;
+      routes['/style.json'] = json(tileStyle(server, ['/a/']));
+      await tester.pumpWidget(
+        appWith(
+          MapigradeLayer(
+            style: StyleSource.url(server.url('/style.json')),
+            defaultUserAgent: appAgent,
+            httpHeaders: [
+              HttpHeaderRule(
+                url: server.url('/a/**'),
+                headers: {'User-Agent': ruleAgent, 'X-Access-Key': 'k1'},
+              ),
+            ],
+            onError: (e) => fail('unexpected failure $e'),
+          ),
+        ),
+      );
+      await server.waitForTiles(['/a/']);
+      await storage.waitForTiles(['/a/']);
+      for (final request in server.tileRequests('/a/')) {
+        expect(userAgents(request), [ruleAgent], reason: request.path);
+        expect(accessKeys(request), ['k1'], reason: request.path);
+      }
+      for (final request in storage.tileRequests('/a/')) {
+        expect(userAgents(request), [appAgent], reason: request.path);
+        expect(accessKeys(request), isNull, reason: request.path);
       }
     });
   });
