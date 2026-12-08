@@ -91,9 +91,10 @@ cd ../test_harness
 # files in one flutter call, as a bundle in which each file's tests are in a group named after the
 # file, so the app builds and starts once; engines_test.dart runs in its own call. BUNDLE=false
 # runs each file in its own call, for a test that may depend on what an earlier file left behind.
-# A call is stopped when no test has finished for 8 minutes. A file in which no test finished
-# runs again in its own call. The script saves the evidence of a call with a failed file or a
-# file that ran again in build/integration-test-evidence/. Without arguments a script runs every
+# A call is stopped when no test has finished for 8 minutes, or when flutter hasn't connected to
+# the app 3 minutes after the build. A bundle in which no test started runs again, once. A file in
+# which no test finished runs again in its own call. The script saves the evidence of a call with a failed file or a
+# file or bundle that ran again in build/integration-test-evidence/. Without arguments a script runs every
 # test file; SHARD=<k>/<n> runs shard k of n.
 ../../scripts/macos_integration_tests.sh [integration_test/<file>_test.dart]...
 DEVICE=<simulator id> ../../scripts/ios_simulator_integration_tests.sh [integration_test/<file>_test.dart]...
