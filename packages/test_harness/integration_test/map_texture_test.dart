@@ -1560,7 +1560,7 @@ void main() {
       '2.5 s after the last resize',
     );
     expect(r.released, greaterThan(100));
-    expect(r.alive, lessThanOrEqualTo(r.released ~/ 4));
+    expect(r.alive, lessThanOrEqualTo(controller.textureIds.length));
   });
 
   testWidgets('example shows a style load failure and keeps running', (

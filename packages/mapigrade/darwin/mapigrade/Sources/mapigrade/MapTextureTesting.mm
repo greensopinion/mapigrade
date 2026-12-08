@@ -23,14 +23,25 @@
 // For tests: the IOSurfaces of released pixel buffers, to check that they are
 // freed (map_texture_released_buffers_alive_for_testing).
 static std::mutex gReleasedMutex;
-static std::vector<std::pair<IOSurfaceID, size_t>> gReleased;
+struct ReleasedSurface {
+  IOSurfaceID id;
+  size_t size;
+  // The surface's kReleasedKey value. A freed surface's id is reused, so the
+  // id alone can find another surface.
+  int64_t tag;
+};
+static std::vector<ReleasedSurface> gReleased;
+static int64_t gNextReleasedTag = 1;
+static const CFStringRef kReleasedKey = CFSTR("mapigradeReleased");
 
 void RecordReleased(CVPixelBufferRef buffer) {
   IOSurfaceRef surface = CVPixelBufferGetIOSurface(buffer);
   if (surface == nullptr) return;
   std::lock_guard lock(gReleasedMutex);
-  gReleased.emplace_back(IOSurfaceGetID(surface),
-                         IOSurfaceGetAllocSize(surface));
+  int64_t tag = gNextReleasedTag++;
+  IOSurfaceSetValue(surface, kReleasedKey, (__bridge CFTypeRef) @(tag));
+  gReleased.push_back(
+      {IOSurfaceGetID(surface), IOSurfaceGetAllocSize(surface), tag});
 }
 
 namespace {
@@ -197,14 +208,15 @@ extern "C" int32_t map_texture_released_buffers_alive_for_testing(
   std::lock_guard lock(gReleasedMutex);
   int32_t alive = 0;
   int64_t bytes = 0;
-  for (auto [id, size] : gReleased) {
+  for (const ReleasedSurface& released : gReleased) {
     // A lookup by id finds the surface only while something keeps it alive.
-    // The ids of freed surfaces can be reused, so tests reset the list first.
-    IOSurfaceRef surface = IOSurfaceLookup(id);
+    IOSurfaceRef surface = IOSurfaceLookup(released.id);
     if (surface == nullptr) continue;
+    NSNumber* tag = CFBridgingRelease(IOSurfaceCopyValue(surface, kReleasedKey));
     CFRelease(surface);
+    if (tag.longLongValue != released.tag) continue;
     ++alive;
-    bytes += static_cast<int64_t>(size);
+    bytes += static_cast<int64_t>(released.size);
   }
   if (out_bytes != nullptr) *out_bytes = bytes;
   return alive;
