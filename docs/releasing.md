@@ -39,7 +39,16 @@ pana resolves `flutter_mapigrade`'s dependency on `mapigrade` from pub.dev, so i
 
 When the release changes code in `packages/mapigrade/darwin/` or `packages/mapigrade/src/`, also build the example for iOS in release mode in that clone (`flutter build ios --no-codesign` in `packages/mapigrade/example`): a macOS build doesn't find code that the iOS SDK can't compile, as in 0.2.0-beta.4.
 
-Fix what pana and the build report on the release branch before you merge.
+Run the [device tests](../CONTRIBUTING.md#device-tests) on the release branch, in the checkout that has the Terraform state: on a connected iPhone or iPad, and on the cloud devices of both lists. The cloud runs cost money.
+
+```sh
+cd packages/device_tests
+./run.sh local -d <iPhone or iPad id>
+./run.sh cloud -f devices.txt
+./run.sh cloud -f devices-extended.txt
+```
+
+Fix what pana, the build and the device tests report on the release branch before you merge.
 
 ## Publish
 

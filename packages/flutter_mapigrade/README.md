@@ -48,6 +48,8 @@ Flutter 3.47.0 or later, and `flutter_map` 8.3.2 or later.
 | iOS | 15.0 | arm64 (devices, and the simulator on Apple silicon Macs) |
 | macOS | 14.3 | arm64 |
 
+We test on physical Android devices with Adreno, Mali, PowerVR and Xclipse GPUs, from Android 10 to 16, and on iPhones and an iPad, the oldest with an A9 processor.
+
 On iOS and macOS the package supports Swift Package Manager only.
 
 ### Install

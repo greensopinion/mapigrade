@@ -27,7 +27,7 @@ third_party/                             fetched FFI release, and the local FFI 
 - An Apple silicon Mac with macOS 14.3 or later
 - Xcode 26.6 with the macOS and iOS SDKs, and an iOS simulator runtime
 - Flutter 3.47.5 with macOS desktop support
-- For an iPhone: iOS 15.0 or later, an Apple account added in Xcode (Settings > Accounts) for automatic signing, and the device paired with Xcode. The test harness's iOS project uses development team `2J9XYBV642`; change it in Xcode (Runner > Signing & Capabilities) for another team
+- For an iPhone: iOS 15.0 or later, an Apple account added in Xcode (Settings > Accounts) for automatic signing, and the device paired with Xcode. The iOS projects of the test harness and the device tests use development team `2J9XYBV642`; change it in Xcode (Runner > Signing & Capabilities) for another team
 - For a local FFI build ([docs/ffi-builds.md](docs/ffi-builds.md#local-builds)): git and [mise](https://mise.jdx.dev) (`brew install mise`). The build script installs the tools that the FFI's mise configuration pins, including Rust, CMake and Ninja; you don't need them on your path
 - CMake for the C++ unit tests (`brew install cmake`)
 - For Android: the Android SDK with NDK 30.0.16248370 (Android Studio's SDK Manager, or `sdkmanager "ndk;30.0.16248370"`). The FFI build and Gradle find the SDK through `ANDROID_HOME`; the FFI build uses `~/Library/Android/sdk` when it isn't set, and installs the NDK and CMake versions that the FFI pins into it
