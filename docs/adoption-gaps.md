@@ -40,6 +40,6 @@ Query results don't name the style layer that drew a feature.
 ## Smaller items
 
 - Add GitHub issue templates that ask for the device, GPU, Flutter version and FFI version.
-- Document in the plugin README that the release APK is 86.1 MB with all three ABIs, and how to build for fewer ABIs (`abiFilters` with `disable-abi-filtering=true`). This is in `limitations.md` and `packaging.md` only.
+- Document in the plugin README that the release APK is 98.5 MB with all three ABIs, and how to build for fewer ABIs (`abiFilters` with `disable-abi-filtering=true`). This is in `limitations.md` and `packaging.md` only.
 - Map creation waits for a method-channel round trip to get the engine token. `PlatformDispatcher.instance.engineId` gives it synchronously.
 

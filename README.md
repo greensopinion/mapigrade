@@ -42,7 +42,7 @@ Other open-source Flutter packages that display MapLibre maps include [`maplibre
 ## Documentation
 
 - Architecture: [docs/architecture.md](docs/architecture.md)
-- Limitations, licenses and findings: [docs/limitations.md](docs/limitations.md)
+- Limitations and licenses: [docs/limitations.md](docs/limitations.md)
 - Benchmarks: [docs/benchmarks.md](docs/benchmarks.md)
 - Platform view comparison: [docs/platform-view-comparison.md](docs/platform-view-comparison.md)
 - Build, tests, measurements and FFI updates: [CONTRIBUTING.md](CONTRIBUTING.md)
