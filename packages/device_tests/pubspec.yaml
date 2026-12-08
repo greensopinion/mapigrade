@@ -1,0 +1,24 @@
+name: device_tests
+description: "Tests of mapigrade's compatibility with devices, for connected devices and cloud devices."
+publish_to: 'none'
+
+resolution: workspace
+
+environment:
+  sdk: ^3.13.4
+
+dependencies:
+  flutter:
+    sdk: flutter
+  # Regular dependencies, because Flutter leaves the plugins of dev
+  # dependencies out of release builds, and the tests run in one (design D415
+  # of the add-device-tests change).
+  flutter_test:
+    sdk: flutter
+  integration_test:
+    sdk: flutter
+  mapigrade:
+    path: ../mapigrade
+
+dev_dependencies:
+  flutter_lints: ^6.0.0

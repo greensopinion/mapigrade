@@ -11,3 +11,4 @@ workspace:
   - packages/flutter_mapigrade/example
   - packages/demo
   - packages/test_harness
+  - packages/device_tests
