@@ -784,6 +784,7 @@ bool MapTexture::SelectNewest(int* out_slot, FrameInfo* out_info) {
     if (slot < 0) return false;
     *out_slot = slot;
     displayed_slot_ = slot;
+    ground_.SetDisplayed(out_info->frame_id);
     int64_t now = NowNs();
     selected_at_ns_.store(now);
     int64_t published = published_at_ns_.load();
@@ -798,6 +799,7 @@ bool MapTexture::SelectNewest(int* out_slot, FrameInfo* out_info) {
   if (slot < 0) return false;
   *out_slot = slot;
   displayed_slot_ = slot;
+  ground_.SetDisplayed(out_info->frame_id);
   selected_at_ns_.store(NowNs());
   target->FrameAvailable(slot);
   if (waiting_for_buffer_.exchange(false)) Signal();

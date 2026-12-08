@@ -76,6 +76,35 @@ TEST(FrameGroundKnowsOnlyTheKeptFrames) {
   CHECK(ground.Project(FrameGround::kFrames + 1, 0, 0, &point));
 }
 
+TEST(FrameGroundKeepsTheDisplayedFrame) {
+  fake_projection::Reset();
+  FrameGround ground;
+  const double markers[] = {10, 20};
+  ground.SetMarkers(1, markers, 1);
+  ground.Record(kMap, 1, {});
+  ground.SetDisplayed(1);
+  uint64_t frame = 1;
+  while (frame < 3 * FrameGround::kFrames) ground.Record(kMap, ++frame, {});
+  CHECK(Projects(ground, 1, 10, 20, {40, 30, 110}));
+  CHECK((Positions(ground, 1, 1) == std::vector<double>{40, 30, 110}));
+  GroundPoint point;
+  CHECK(!ground.Project(2, 0, 0, &point));
+
+  // Once another frame is displayed and leaves the last frames, it replaces
+  // the first one.
+  uint64_t second = frame;
+  ground.SetDisplayed(second);
+  for (int i = 0; i < FrameGround::kFrames; ++i) {
+    ground.Record(kMap, ++frame, {});
+  }
+  CHECK(ground.Project(second, 0, 0, &point));
+  CHECK(!ground.Project(1, 0, 0, &point));
+
+  ground.Clear();
+  CHECK(!ground.Project(second, 0, 0, &point));
+  CHECK(Fake().released.size() == Fake().maps.size());
+}
+
 TEST(FrameGroundFailsWhenTheProjectionFails) {
   fake_projection::Reset();
   FrameGround ground;

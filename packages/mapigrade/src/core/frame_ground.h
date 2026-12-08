@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <map>
 #include <mutex>
+#include <utility>
 #include <vector>
 
 #include "mln.h"
@@ -23,8 +24,8 @@ struct GroundPoint {
 
 class FrameGround {
  public:
-  // More than the display slots, so that the frame that Dart displays is
-  // kept.
+  // The last rendered frames, which are kept besides the displayed one. More
+  // than the display slots, so that a frame is still kept when Dart chooses it.
   static constexpr int kFrames = 8;
 
   FrameGround() = default;
@@ -51,11 +52,21 @@ class FrameGround {
     return version;
   }
 
+  // Any thread. Keeps frame `frame_id`, which Dart displays, until Dart
+  // displays another, however many frames the map renders meanwhile.
+  void SetDisplayed(uint64_t frame_id) {
+    std::lock_guard lock(mutex_);
+    displayed_id_ = frame_id;
+  }
+
   // Map thread, after a frame rendered. Keeps the frame's view and, if marker
   // lists are registered, computes their positions on the frame's ground.
   void Record(mln_map map, uint64_t frame_id, const mln_map_view& view) {
     std::lock_guard lock(mutex_);
     Entry& entry = frames_[frame_id % kFrames];
+    if (entry.frame_id != 0 && entry.frame_id == displayed_id_) {
+      std::swap(entry, displayed_);
+    }
     ReleaseLocked(entry);
     entry.frame_id = frame_id;
     entry.map = map;
@@ -158,6 +169,8 @@ class FrameGround {
       ReleaseLocked(entry);
       entry = Entry{};
     }
+    ReleaseLocked(displayed_);
+    displayed_ = Entry{};
   }
 
  private:
@@ -178,9 +191,10 @@ class FrameGround {
   };
 
   Entry* FindLocked(uint64_t frame_id) {
+    if (frame_id == 0) return nullptr;
     Entry& entry = frames_[frame_id % kFrames];
-    if (frame_id == 0 || entry.frame_id != frame_id) return nullptr;
-    return &entry;
+    if (entry.frame_id == frame_id) return &entry;
+    return displayed_.frame_id == frame_id ? &displayed_ : nullptr;
   }
 
   mln_map_projection ProjectionLocked(Entry& entry) {
@@ -221,6 +235,9 @@ class FrameGround {
   int64_t next_version_ = 0;
   int projections_created_ = 0;
   std::array<Entry, kFrames> frames_{};
+  uint64_t displayed_id_ = 0;
+  // The displayed frame, after a newer frame took its entry in `frames_`.
+  Entry displayed_{};
 };
 
 }  // namespace map_texture
