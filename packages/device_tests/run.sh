@@ -106,14 +106,28 @@ build_android() {
     "-Ptarget=$PWD/../$test_file")
 }
 
+# Wakes the Android device $1, and fails if its lock screen still shows after 10
+# seconds. Behind the lock screen, Flutter crashes when a test reads the map.
+unlock_android() {
+  local i window
+  adb -s "$1" shell input keyevent KEYCODE_WAKEUP
+  for ((i = 0; i < 10; i++)); do
+    adb -s "$1" shell wm dismiss-keyguard
+    window=$(adb -s "$1" shell dumpsys window)
+    [[ $window == *isKeyguardShowing=true* ]] || return 0
+    sleep 1
+  done
+  echo "$1 is locked. Unlock it and run the tests again" >&2
+  return 1
+}
+
 # Runs the built APKs on the Android device $1 and saves the evidence in $2.
 run_android() {
   local files=/sdcard/Android/data/$package/files status
+  unlock_android "$1" || return 1
   adb -s "$1" install -r "$app_apk" > "$2/install.txt" 2>&1 \
     && adb -s "$1" install -r "$test_apk" >> "$2/install.txt" 2>&1 \
     || { cat "$2/install.txt" >&2; return 1; }
-  adb -s "$1" shell input keyevent KEYCODE_WAKEUP
-  adb -s "$1" shell wm dismiss-keyguard
   adb -s "$1" shell "rm -f $files/*.png"
   adb -s "$1" logcat -c
   adb -s "$1" shell am instrument -w \
