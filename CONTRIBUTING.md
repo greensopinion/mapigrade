@@ -13,6 +13,7 @@ packages/demo/                           demo app: a gallery of showcases on you
                                          iOS, macOS): a Tour de France Femmes flyover with styles
                                          and frame rates, and a feature inspector
 packages/test_harness/                   test harness app: integration tests, benchmarks, color check
+packages/device_tests/                   device tests: a short suite for device compatibility
 docs/                                    architecture, benchmarks, limitations, FFI builds, releasing
   history/                               documents kept for historical reference
 pubspec.yaml                             pub workspace of the Dart packages
@@ -110,6 +111,68 @@ flutter test integration_test -d <Android id>
 On Android the tests that need display times or plugin-owned display buffers are skipped, and each skip states its reason. On the emulator, "rapid camera updates do not build up a backlog" fails, because the emulator renders OpenGL ES in software; it passes on a device.
 
 The iOS and Android lifecycle tests use test hooks (`package:mapigrade/src/testing.dart`) that call the same functions as the background, foreground and memory warning handlers. The real notifications were checked on an iPhone (design D13, result). On Android, a test hook also makes Flutter remove the map's surface, as it does when the app goes to the background.
+
+## Device tests
+
+`packages/device_tests` has a short test suite that finds whether Mapigrade draws correctly on a device. Run it on a connected device, or on physical Android devices in Google Cloud (Device Run). CI doesn't run it.
+
+### On a connected device
+
+```sh
+cd packages/device_tests
+# On the only connected Android device, iPhone, iPad, emulator or simulator
+./run.sh local
+# On one of several
+./run.sh local -d <device id>
+# 50 times, stopping at the first failure
+./run.sh local -d <device id> --repeat 50
+```
+
+Keep the device unlocked with the screen on during the run. The logs and the images that the tests read are in `build/device-tests/local/<device id>/<run>/`. The exit status is 0 when the tests passed, 1 when they failed or took more than 3 minutes, and 64 when the arguments don't select a device.
+
+### On cloud devices
+
+Cloud runs cost money: each device is billed by the minute.
+
+Create the cloud resources once. You need Terraform 1.7 or later, the Google Cloud CLI with its beta commands, a Google Cloud billing account, and a project with no other use. Terraform's state and `terraform.tfvars` stay on your Mac; don't commit them.
+
+```sh
+gcloud auth login
+gcloud auth application-default login
+cd packages/device_tests/infra
+cat > terraform.tfvars <<'EOF'
+project_id      = "<the ID of the project>"
+billing_account = "<from gcloud billing accounts list>"
+developer       = "<the email address of your Google account>"
+EOF
+terraform init
+terraform plan
+terraform apply
+```
+
+If the first `terraform apply` reports that the service account of `gcp-sa-devicerun` doesn't exist, wait a minute and run it again: Google creates that account after the API is enabled.
+
+Then run the tests. `run.sh cloud` uses the active `gcloud` account, which must be the `developer` of `terraform.tfvars`.
+
+```sh
+cd packages/device_tests
+# On one cloud device. gcloud beta device-run devices list --project=<project ID> prints the IDs.
+./run.sh cloud -d <cloud device id>
+# On each device that the file lists
+./run.sh cloud -f devices.txt
+# On older and less common devices, before a release or after an update of the FFI. Few of them
+# are available, so a run can wait for one.
+./run.sh cloud -f devices-extended.txt
+```
+
+`run.sh cloud` first runs the tests on the connected Android device (`--check-on <device id>` selects one of several), and uploads the same build only if they pass. It prints the result of each cloud device and downloads the evidence to `build/device-tests/cloud/`. The exit status is 2 when no device failed but one has no result; the others are those of `run.sh local`.
+
+### Rules against flaky tests
+
+- Don't use the network. Write each style as inline JSON with GeoJSON sources, and write tiles to files in the test. The Android release build doesn't have the `INTERNET` permission.
+- Don't wait for a fixed time. Use a check that reads the image until it passes, and make sure that the image from before the action fails the check.
+- Don't repeat a failed test, and don't skip a test for a device. Find the cause. Fix or remove a test that fails without a defect in Mapigrade, Flutter or the device.
+- After you add or change a test, run the tests 50 times on an Android device and on an iPhone before the next cloud run.
 
 ## Measurements
 

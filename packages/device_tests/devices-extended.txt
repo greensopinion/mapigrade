@@ -1,0 +1,3 @@
+a10-29     # Galaxy A10, Mali-G71, 32-bit only
+a03su-33   # Galaxy A03s, PowerVR GE8320
+e1s-36     # Galaxy S24 (Exynos), Xclipse 940
