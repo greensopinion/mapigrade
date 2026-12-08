@@ -740,6 +740,20 @@ MAP_TEXTURE_EXPORT void map_texture_set_asleep_for_testing(int32_t asleep);
 // application, and with 0 restores the windows and shows the application.
 // Does nothing on iOS and Android.
 MAP_TEXTURE_EXPORT void map_texture_hide_for_testing(int32_t how);
+// For tests, on Android: the number of times since the last reset that a map
+// thread used the window of a closed image reader; resets the count when
+// `reset` is non-zero. Map threads count only after the first reset. Returns 0
+// on macOS and iOS.
+MAP_TEXTURE_EXPORT int32_t map_texture_closed_windows_for_testing(
+    int32_t reset);
+// For tests, on Android: how long a map thread waits before it makes the render
+// session use a new window, in milliseconds. The default is 0. Does nothing on
+// macOS and iOS.
+MAP_TEXTURE_EXPORT void map_texture_set_window_delay_for_testing(
+    int64_t delay_ms);
+// For tests: the number of open image readers of all maps on Android, 0 on
+// macOS and iOS.
+MAP_TEXTURE_EXPORT int32_t map_texture_open_readers_for_testing(void);
 // For tests: asks every map to release cached renderer resources, as the
 // platform does after a memory warning.
 MAP_TEXTURE_EXPORT void map_texture_reduce_memory_use_for_testing(void);

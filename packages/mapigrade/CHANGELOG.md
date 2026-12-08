@@ -1,5 +1,6 @@
 ## Unreleased
 
+- Fixed: on Android, an app could crash when a map was resized, in 0.2.2-beta.2 and earlier.
 - Fixed: on macOS, a map could disappear for one frame after a resize, or after the page that covered it closed, in 0.2.2-beta.2 and earlier.
 - Fixed: over terrain, while the map rendered slowly or the app was busy, `MapigradeFrame.project` and `unproject` could convert as if the ground were at sea level, and markers could be drawn far from their coordinates, in 0.2.2-beta.2 and earlier.
 - `MapigradeMap` has the new parameter `defaultUserAgent`. The map sends its value, as given, as the `User-Agent` header of every HTTP request, so that tile providers can identify the application. Without it, the map sends MapLibre's default as before.

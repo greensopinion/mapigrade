@@ -16,9 +16,11 @@
 // Threads: MapSurface is created, resized and released on Android's main
 // thread, which is also Dart's UI thread. The reader's Surface goes to the map
 // thread as an ANativeWindow in a target task, and the map thread creates the
-// EGL objects. While the map sleeps, it has no session and no window surface,
-// and no reader, except the reader of the image it keeps for Flutter to
-// display while it is hidden in its shown application. The map thread never
+// EGL objects. When the map thread has finished with a window, it posts a task
+// to the main thread, which then closes the window's reader once the reader's
+// images are closed. While the map sleeps, it has no session and no window
+// surface, and no reader, except the reader of the image it keeps for Flutter
+// to display while it is hidden in its shown application. The map thread never
 // calls into Java.
 #include <EGL/egl.h>
 #include <android/log.h>
@@ -32,11 +34,13 @@
 #include <unistd.h>
 
 #include <atomic>
+#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <memory>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -61,6 +65,7 @@ jclass map_surface_class = nullptr;
 jmethodID map_surface_init = nullptr;
 jmethodID map_surface_id = nullptr;
 jmethodID map_surface_resize = nullptr;
+jmethodID map_surface_release_window = nullptr;
 jmethodID map_surface_release = nullptr;
 jmethodID map_surface_push = nullptr;
 jmethodID map_surface_close_image = nullptr;
@@ -81,7 +86,8 @@ constexpr char kMapSurfaceClass[] = "com/greensopinion/mapigrade/MapSurface";
 constexpr MethodLookup kMapSurfaceMethods[] = {
     {&map_surface_init, "<init>", "(Lio/flutter/view/TextureRegistry;J)V"},
     {&map_surface_id, "id", "()J"},
-    {&map_surface_resize, "resize", "(II)Landroid/view/Surface;"},
+    {&map_surface_resize, "resize", "(IIJ)Landroid/view/Surface;"},
+    {&map_surface_release_window, "releaseWindow", "(J)V"},
     {&map_surface_release, "release", "()V"},
     {&map_surface_push, "push", "(Landroid/media/Image;)V"},
     {&map_surface_close_image, "closeImage", "(Landroid/media/Image;)V"},
@@ -139,10 +145,16 @@ bool CheckException(JNIEnv* env, const char* what) {
 using WindowRef = std::shared_ptr<ANativeWindow>;
 using WindowSurfaces = map_texture::WindowSwap<EGLSurface, WindowRef>;
 
-WindowRef WindowFromSurface(JNIEnv* env, jobject surface) {
-  ANativeWindow* window = ANativeWindow_fromSurface(env, surface);
-  if (window == nullptr) return nullptr;
-  return WindowRef(window, ANativeWindow_release);
+// For tests (design D431 of the keep-android-readers-open change).
+std::atomic<bool> check_windows{false};
+std::atomic<int32_t> closed_windows{0};
+std::atomic<int64_t> window_delay_ms{0};
+std::atomic<int32_t> open_readers{0};
+
+// Map thread. Counts `window` if its reader is closed.
+void CheckWindow(const WindowRef& window) {
+  if (!check_windows || window == nullptr) return;
+  if (ANativeWindow_getWidth(window.get()) < 0) ++closed_windows;
 }
 
 using PresentationTimeFn = EGLBoolean (*)(EGLDisplay, EGLSurface, int64_t);
@@ -198,8 +210,9 @@ class AndroidSurfaceTarget : public SurfaceRenderTarget {
   }
 
   // Main thread. The sleep, queued before this target task, has detached the
-  // session. Returns when the map thread has destroyed the window surface, and
-  // the slots' images and the readers are closed. A sleep that keeps the
+  // session. Returns when the map thread has destroyed the window surface and
+  // the slots' images are closed; the readers are closed once the main thread
+  // has run the tasks that release their windows. A sleep that keeps the
   // displayed frame keeps the image Flutter displays, which the map thread
   // took out of its slot, and its reader, whose free buffers it discards
   // (design D299 of the light-sleep-when-covered change).
@@ -278,6 +291,7 @@ class AndroidSurfaceTarget : public SurfaceRenderTarget {
   // session queues on the window, so that the image tells which frame it
   // holds.
   void WillRender(uint64_t frame_id) override {
+    CheckWindow(window_.window());
     if (window_.surface() == EGL_NO_SURFACE || presentation_time_ == nullptr) {
       return;
     }
@@ -353,8 +367,7 @@ class AndroidSurfaceTarget : public SurfaceRenderTarget {
  private:
   // Main thread. Creates a reader of the requested size and sends its
   // surface to the map thread. Before the first resize there is no size.
-  // MapSurface.resize closes the previous reader, so the generation that
-  // makes the previous window stale is incremented first (design D358 of the
+  // The generation makes the previous window stale (design D358 of the
   // skip-closed-android-windows change).
   void CreateReader() {
     if (requested_width_ == 0 || requested_height_ == 0) return;
@@ -363,21 +376,47 @@ class AndroidSurfaceTarget : public SurfaceRenderTarget {
     uint64_t generation = ++window_generation_;
     jobject surface = env->CallObjectMethod(
         map_surface_, map_surface_resize, static_cast<jint>(requested_width_),
-        static_cast<jint>(requested_height_));
+        static_cast<jint>(requested_height_), static_cast<jlong>(generation));
     if (CheckException(env, "MapSurface.resize") || surface == nullptr) {
       return;
     }
-    SendWindow(WindowFromSurface(env, surface), generation);
+    ANativeWindow* window = ANativeWindow_fromSurface(env, surface);
     env->DeleteLocalRef(surface);
+    if (window == nullptr) {
+      LOGE("ANativeWindow_fromSurface returned null");
+      ReleaseWindow(generation);
+      return;
+    }
+    SendWindow(NewWindowRef(window, generation), generation);
+  }
+
+  // Main thread. The last reference can be released on the main thread or the
+  // map thread, when no task and no window surface uses the window any more.
+  // MapSurface may then close the window's reader (design D430 of the
+  // keep-android-readers-open change).
+  WindowRef NewWindowRef(ANativeWindow* window, uint64_t generation) {
+    return WindowRef(
+        window, [this, owner = owner_, generation](ANativeWindow* released) {
+          ANativeWindow_release(released);
+          PostToPlatformThread([this, owner, generation] {
+            // The map owns this target, and both are destroyed on this thread.
+            if (auto map = owner.lock()) ReleaseWindow(generation);
+          });
+        });
+  }
+
+  // Main thread.
+  void ReleaseWindow(uint64_t generation) {
+    JNIEnv* env = Env();
+    if (env == nullptr || map_surface_ == nullptr) return;
+    env->CallVoidMethod(map_surface_, map_surface_release_window,
+                        static_cast<jlong>(generation));
+    CheckException(env, "MapSurface.releaseWindow");
   }
 
   // Main thread. Queues the replacement of the window for the map thread. If
   // the map thread stops first, the task is dropped and releases the window.
   void SendWindow(WindowRef window, uint64_t generation) {
-    if (window == nullptr) {
-      LOGE("ANativeWindow_fromSurface returned null");
-      return;
-    }
     if (auto owner = owner_.lock()) {
       owner->RunTargetTask(
           [this, window, generation](mln_render_session session,
@@ -393,18 +432,18 @@ class AndroidSurfaceTarget : public SurfaceRenderTarget {
   // is destroyed and its window released: the previous one, or the new one
   // if the session refused the replacement (design D331 of the
   // report-failed-target-replacement change). A window of an older
-  // `generation` is skipped: a later reader replaced its reader, which may be
-  // closed, and the window task of the later reader follows (design D358 of
-  // the skip-closed-android-windows change).
+  // `generation` is skipped: the window task of a later reader follows (design
+  // D358 of the skip-closed-android-windows change).
   void ReplaceWindow(WindowRef window, uint64_t generation,
                      mln_render_session session) {
+    CheckWindow(window_.window());
     if (generation != window_generation_) return;
     if (!EnsureDisplay()) return;
     EGLSurface surface =
         eglCreateWindowSurface(display_, config_, window.get(), nullptr);
     if (surface == EGL_NO_SURFACE) {
       std::string error = EglError("eglCreateWindowSurface");
-      // The reader may have been closed after the check above.
+      // A later reader may have replaced this one after the check above.
       if (generation == window_generation_) {
         Report(error);
       } else {
@@ -413,6 +452,10 @@ class AndroidSurfaceTarget : public SurfaceRenderTarget {
       return;
     }
     SetNonBlockingSwap(surface);
+    if (int64_t delay_ms = window_delay_ms; delay_ms > 0) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(delay_ms));
+    }
+    CheckWindow(window);
     window_.Begin(surface, std::move(window));
     auto owner = owner_.lock();
     if (session == MLN_HANDLE_NULL || !owner) {
@@ -763,6 +806,26 @@ Java_com_greensopinion_mapigrade_MapSurface_nativeFrameImage(
              env, static_cast<uint64_t>(frame_id), image)
              ? JNI_TRUE
              : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL
+Java_com_greensopinion_mapigrade_MapSurface_nativeReadersChanged(
+    JNIEnv*, jobject, jint change) {
+  map_texture::open_readers += change;
+}
+
+int32_t map_texture_closed_windows_for_testing(int32_t reset) {
+  if (reset == 0) return map_texture::closed_windows;
+  map_texture::check_windows = true;
+  return map_texture::closed_windows.exchange(0);
+}
+
+void map_texture_set_window_delay_for_testing(int64_t delay_ms) {
+  map_texture::window_delay_ms = delay_ms;
+}
+
+int32_t map_texture_open_readers_for_testing(void) {
+  return map_texture::open_readers;
 }
 
 // Measurement functions.

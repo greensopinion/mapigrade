@@ -889,5 +889,16 @@ external void mapTextureSetPausedForTesting(int paused);
 @Native<Void Function(Int32)>(symbol: 'map_texture_set_asleep_for_testing')
 external void mapTextureSetAsleepForTesting(int asleep);
 
+@Native<Int32 Function(Int32)>(symbol: 'map_texture_closed_windows_for_testing')
+external int mapTextureClosedWindowsForTesting(int reset);
+
+@Native<Void Function(Int64)>(
+  symbol: 'map_texture_set_window_delay_for_testing',
+)
+external void mapTextureSetWindowDelayForTesting(int delayMs);
+
+@Native<Int32 Function()>(symbol: 'map_texture_open_readers_for_testing')
+external int mapTextureOpenReadersForTesting();
+
 @Native<Void Function()>(symbol: 'map_texture_reduce_memory_use_for_testing')
 external void mapTextureReduceMemoryUseForTesting();
