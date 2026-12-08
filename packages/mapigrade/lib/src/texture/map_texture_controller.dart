@@ -4,6 +4,7 @@ import 'dart:ui';
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:latlong2/latlong.dart';
 
+import '../default_user_agent.dart';
 import 'map_texture_controller_ffi.dart'
     if (dart.library.js_interop) 'map_texture_controller_web.dart'
     as platform;
@@ -903,13 +904,22 @@ abstract interface class MapTextureController {
   /// (design D235): it starts at [initialCamera], and only the camera commands
   /// and the gesture recognizer of this controller move it. [setCamera] then
   /// throws a [MapTextureException].
+  ///
+  /// With [defaultUserAgent], the map sends it, as given, as the `User-Agent`
+  /// header of each HTTP request for which no rule of [httpHeaders] sets one.
+  /// Without it, the map sends MapLibre's default. Throws an [ArgumentError]
+  /// without calling native code for a value that is empty, contains only
+  /// spaces and horizontal tabs, or contains a character other than printable
+  /// ASCII and horizontal tab.
   static Future<MapTextureController> create({
     required double pixelRatio,
     bool copyFree = true,
     List<HeaderRule> httpHeaders = const [],
+    String? defaultUserAgent,
     NativeCamera? initialCamera,
     NativeLimits? limits,
   }) async {
+    checkDefaultUserAgent(defaultUserAgent);
     if (!nativeLibraryAvailable) {
       throw const MapTextureException(
         'the native library of mapigrade is not available in this '
@@ -920,6 +930,7 @@ abstract interface class MapTextureController {
       pixelRatio: pixelRatio,
       copyFree: copyFree,
       httpHeaders: httpHeaders,
+      defaultUserAgent: defaultUserAgent,
       initialCamera: initialCamera,
       limits: limits,
     );

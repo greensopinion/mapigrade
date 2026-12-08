@@ -68,13 +68,15 @@ class MapTexture : public std::enable_shared_from_this<MapTexture> {
   // created the runtime and map. With `copy_free`, the session renders
   // directly into the display buffers. With `maximum_cache_size`, the maximum
   // size in bytes of the runtime's tile cache is that value; otherwise it is
-  // MapLibre's default. With `owned_camera`, the map owns its camera and
-  // starts at it; otherwise Dart owns the camera.
+  // MapLibre's default. With a non-empty `user_agent`, it is the runtime's
+  // User-Agent; otherwise the runtime keeps MapLibre's default. With
+  // `owned_camera`, the map owns its camera and starts at it; otherwise Dart
+  // owns the camera.
   // Returns null on failure and sets `out_error`.
   static std::shared_ptr<MapTexture> Create(
       int64_t handle, int64_t engine, double pixel_ratio, bool copy_free,
       std::optional<uint64_t> maximum_cache_size,
-      std::vector<HttpHeaderRule> header_rules,
+      std::vector<HttpHeaderRule> header_rules, std::string user_agent,
       map_texture_event_callback callback, std::string* out_error,
       std::optional<OwnedCamera> owned_camera = std::nullopt);
 
@@ -250,7 +252,7 @@ class MapTexture : public std::enable_shared_from_this<MapTexture> {
  private:
   MapTexture(int64_t handle, int64_t engine, double pixel_ratio,
              std::optional<uint64_t> maximum_cache_size,
-             std::vector<HttpHeaderRule> header_rules,
+             std::vector<HttpHeaderRule> header_rules, std::string user_agent,
              map_texture_event_callback callback,
              std::optional<OwnedCamera> owned_camera);
 
@@ -503,6 +505,7 @@ class MapTexture : public std::enable_shared_from_this<MapTexture> {
   // Fixed after the constructor. The runtime copies them into its native
   // header rules.
   const std::vector<HttpHeaderRule> header_rules_;
+  const std::string user_agent_;
 
   std::unique_ptr<RenderTarget> target_;
   CommandQueue commands_;

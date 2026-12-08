@@ -25,6 +25,7 @@ Future<MapTextureController> createMapTextureController({
   required double pixelRatio,
   required bool copyFree,
   required List<HeaderRule> httpHeaders,
+  String? defaultUserAgent,
   NativeCamera? initialCamera,
   NativeLimits? limits,
 }) async {
@@ -71,6 +72,9 @@ Future<MapTextureController> createMapTextureController({
       headerStrings,
       headerCounts,
       httpHeaders.length,
+      defaultUserAgent == null
+          ? nullptr
+          : defaultUserAgent.toNativeUtf8(allocator: arena),
       camera,
       nativeLimits,
       outError,

@@ -1,5 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:mapigrade/mapigrade.dart';
+// ignore: implementation_imports
+import 'package:mapigrade/src/integration.dart' show checkDefaultUserAgent;
 
 import 'layer_alignment.dart';
 import 'map_texture_layer.dart';
@@ -21,6 +23,7 @@ final class MapigradeLayer extends StatelessWidget {
     required this.style,
     this.alignment = const LayerAlignment.prediction(),
     this.httpHeaders = const [],
+    this.defaultUserAgent,
     this.onStyleLoaded,
     this.onError,
     this.metrics,
@@ -61,6 +64,19 @@ final class MapigradeLayer extends StatelessWidget {
   /// give the layer a new [key].
   final List<HttpHeaderRule> httpHeaders;
 
+  /// The `User-Agent` header of each HTTP request of the map for which no
+  /// rule of [httpHeaders] sets one. The map sends the value as given, for
+  /// example `ExampleApp/1.2 (+https://example.com)`. Without a value, the map
+  /// sends MapLibre's default, which starts with `mln-rs/`.
+  ///
+  /// Read when the layer creates its map. To change it, give the layer a new
+  /// [key].
+  ///
+  /// The layer throws an [ArgumentError] when it is built with a value that
+  /// is empty, contains only spaces and horizontal tabs, or contains a
+  /// character other than printable ASCII and horizontal tab.
+  final String? defaultUserAgent;
+
   /// Called each time the map has loaded a style. For a style URL this can be
   /// twice: MapLibre loads a cached copy first, and loads the style again when
   /// the network response to the same request contains it.
@@ -98,10 +114,12 @@ final class MapigradeLayer extends StatelessWidget {
     if (alignment.lead case final lead? when !(lead > 0)) {
       throw ArgumentError.value(lead, 'lead', 'must be greater than 0');
     }
+    checkDefaultUserAgent(defaultUserAgent);
     return MapTextureLayer(
       style: style,
       alignment: alignment,
       httpHeaders: httpHeaders,
+      defaultUserAgent: defaultUserAgent,
       onStyleLoaded: onStyleLoaded,
       onError: onError,
       metrics: metrics,

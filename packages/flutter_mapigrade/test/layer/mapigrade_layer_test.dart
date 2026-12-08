@@ -37,6 +37,7 @@ void main() {
           style: StyleSource.url('https://example.com/style.json'),
           alignment: LayerAlignment.none,
           httpHeaders: httpHeaders,
+          defaultUserAgent: 'ExampleApp/1.2',
           onStyleLoaded: onStyleLoaded,
           onError: onError,
         ),
@@ -50,6 +51,7 @@ void main() {
     );
     expect(layer.alignment, LayerAlignment.none);
     expect(layer.httpHeaders, same(httpHeaders));
+    expect(layer.defaultUserAgent, 'ExampleApp/1.2');
     expect(layer.onStyleLoaded, same(onStyleLoaded));
     expect(layer.onError, same(onError));
     expect(layer.copyFree, isTrue);
@@ -77,6 +79,37 @@ void main() {
     }
   });
 
+  testWidgets('throws an ArgumentError for an invalid defaultUserAgent when '
+      'it is inserted and when it is rebuilt', (tester) async {
+    Widget layer(String? userAgent) => MediaQuery(
+      data: const MediaQueryData(size: Size.zero),
+      child: MapigradeLayer(
+        style: const StyleSource.url('https://example.com/style.json'),
+        defaultUserAgent: userAgent,
+      ),
+    );
+    final throwsForDefaultUserAgent = isA<ArgumentError>().having(
+      (e) => e.name,
+      'name',
+      'defaultUserAgent',
+    );
+    for (final value in ['', ' \t', 'Caf\u00e9/1.0', 'ExampleApp\n']) {
+      await tester.pumpWidget(layer(value));
+      expect(
+        tester.takeException(),
+        throwsForDefaultUserAgent,
+        reason: Uri.encodeComponent(value),
+      );
+      expect(find.byType(MapTextureLayer), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    }
+
+    await tester.pumpWidget(layer('ExampleApp/1.2'));
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(layer(''));
+    expect(tester.takeException(), throwsForDefaultUserAgent);
+  });
+
   testWidgets('passes a style document, the default alignment and no rules', (
     tester,
   ) async {
@@ -91,6 +124,7 @@ void main() {
     expect(layer.style, const StyleSource.json('{}'));
     expect(layer.alignment, const LayerAlignment.prediction());
     expect(layer.httpHeaders, isEmpty);
+    expect(layer.defaultUserAgent, isNull);
     expect(layer.metrics, isNull);
   });
 

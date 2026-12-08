@@ -1,6 +1,17 @@
 ## Unreleased
 
 - Fixed: on macOS, a map could disappear for one frame after a resize, or after the page that covered it closed, in 0.2.2-beta.2 and earlier.
+- `MapigradeLayer` has the new parameter `defaultUserAgent`. The map sends its value, as given, as the `User-Agent` header of every HTTP request, so that tile providers can identify the application. Without it, the map sends MapLibre's default as before.
+
+  ```dart
+  MapigradeLayer(
+    style: StyleSource.url('https://tiles.example.com/style.json'),
+    defaultUserAgent: 'ExampleApp/1.2 (+https://example.com/contact)',
+  )
+  ```
+
+  The layer throws an `ArgumentError` for a value that is empty, contains only spaces and tabs, or contains a character other than printable ASCII and tab. The layer reads the value when it creates its map.
+- `HttpHeaderRule` accepts the header `User-Agent`, for which it threw an `ArgumentError` before. The value replaces the default `User-Agent` for the requests that the rule matches. A request that a server redirects to another origin has the default `User-Agent`.
 
 ## 0.2.2-beta.2
 

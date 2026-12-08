@@ -337,13 +337,18 @@ typedef struct map_texture_stats {
 // `limits` (which must then be non-null), and only camera commands and the
 // gesture recognizer move it; map_texture_set_camera() is then refused.
 //
+// With a non-empty `user_agent`, the map sends it as the User-Agent header of
+// each HTTP request whose header rule sets none; with null or an empty
+// string, it sends MapLibre's default.
+//
 // Returns a handle (> 0) or a negative MAP_TEXTURE_ERROR_* value. On failure
 // `*out_error`, if non-null, is a message to free with
 // map_texture_string_free().
 MAP_TEXTURE_EXPORT int64_t map_texture_create(
     int64_t engine, double pixel_ratio, int32_t copy_free, map_texture_event_callback callback,
     const char* const* header_strings, const int32_t* header_counts,
-    int32_t rule_count, const map_texture_camera* initial_camera,
+    int32_t rule_count, const char* user_agent,
+    const map_texture_camera* initial_camera,
     const map_texture_limits* limits, char** out_error);
 
 // Frees a string returned by map_texture_create().

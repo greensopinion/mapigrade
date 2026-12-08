@@ -12,19 +12,23 @@ void main() {
   late FakeMapController map;
   late List<({NativeCamera camera, NativeLimits limits})> creations;
   late List<MapigradeException> errors;
+  late List<String?> userAgents;
 
   setUp(() {
     map = FakeMapController();
     creations = [];
+    userAgents = [];
     errors = [];
     debugCreateMapigradeMap =
         ({
           required pixelRatio,
           required httpHeaders,
+          required defaultUserAgent,
           required initialCamera,
           required limits,
         }) async {
           creations.add((camera: initialCamera, limits: limits));
+          userAgents.add(defaultUserAgent);
           return map;
         };
   });
@@ -51,10 +55,12 @@ void main() {
     MapigradeController? controller,
     MapigradeCameraController? cameraController,
     List<Widget> children = const [],
+    String? defaultUserAgent,
   }) => app(
     MapigradeMap(
       style: style,
       initialCamera: initial,
+      defaultUserAgent: defaultUserAgent,
       limits: limits,
       onStyleLoaded: onStyleLoaded,
       onError: errors.add,
@@ -215,6 +221,7 @@ void main() {
     debugCreateMapigradeMap = ({
       required pixelRatio,
       required httpHeaders,
+      required defaultUserAgent,
       required initialCamera,
       required limits,
     }) async => throw const MapTextureException('not supported');
@@ -223,6 +230,55 @@ void main() {
     await tester.pump();
     expect(errors.single, isA<MapigradeCreateException>());
     expect(find.text('child'), findsOneWidget);
+  });
+
+  testWidgets('the default User-Agent is passed to the map', (tester) async {
+    await tester.pumpWidget(mapWidget(defaultUserAgent: 'ExampleApp/1.2'));
+    await tester.pump();
+    expect(userAgents, ['ExampleApp/1.2']);
+  });
+
+  testWidgets('no default User-Agent is passed as null', (tester) async {
+    await tester.pumpWidget(mapWidget());
+    await tester.pump();
+    expect(userAgents, [null]);
+  });
+
+  final throwsForDefaultUserAgent = isA<ArgumentError>().having(
+    (e) => e.name,
+    'name',
+    'defaultUserAgent',
+  );
+
+  testWidgets('an invalid default User-Agent throws when the widget is '
+      'inserted, and no map is created', (tester) async {
+    for (final value in ['', 'Caf\u00e9/1.0', 'ExampleApp\n']) {
+      await tester.pumpWidget(mapWidget(defaultUserAgent: value));
+      expect(tester.takeException(), throwsForDefaultUserAgent);
+      await tester.pump();
+      await tester.pumpWidget(const SizedBox());
+    }
+    expect(creations, isEmpty);
+  });
+
+  testWidgets('an invalid default User-Agent throws when the widget is '
+      'rebuilt', (tester) async {
+    await tester.pumpWidget(mapWidget(defaultUserAgent: 'ExampleApp/1.2'));
+    await tester.pump();
+    await tester.pumpWidget(mapWidget(defaultUserAgent: ' '));
+    expect(tester.takeException(), throwsForDefaultUserAgent);
+    expect(creations, hasLength(1));
+  });
+
+  testWidgets('a different default User-Agent creates no other map', (
+    tester,
+  ) async {
+    await tester.pumpWidget(mapWidget(defaultUserAgent: 'ExampleApp/1.2'));
+    await tester.pump();
+    await tester.pumpWidget(mapWidget(defaultUserAgent: 'ExampleApp/1.3'));
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(userAgents, ['ExampleApp/1.2']);
   });
 
   testWidgets('new limits are sent to the map', (tester) async {
@@ -313,6 +369,7 @@ void main() {
       debugCreateMapigradeMap = ({
         required pixelRatio,
         required httpHeaders,
+        required defaultUserAgent,
         required initialCamera,
         required limits,
       }) async => FakeMapController();

@@ -17,8 +17,13 @@
 /// MapLibre or the platform HTTP client manages these headers, and a rule
 /// can't set them: `Accept-Encoding`, `Connection`, `Content-Length`, `Host`,
 /// `If-Modified-Since`, `If-None-Match`, `Keep-Alive`, `Proxy-Authorization`,
-/// `Proxy-Connection`, `Range`, `TE`, `Trailer`, `Transfer-Encoding`,
-/// `Upgrade` and `User-Agent`, compared case-insensitively.
+/// `Proxy-Connection`, `Range`, `TE`, `Trailer`, `Transfer-Encoding` and
+/// `Upgrade`, compared case-insensitively.
+///
+/// A rule's `User-Agent` replaces the map's default `User-Agent` for the
+/// requests that the rule matches. A request that the map sends after a
+/// redirect to another origin (scheme, host and port) gets none of the rule's
+/// headers, and has the default `User-Agent`.
 final class HttpHeaderRule {
   /// A rule that keeps a copy of [headers].
   ///
@@ -72,7 +77,6 @@ const _managedNames = {
   'trailer',
   'transfer-encoding',
   'upgrade',
-  'user-agent',
 };
 
 // The messages omit the values, which can be secret.

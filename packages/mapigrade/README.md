@@ -344,7 +344,23 @@ MapigradeMap(
 - A request gets the headers of the first rule whose `url` glob matches the request's complete URL. `*` matches any characters except `/`, and `**` matches any characters.
 - Write a glob that matches only the hosts that may receive the headers.
 - Requests that the map serves from its cache or from assets get no headers.
-- The map reads `httpHeaders` when it is created. To change the headers, give the map a new `key`, which creates a new map.
+- The map reads `httpHeaders` and `defaultUserAgent` when it is created. To change them, give the map a new `key`, which creates a new map.
+
+### Set the User-Agent
+
+```dart
+MapigradeMap(
+  style: StyleSource.url('https://tiles.example.com/style.json'),
+  initialCamera: camera,
+  defaultUserAgent: 'ExampleApp/1.2 (+https://example.com/contact)',
+)
+```
+
+- The map sends `defaultUserAgent`, as given, as the `User-Agent` header of every HTTP request. Without it, the map sends MapLibre's default, which starts with `mln-rs/`.
+- Tile providers ask for a value that identifies the application: a product name and version, and a contact in parentheses.
+- To send another `User-Agent` to some URLs, add the header `User-Agent` to an `HttpHeaderRule`. It replaces the default for the requests that the rule matches.
+- When a server redirects a request to another origin (scheme, host and port), the redirected request gets none of the rule's headers, and has the default `User-Agent`.
+- The value must contain a character other than space and tab, and only printable ASCII characters and tabs. Otherwise the map throws an `ArgumentError`.
 
 ## Handle errors
 

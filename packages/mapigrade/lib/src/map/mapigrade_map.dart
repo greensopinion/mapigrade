@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 import '../camera_projection.dart';
+import '../default_user_agent.dart';
 import '../http_header_rule.dart';
 import '../mapigrade_controller.dart';
 import '../mapigrade_exception.dart';
@@ -23,6 +24,7 @@ import 'mapigrade_frame.dart';
 typedef MapigradeMapCreate = Future<MapTextureController> Function({
   required double pixelRatio,
   required List<HttpHeaderRule> httpHeaders,
+  required String? defaultUserAgent,
   required NativeCamera initialCamera,
   required NativeLimits limits,
 });
@@ -34,6 +36,7 @@ MapigradeMapCreate? debugCreateMapigradeMap;
 Future<MapTextureController> _create({
   required double pixelRatio,
   required List<HttpHeaderRule> httpHeaders,
+  required String? defaultUserAgent,
   required NativeCamera initialCamera,
   required NativeLimits limits,
 }) => MapTextureController.create(
@@ -41,6 +44,7 @@ Future<MapTextureController> _create({
   httpHeaders: [
     for (final rule in httpHeaders) (url: rule.url, headers: rule.headers),
   ],
+  defaultUserAgent: defaultUserAgent,
   initialCamera: initialCamera,
   limits: limits,
 );
@@ -77,6 +81,7 @@ final class MapigradeMap extends StatefulWidget {
     this.controller,
     this.cameraController,
     this.httpHeaders = const [],
+    this.defaultUserAgent,
     this.metrics,
     this.onStyleLoaded,
     this.onError,
@@ -112,6 +117,19 @@ final class MapigradeMap extends StatefulWidget {
 
   /// Headers for the map's requests; read when the map is created.
   final List<HttpHeaderRule> httpHeaders;
+
+  /// The `User-Agent` header of each HTTP request of the map for which no
+  /// rule of [httpHeaders] sets one. The map sends the value as given, for
+  /// example `ExampleApp/1.2 (+https://example.com)`. Without a value, the map
+  /// sends MapLibre's default, which starts with `mln-rs/`.
+  ///
+  /// Read when the map is created. To change it, give the widget a new [key].
+  ///
+  /// The widget throws an [ArgumentError] when it is inserted into the tree
+  /// or rebuilt with a value that is empty, contains only spaces and
+  /// horizontal tabs, or contains a character other than printable ASCII and
+  /// horizontal tab.
+  final String? defaultUserAgent;
 
   /// Reports the frame counts of the map.
   final MapigradeMetrics? metrics;
@@ -198,6 +216,8 @@ class MapigradeMapState extends State<MapigradeMap> {
   @override
   void initState() {
     super.initState();
+    // Before the map is created, so that an invalid value creates none.
+    checkDefaultUserAgent(widget.defaultUserAgent);
     if (widget.controller case final controller?) {
       bindControllerWithWorld(
         controller,
@@ -258,6 +278,7 @@ class MapigradeMapState extends State<MapigradeMap> {
       map = await create(
         pixelRatio: pixelRatio,
         httpHeaders: widget.httpHeaders,
+        defaultUserAgent: widget.defaultUserAgent,
         initialCamera: nativeCamera(widget.initialCamera),
         limits: nativeLimits(_limits),
       );
@@ -461,6 +482,10 @@ class MapigradeMapState extends State<MapigradeMap> {
   @override
   Widget build(BuildContext context) {
     if (_claimError case final error?) throw error;
+    // Here and not in didUpdateWidget: Flutter shows an error widget for a
+    // throw from build, and leaves the element inconsistent for a throw from
+    // didUpdateWidget.
+    checkDefaultUserAgent(widget.defaultUserAgent);
     final map = _map;
     final chosen = map == null ? null : _chooseFrame(map);
     final children = Positioned.fill(

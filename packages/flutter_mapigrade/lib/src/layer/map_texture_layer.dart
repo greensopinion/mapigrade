@@ -25,6 +25,7 @@ typedef MapTextureControllerFactory = Future<MapTextureController> Function({
   required double pixelRatio,
   required bool copyFree,
   required List<HttpHeaderRule> httpHeaders,
+  required String? defaultUserAgent,
 });
 
 /// The widget that `MapigradeLayer` builds, with the parameters that only
@@ -39,6 +40,7 @@ class MapTextureLayer extends StatefulWidget {
     this.onStyleLoaded,
     this.onError,
     this.httpHeaders = const [],
+    this.defaultUserAgent,
     this.copyFree = true,
     this.metrics,
     this.children = const [],
@@ -66,6 +68,9 @@ class MapTextureLayer extends StatefulWidget {
 
   /// Read when the layer creates its map.
   final List<HttpHeaderRule> httpHeaders;
+
+  /// Read when the layer creates its map.
+  final String? defaultUserAgent;
 
   /// Whether the map renders directly into the displayed buffers (the
   /// default); see [MapTextureController.create]. Read when the layer creates
@@ -104,12 +109,14 @@ Future<MapTextureController> _createController({
   required double pixelRatio,
   required bool copyFree,
   required List<HttpHeaderRule> httpHeaders,
+  required String? defaultUserAgent,
 }) => MapTextureController.create(
   pixelRatio: pixelRatio,
   copyFree: copyFree,
   httpHeaders: [
     for (final rule in httpHeaders) (url: rule.url, headers: rule.headers),
   ],
+  defaultUserAgent: defaultUserAgent,
 );
 
 const _sentCameraCount = 32;
@@ -183,6 +190,7 @@ class _MapTextureLayerState extends State<MapTextureLayer> {
         pixelRatio: pixelRatio,
         copyFree: widget.copyFree,
         httpHeaders: widget.httpHeaders,
+        defaultUserAgent: widget.defaultUserAgent,
       );
     } on MapTextureException catch (e) {
       if (!mounted) return;

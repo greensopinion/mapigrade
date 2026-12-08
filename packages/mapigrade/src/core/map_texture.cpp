@@ -270,7 +270,7 @@ std::string StatusMessage(const char* what, mln_status status,
 std::shared_ptr<MapTexture> MapTexture::Create(
     int64_t handle, int64_t engine, double pixel_ratio, bool copy_free,
     std::optional<uint64_t> maximum_cache_size,
-    std::vector<HttpHeaderRule> header_rules,
+    std::vector<HttpHeaderRule> header_rules, std::string user_agent,
     map_texture_event_callback callback, std::string* out_error,
     std::optional<OwnedCamera> owned_camera) {
   if (!(pixel_ratio > 0) || !std::isfinite(pixel_ratio)) {
@@ -279,7 +279,8 @@ std::shared_ptr<MapTexture> MapTexture::Create(
   }
   std::shared_ptr<MapTexture> texture(
       new MapTexture(handle, engine, pixel_ratio, maximum_cache_size,
-                     std::move(header_rules), callback, owned_camera));
+                     std::move(header_rules), std::move(user_agent), callback,
+                     owned_camera));
   if (!texture->Start(copy_free, out_error)) return nullptr;
   return texture;
 }
@@ -287,6 +288,7 @@ std::shared_ptr<MapTexture> MapTexture::Create(
 MapTexture::MapTexture(int64_t handle, int64_t engine, double pixel_ratio,
                        std::optional<uint64_t> maximum_cache_size,
                        std::vector<HttpHeaderRule> header_rules,
+                       std::string user_agent,
                        map_texture_event_callback callback,
                        std::optional<OwnedCamera> owned_camera)
     : handle_(handle),
@@ -295,6 +297,7 @@ MapTexture::MapTexture(int64_t handle, int64_t engine, double pixel_ratio,
       maximum_cache_size_(maximum_cache_size),
       owned_camera_(owned_camera),
       header_rules_(std::move(header_rules)),
+      user_agent_(std::move(user_agent)),
       callback_(callback) {
   map_scale_factor_ = pixel_ratio;
 }
@@ -1082,6 +1085,7 @@ bool MapTexture::Init() {
   runtime_options.size = sizeof(runtime_options);
   if (!cache_path.empty()) runtime_options.cache_path = View(cache_path);
   if (!asset_path.empty()) runtime_options.asset_path = View(asset_path);
+  if (!user_agent_.empty()) runtime_options.user_agent = View(user_agent_);
 
   mln_diagnostic diagnostic = NewDiagnostic();
   mln_status status =
