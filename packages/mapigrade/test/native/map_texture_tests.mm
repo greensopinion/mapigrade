@@ -1952,8 +1952,8 @@ void MapDoesNotRenderIntoHeldSlot() {
   CHECK(ReadySettled(1));
   std::vector<int> chosen_order;
   int previous = -1;
+  size_t ready = 0;
   for (int i = 0; i < 40; ++i) {
-    size_t ready = ReadyEvents().size();
     if (i > 0) {
       CHECK(WaitFor([ready] { return ReadyEvents().size() > ready; }));
     }
@@ -1962,6 +1962,7 @@ void MapDoesNotRenderIntoHeldSlot() {
     chosen_order.push_back(newest.slot);
     // The next frame renders while Flutter presents the frame chosen
     // before.
+    ready = ReadyEvents().size();
     QueueRenderUpdate(handle);
     if (previous >= 0) PresentSlot(*owner, previous, chosen_order);
     previous = newest.slot;
@@ -1997,14 +1998,15 @@ void FrameIsPublishedAfterProducerSyncAndReleasedWhenSlotIsFree() {
   CHECK(ReadySettled(1));
   std::vector<int> chosen_order;
   int previous = -1;
+  size_t ready = 0;
   for (int i = 0; i < 20; ++i) {
-    size_t ready = ReadyEvents().size();
     if (i > 0) {
       CHECK(WaitFor([ready] { return ReadyEvents().size() > ready; }));
     }
     auto newest = NewestReady();
     Choose(handle, newest);
     chosen_order.push_back(newest.slot);
+    ready = ReadyEvents().size();
     QueueRenderUpdate(handle);
     if (previous >= 0) PresentSlot(*owner, previous, chosen_order);
     previous = newest.slot;
