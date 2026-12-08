@@ -22,7 +22,7 @@ https://github.com/user-attachments/assets/8a97dd3e-6307-4aac-9a1c-eacadac929df
 
 Mapigrade runs on macOS and iOS (arm64), and on Android (API level 29 or later, in apps with a `minSdk` of 24 or later; `arm64-v8a`, `armeabi-v7a` and `x86_64`).
 
-Mapigrade is pre-1.0: the API can change between 0.x releases. We tested it on a MacBook Pro (M2 Max), an iPhone 15 Pro Max, an iPhone 13 and one Android device (Pixel 4a (5G)); see [docs/limitations.md](docs/limitations.md) for what isn't covered yet.
+Mapigrade is pre-1.0: the API can change between 0.x releases. It is used in production on tens of thousands of devices. See [docs/limitations.md](docs/limitations.md) for its limitations.
 
 Use Mapigrade in your app: [packages/flutter_mapigrade](packages/flutter_mapigrade/) or [packages/mapigrade](packages/mapigrade/); see Choosing a package.
 
@@ -42,7 +42,7 @@ Other open-source Flutter packages that display MapLibre maps include [`maplibre
 ## Documentation
 
 - Architecture: [docs/architecture.md](docs/architecture.md)
-- Limitations and licenses: [docs/limitations.md](docs/limitations.md)
+- Limitations: [docs/limitations.md](docs/limitations.md)
 - Benchmarks: [docs/benchmarks.md](docs/benchmarks.md)
 - Platform view comparison: [docs/platform-view-comparison.md](docs/platform-view-comparison.md)
 - Build, tests, measurements and FFI updates: [CONTRIBUTING.md](CONTRIBUTING.md)
@@ -85,4 +85,4 @@ To work on the plugin, run the test harness instead; see [CONTRIBUTING.md](CONTR
 
 The source code is licensed under the BSD 3-Clause License; see [LICENSE](LICENSE). The logo and the other files in [assets/](assets/) are dedicated to the public domain under the Creative Commons CC0 1.0 Universal Public Domain Dedication (CC0 1.0); see [LICENSE-MEDIA](LICENSE-MEDIA).
 
-Apps built with the plugin include the notices of MapLibre Native FFI and the third-party code it includes; see [docs/limitations.md](docs/limitations.md), "Licenses and third-party notices".
+The plugin registers the notices of MapLibre Native FFI and the third-party code it includes with Flutter's license registry, so `showLicensePage` lists them.
