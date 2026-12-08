@@ -379,6 +379,32 @@ void main() {
     expect((pinBottom(tester) - circle!).distance, lessThan(1));
   });
 
+  testWidgets('The displayed frame keeps its ground while the map renders', (
+    tester,
+  ) async {
+    setRenderAheadForTesting(true);
+    addTearDown(() => setRenderAheadForTesting(null));
+    final map = _Map();
+    await _show(tester, map);
+    var done = false;
+    unawaited(
+      map.camera
+          .easeTo(
+            const MapigradeCamera(bearing: 30, pitch: 45, zoom: 13.3),
+            duration: const Duration(seconds: 2),
+          )
+          .then((_) => done = true),
+    );
+    while (!done) {
+      await tester.pump(const Duration(milliseconds: 16));
+      final frame = map.frame(tester);
+      final position = frame.project(_target)!;
+      // The map renders more frames than it keeps.
+      sleep(const Duration(milliseconds: 300));
+      expect(frame.project(_target), position);
+    }
+  });
+
   const raised = Key('raised');
   MapigradeMarker raisedAt(LatLng coordinate, double altitude) =>
       MapigradeMarker(
