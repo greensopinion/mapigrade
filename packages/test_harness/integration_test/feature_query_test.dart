@@ -25,6 +25,8 @@ import 'package:latlong2/latlong.dart';
 import 'package:test_harness/feature_query_style.dart';
 import 'package:test_harness/query_order_style.dart';
 
+import 'map_events.dart';
+
 // Narrower than every phone screen, so that the map has this size there too.
 const _size = Size(360, 280);
 const _center = LatLng(0, 0);
@@ -114,7 +116,7 @@ Future<void> _until(
 ) async {
   final deadline = DateTime.now().add(const Duration(seconds: 20));
   while (!await condition()) {
-    if (DateTime.now().isAfter(deadline)) fail('timed out waiting for $what');
+    if (DateTime.now().isAfter(deadline)) failTimedOut(what);
     await tester.pump(const Duration(milliseconds: 50));
   }
 }
@@ -142,7 +144,10 @@ Future<_Map> _show(
   await _until(tester, () => map.texture != null, 'the map');
   final idle = map.texture!.events
       .firstWhere((e) => e is MapIdle)
-      .timeout(const Duration(seconds: 20));
+      .timeout(
+        const Duration(seconds: 20),
+        onTimeout: () => failTimedOut('the map to be idle'),
+      );
   await idle;
   await _until(
     tester,
@@ -271,6 +276,7 @@ Future<({int frames, int misses, int falseHits})> _queryWhileMoving(
 
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  recordMapEvents();
   binding.framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
 
   // Below the highlight lines, where only the routes cross.
@@ -483,7 +489,10 @@ void main() {
       // has rendered.
       final idle = map.texture!.events
           .firstWhere((e) => e is MapIdle)
-          .timeout(const Duration(seconds: 20));
+          .timeout(
+            const Duration(seconds: 20),
+            onTimeout: () => failTimedOut('the map to be idle'),
+          );
       setAsleepForTesting(false);
       await idle;
       await expectColor(tester, map, west, selectedColor);

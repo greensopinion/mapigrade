@@ -18,6 +18,8 @@ import 'package:mapigrade/mapigrade.dart';
 import 'package:mapigrade/src/testing.dart' show MapigradeMapState;
 import 'package:test_harness/style_properties_style.dart';
 
+import 'map_events.dart';
+
 const _size = Size(360, 280);
 const _initial = MapigradeCamera(center: LatLng(0, 0), zoom: 11);
 
@@ -112,7 +114,7 @@ Future<void> _until(
 ) async {
   final deadline = DateTime.now().add(const Duration(seconds: 20));
   while (!await condition()) {
-    if (DateTime.now().isAfter(deadline)) fail('timed out waiting for $what');
+    if (DateTime.now().isAfter(deadline)) failTimedOut(what);
     await tester.pump(const Duration(milliseconds: 20));
   }
 }
@@ -131,8 +133,8 @@ Future<void> _untilColor(
       last = await map.pixelAt(_at(point));
       return _near(last!, color);
     }, what);
-  } on TestFailure {
-    fail('timed out waiting for $what: the pixel is $last, not $color');
+  } on TestFailure catch (e) {
+    fail('the pixel is $last, not $color: ${e.message}');
   }
 }
 
@@ -200,6 +202,7 @@ Future<_Map> _show(WidgetTester tester) async {
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  recordMapEvents();
 
   setUpAll(() async {
     _demTiles = await writeFlatDemTile();

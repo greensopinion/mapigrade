@@ -20,6 +20,8 @@ import 'package:latlong2/latlong.dart';
 import 'package:mapigrade/mapigrade.dart';
 import 'package:mapigrade/src/testing.dart';
 
+import 'map_events.dart';
+
 const _size = Size(360, 400);
 const _center = LatLng(0, 0);
 // North of the center, so that the pitched camera looks at it.
@@ -216,7 +218,7 @@ Future<void> _until(
 ) async {
   final deadline = DateTime.now().add(const Duration(seconds: 20));
   while (!await condition()) {
-    if (DateTime.now().isAfter(deadline)) fail('timed out waiting for $what');
+    if (DateTime.now().isAfter(deadline)) failTimedOut(what);
     await tester.pump(const Duration(milliseconds: 20));
   }
 }
@@ -274,6 +276,7 @@ Future<T> _await<T>(WidgetTester tester, Future<T> future, String what) async {
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  recordMapEvents();
 
   const pin = Key('pin');
   MapigradeMarkers pinAt(LatLng coordinate) => MapigradeMarkers(

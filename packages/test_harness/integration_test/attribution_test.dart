@@ -15,6 +15,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:mapigrade/mapigrade.dart';
 
+import 'map_events.dart';
+
 const _styleA = 'asset://assets/attribution_style.json';
 const _styleB = 'asset://assets/attribution_style_b.json';
 const _initial = MapigradeCamera(center: LatLng(0, 0), zoom: 3);
@@ -72,10 +74,11 @@ Future<void> _until(
   WidgetTester tester,
   bool Function() condition,
   String what,
+  List<MapigradeException> errors,
 ) async {
   final deadline = DateTime.now().add(const Duration(seconds: 20));
   while (!condition()) {
-    if (DateTime.now().isAfter(deadline)) fail('timed out waiting for $what');
+    if (DateTime.now().isAfter(deadline)) failTimedOut(what, errors: errors);
     await tester.pump(const Duration(milliseconds: 20));
   }
 }
@@ -110,6 +113,7 @@ Future<void> _reportsAndSwitches(WidgetTester tester, _MapBuilder map) async {
     tester,
     () => _sameEntries(controller.attribution.value, _entriesA),
     'the inline and TileJSON attribution',
+    errors,
   );
   // The TileJSON's attribution can arrive after the style's.
   await _pumpFor(tester, const Duration(seconds: 1));
@@ -120,6 +124,7 @@ Future<void> _reportsAndSwitches(WidgetTester tester, _MapBuilder map) async {
     tester,
     () => listEquals(controller.attribution.value, _entriesB),
     'the new style\'s attribution',
+    errors,
   );
   await _pumpFor(tester, const Duration(seconds: 1));
   expect(values.length, beforeSwitch + 1, reason: '$values');
@@ -133,6 +138,7 @@ Future<void> _reportsAndSwitches(WidgetTester tester, _MapBuilder map) async {
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  recordMapEvents();
 
   testWidgets('a MapigradeMap reports the attribution and its change', (
     tester,
@@ -205,6 +211,7 @@ void main() {
       tester,
       () => listEquals(controller.attribution.value, _entriesB),
       "the style's attribution",
+      errors,
     );
     await _pumpFor(tester, const Duration(seconds: 1));
     final beforeData = notifications;
@@ -217,6 +224,7 @@ void main() {
       tester,
       () => _sameEntries(controller.attribution.value, [..._entriesB, radar]),
       "the raster source's attribution",
+      errors,
     );
 
     await tester.pumpWidget(app([points(1)]));
@@ -224,6 +232,7 @@ void main() {
       tester,
       () => listEquals(controller.attribution.value, _entriesB),
       'the attribution without the raster source',
+      errors,
     );
     expect(errors, isEmpty);
   });

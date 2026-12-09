@@ -16,6 +16,8 @@ import 'package:mapigrade/mapigrade.dart';
 import 'package:mapigrade/src/testing.dart';
 import 'package:test_harness/feature_query_style.dart';
 
+import 'map_events.dart';
+
 // Narrower than every phone screen, so that the map has this size there too.
 const _size = Size(360, 400);
 const _center = LatLng(0, 0);
@@ -89,7 +91,7 @@ Future<void> _until(
 ) async {
   final deadline = DateTime.now().add(const Duration(seconds: 20));
   while (!await condition()) {
-    if (DateTime.now().isAfter(deadline)) fail('timed out waiting for $what');
+    if (DateTime.now().isAfter(deadline)) failTimedOut(what);
     await tester.pump(const Duration(milliseconds: 20));
   }
 }
@@ -132,6 +134,7 @@ Future<T> _await<T>(WidgetTester tester, Future<T> future, String what) async {
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  recordMapEvents();
 
   // Spec map-widget, "Map hidden in the application" (design D300 of the
   // light-sleep-when-covered change).
