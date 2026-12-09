@@ -40,7 +40,10 @@
 #
 # Requires: what scripts/build_maplibre_ffi.sh and
 # scripts/check_ffi_artifacts.sh require, Xcode with the macOS, iOS, tvOS and
-# visionOS SDKs, and gh (to refuse a tag that exists).
+# visionOS SDKs, gh (to refuse a tag that exists), and LLVM's own clang and
+# llvm-ar for the browser presets, which Apple's clang can't build: the script
+# uses Homebrew's llvm unless CC_wasm32_unknown_unknown and
+# AR_wasm32_unknown_unknown name others.
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -78,6 +81,19 @@ if [[ -z "$llvm_bin" ]]; then
 fi
 ln -s "$llvm_bin/llvm-readelf" "$tools_dir/readelf"
 export PATH="$tools_dir:$PATH"
+
+# The FFI's .config/mise.web.toml leaves the C compiler and archiver for
+# wasm32-unknown-unknown to the developer on macOS. With Apple's ranlib, the
+# browser module's archive has no symbol index, and its link fails.
+if [[ -z "${CC_wasm32_unknown_unknown:-}" || -z "${AR_wasm32_unknown_unknown:-}" ]]; then
+  llvm_prefix="$(brew --prefix llvm 2>/dev/null || true)"
+  if [[ ! -x "$llvm_prefix/bin/clang" || ! -x "$llvm_prefix/bin/llvm-ar" ]]; then
+    echo "the browser presets need LLVM's clang and llvm-ar: install Homebrew's llvm, or set CC_wasm32_unknown_unknown and AR_wasm32_unknown_unknown" >&2
+    exit 1
+  fi
+  export CC_wasm32_unknown_unknown="${CC_wasm32_unknown_unknown:-$llvm_prefix/bin/clang}"
+  export AR_wasm32_unknown_unknown="${AR_wasm32_unknown_unknown:-$llvm_prefix/bin/llvm-ar}"
+fi
 
 apple_presets="$(python3 -m tools.ci.plan --package-inputs apple-xcframework | tr '\n' ' ' | sed 's/ $//')"
 android_presets="$(python3 -m tools.ci.plan --package-inputs android-multi | tr '\n' ' ' | sed 's/ $//')"
