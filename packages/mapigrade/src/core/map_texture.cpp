@@ -1090,6 +1090,7 @@ void MapTexture::MaybeNotifyAfterResize() {
     return;
   }
   notify_after_resize_at_ns_ = 0;
+  Trace("notice after resize", 0, 0);
   target_->AsBufferTarget()->FrameAvailable();
 }
 

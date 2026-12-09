@@ -7,6 +7,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_map/flutter_map.dart' hide MapCamera;
@@ -200,8 +201,31 @@ void main() {
         await tester.pump();
       }
     }
-    final reason = 'the kept frame\n${traceForTesting()}';
-    expect(pixel(2, 2), [255, 0, 0], reason: reason);
+    const red = [255, 0, 0];
+    var reason = 'the kept frame\n${traceForTesting()}';
+    if (!listEquals(pixel(2, 2), red)) {
+      // Whether only one capture misses the map, and when it is back.
+      setTraceForTesting(true);
+      List<int>? again;
+      for (var i = 0; i < 10 && !listEquals(again, red); i++) {
+        addTraceForTesting(
+          'capture again, frame ${controller!.selectedFrame?.frameId}',
+        );
+        try {
+          final captured = await capture(boundaryKey);
+          again = captured(2, 2);
+          addTraceForTesting(
+            'captured again $again, '
+            'marker ${captured(mapSize.width / 2, mapSize.height / 2)}',
+          );
+        } on AssertionError {
+          addTraceForTesting('not painted');
+        }
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      reason += '\ncaptured again:\n${traceForTesting()}';
+    }
+    expect(pixel(2, 2), red, reason: reason);
     expect(pixel(mapSize.width / 2, mapSize.height / 2), [0, 0, 255]);
     await controller!.frames.first.timeout(const Duration(seconds: 20));
     expect(controller!.stats().sessionAttachments, 2);
