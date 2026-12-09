@@ -39,9 +39,9 @@ Alternative: a TypeScript module that holds the logic, called with a few coarse 
 
 ### D452: ship the browser modules in the package, from the hosted build
 
-`scripts/build_hosted_ffi.sh` also builds the two browser presets with the FFI's own task (`//bindings/typescript:build web-wasm32-<backend>`), bundles `browser.ts` with esbuild into one ES module, and publishes per backend an asset `maplibre-native-ffi-web-<backend>.tar.gz` with the wasm-bindgen package, the bundle and `licenses/`. `SHA256SUMS` covers them.
+`scripts/build_hosted_ffi.sh` also builds the two browser presets with the FFI's own task (`//bindings/typescript:build web-wasm32-<backend>`), bundles `browser.ts` with `deno bundle`, which the binding already declares as a tool, into one ES module `binding.js`, and publishes per backend an asset `maplibre-native-ffi-web-<backend>.tar.gz` with the wasm-bindgen package, the bundle and `licenses/`. `SHA256SUMS` covers them.
 
-A new script, `scripts/fetch_web_ffi.sh`, which `pin_ffi.sh` also runs, downloads the two assets of the pinned hosted build, checks their checksums, and unpacks them into `packages/mapigrade/assets/web/<backend>/`. Git ignores that directory; the package's `.pubignore` doesn't, so `flutter pub publish` includes it. `pubspec.yaml` lists the two directories as assets with `platforms: [web]`, so only web builds bundle them. With a release pin, the script removes the directory, and the web implementation reports the map as unsupported.
+A new script, `scripts/fetch_web_ffi.sh`, which `pin_ffi.sh` also runs, downloads the two assets of the pinned hosted build, checks their checksums, and unpacks them into `packages/mapigrade/assets/web/<backend>/`. Git ignores that directory; the package's `.pubignore` doesn't, so `flutter pub publish` includes it. Flutter bundles an asset directory's files without its subdirectories, and the module's `snippets/` directories have names with hashes that its JavaScript imports by relative path. So the script writes one asset entry with `platforms: [web]` per directory of `assets/web/` into a marked block of `pubspec.yaml`, which is committed with the pin; only web builds bundle them. Flutter ignores a listed asset directory that doesn't exist, so a checkout without the modules still builds. With a release pin, the script removes the directory and empties the block, and the web implementation reports the map as unsupported.
 
 Alternative: the application hosts the modules and passes their URL. Rejected by the user: every application would need setup.
 
@@ -69,7 +69,7 @@ With skwasm on a Web Worker, which Flutter uses on a cross-origin isolated page,
 
 ### D456: list the browser build's notices on web
 
-`mapigrade` registers a web plugin class whose registration adds the license entries, as `MapigradeNotices` does on the other platforms. On web, the entries are the notice files in the `licenses/` directory of the backend assets, read from the asset bundle when the registry is read. The two backends' files are the same for one FFI commit; the fetch script fails when they differ.
+`mapigrade` registers a web plugin class whose registration adds the license entries, as `MapigradeNotices` does on the other platforms. On web, the entries are the notice files in `assets/web/licenses/`, read from the asset bundle when the registry is read. The two backends' notice files differ: WebGPU's `rust.md` lists more crates. A web build contains both backends, so the fetch script writes into `assets/web/licenses/` each notice file that only one backend has or that both have with the same bytes, and the merge of the two versions of a notice file that differs, with `scripts/merge_notices.py` as for the presets of a native platform family (D278 of the hosted-ffi-builds change). It fails when the versions don't merge.
 
 ### D457: test the web implementation in Chrome
 

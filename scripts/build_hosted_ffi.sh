@@ -8,6 +8,7 @@
 #
 #   <out>/assets/MaplibreNativeC.xcframework.zip
 #   <out>/assets/maplibre-native-c-<preset>.tar.gz   one per preset
+#   <out>/assets/maplibre-native-ffi-web-<backend>.tar.gz   webgpu and webgl
 #   <out>/assets/SHA256SUMS
 #   <out>/assets/ffi-build.json
 #   <out>/release-notes.md
@@ -23,6 +24,13 @@
 # framework of the xcframework ad hoc, because an iPhone refuses to install an
 # application that embeds a framework whose signature's identifier isn't the
 # bundle identifier; upstream signs with its Apple certificate instead.
+#
+# The browser archives (design D452 of the add-web-map change) contain, for
+# the presets web-wasm32-webgpu and web-wasm32-webgl built with `mise -E web
+# run //bindings/typescript:build <preset>`, the files of the preset's npm
+# runtime package (bindings/typescript/scripts/pack.ts), its licenses/, and
+# binding.js, the binding's browser entry bundled into one ES module with
+# `deno bundle`. Upstream releases have no browser build.
 #
 # The tag is maplibre-native-ffi-<short commit> unless --tag names another, as
 # for a rebuild of a commit whose tag exists. <out> is
@@ -98,6 +106,28 @@ fi
 
 mise run package-xcframework "$dist_dir"
 
+web_backends=(webgpu webgl)
+web_dir="$(mktemp -d)"
+for backend in "${web_backends[@]}"; do
+  preset="web-wasm32-$backend"
+  start=$(date +%s)
+  mise -E web run //bindings/typescript:build "$preset"
+  install="$src_dir/bindings/typescript/native/build/$preset/install"
+  package="$web_dir/maplibre-native-ffi-web-$backend"
+  mkdir -p "$package"
+  for file in maplibre_native_ffi.js maplibre_native_ffi_bg.wasm snippets \
+      mln_web_shaper.js mln_web_shaper_bg.wasm licenses; do
+    if [[ ! -e "$install/$file" ]]; then
+      echo "the build of $preset wrote no $install/$file" >&2
+      exit 1
+    fi
+    cp -R "$install/$file" "$package/"
+  done
+  (cd "$src_dir/bindings/typescript" && mise exec -- deno bundle --quiet --platform browser \
+    --format esm -o "$package/binding.js" src/browser.ts)
+  echo "Packaged $preset in $(( $(date +%s) - start )) s"
+done
+
 stage="$(mktemp -d)"
 trap 'rm -rf "$stage"' EXIT
 mkdir -p "$stage/assets" "$stage/unpacked"
@@ -131,12 +161,18 @@ done
 ditto -c -k --norsrc --noextattr --noacl --keepParent \
   "$stage/xcframework/MaplibreNativeC.xcframework" "$stage/assets/MaplibreNativeC.xcframework.zip"
 
+for backend in "${web_backends[@]}"; do
+  COPYFILE_DISABLE=1 tar -czf "$stage/assets/maplibre-native-ffi-web-$backend.tar.gz" \
+    -C "$web_dir" "maplibre-native-ffi-web-$backend"
+done
+rm -rf "$web_dir"
+
 repository="${MAPLIBRE_FFI_REPO%.git}"
 built_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 python3 -I - "$stage/assets/ffi-build.json" "$tag" "$repository" "$MAPLIBRE_FFI_COMMIT" \
-  "$mln_rs_commit" "$built_at" "$apple_presets" "$android_presets" <<'EOF'
+  "$mln_rs_commit" "$built_at" "$apple_presets" "$android_presets" "${web_backends[*]}" <<'EOF'
 import json, sys
-path, tag, repository, commit, mln_rs, built_at, apple, android = sys.argv[1:]
+path, tag, repository, commit, mln_rs, built_at, apple, android, web = sys.argv[1:]
 json.dump({
     "tag": tag,
     "repository": repository,
@@ -144,12 +180,14 @@ json.dump({
     "mlnRsCommit": mln_rs,
     "applePresets": apple.split(),
     "androidPresets": android.split(),
+    "webBackends": web.split(),
     "builtAt": built_at,
 }, open(path, "w"), indent=2)
 open(path, "a").write("\n")
 EOF
 
-(cd "$stage/assets" && shasum -a 256 MaplibreNativeC.xcframework.zip maplibre-native-c-*.tar.gz ffi-build.json > SHA256SUMS)
+(cd "$stage/assets" && shasum -a 256 MaplibreNativeC.xcframework.zip maplibre-native-c-*.tar.gz \
+  maplibre-native-ffi-web-*.tar.gz ffi-build.json > SHA256SUMS)
 
 cat > "$stage/release-notes.md" <<EOF
 MapLibre Native FFI built from [\`${MAPLIBRE_FFI_COMMIT:0:7}\`]($repository/commit/$MAPLIBRE_FFI_COMMIT) of $repository, with mln-rs [\`${mln_rs_commit:0:7}\`](https://github.com/maplibre/mln-rs/commit/$mln_rs_commit).

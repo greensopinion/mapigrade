@@ -71,3 +71,22 @@ flutter:
       platforms: [ios, macos]
     - path: notices/android/
       platforms: [android]
+    # The browser modules of the pinned hosted build, one entry per directory
+    # (design D452 of the add-web-map change). scripts/fetch_web_ffi.sh
+    # unpacks them and writes these entries; git ignores the files.
+    # BEGIN browser modules
+    - path: assets/web/licenses/
+      platforms: [web]
+    - path: assets/web/webgl/
+      platforms: [web]
+    - path: assets/web/webgl/snippets/maplibre-native-ffi-typescript-web-422a22e80b58369d/js/
+      platforms: [web]
+    - path: assets/web/webgl/snippets/mln-rs-engine-8b6fc1fbf023d084/
+      platforms: [web]
+    - path: assets/web/webgpu/
+      platforms: [web]
+    - path: assets/web/webgpu/snippets/maplibre-native-ffi-typescript-web-422a22e80b58369d/js/
+      platforms: [web]
+    - path: assets/web/webgpu/snippets/mln-rs-engine-8b6fc1fbf023d084/
+      platforms: [web]
+    # END browser modules

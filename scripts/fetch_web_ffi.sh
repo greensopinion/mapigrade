@@ -1,0 +1,146 @@
+#!/usr/bin/env bash
+# Puts the browser modules of the pinned MapLibre Native FFI build into
+# packages/mapigrade/assets/web/<backend>/ (design D452 of the add-web-map
+# change), for the backends webgpu and webgl. With a hosted pin, it downloads
+# the browser archives maplibre-native-ffi-web-<backend>.tar.gz of
+# MAPLIBRE_FFI_HOSTED_TAG into third_party/maplibre-native-ffi-release/<tag>/,
+# checks them against the build's SHA256SUMS, and unpacks them. With a release
+# pin, or a hosted build without browser archives, it removes
+# packages/mapigrade/assets/web/, and the package has no map on web.
+#
+#   scripts/fetch_web_ffi.sh
+#   scripts/fetch_web_ffi.sh --from third_party/maplibre-native-ffi-hosted/<tag>/assets
+#
+# --from takes the archives and SHA256SUMS from a directory, such as the
+# output of scripts/build_hosted_ffi.sh before its upload, in place of the
+# download.
+#
+# The notice files of the browser modules go into assets/web/licenses/: a
+# notice file that only one backend has, or that both have with the same bytes,
+# as it is, and one whose versions differ, such as rust.md, whose crates Cargo
+# resolves per backend, as their merge by scripts/merge_notices.py. A web build
+# of an application contains both backends.
+#
+# The script fails, and leaves assets/web/ unchanged, when an archive doesn't
+# match SHA256SUMS or when the versions of a notice file don't merge.
+# Git ignores assets/web/; flutter pub publish includes it. Flutter bundles an
+# asset directory's files without its subdirectories, so the script writes one
+# web-only asset entry per directory of assets/web/ between the BEGIN and END
+# browser modules lines of packages/mapigrade/pubspec.yaml, and an empty list
+# there when there are no browser modules. Commit pubspec.yaml with the pin.
+#
+# Requires: curl and shasum.
+set -euo pipefail
+
+# Writes the asset entries for the directories under assets/web/ into the
+# pubspec.
+write_asset_entries() {
+  python3 -I - "$repo_root/packages/mapigrade" <<'PY'
+import os, re, sys
+package = sys.argv[1]
+web = os.path.join(package, "assets", "web")
+dirs = []
+for root, subdirs, files in os.walk(web):
+    subdirs.sort()
+    if files:
+        dirs.append(os.path.relpath(root, package) + "/")
+entries = "".join(f"    - path: {d}\n      platforms: [web]\n" for d in sorted(dirs))
+path = os.path.join(package, "pubspec.yaml")
+text = open(path).read()
+pattern = re.compile(r"(    # BEGIN browser modules\n).*?(    # END browser modules\n)", re.S)
+if not pattern.search(text):
+    sys.exit(f"{path} has no BEGIN and END browser modules lines")
+open(path, "w").write(pattern.sub(lambda m: m.group(1) + entries + m.group(2), text))
+PY
+}
+
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=../packages/mapigrade/maplibre_ffi.lock
+source "$repo_root/packages/mapigrade/maplibre_ffi.lock"
+web_dir="$repo_root/packages/mapigrade/assets/web"
+backends=(webgpu webgl)
+
+from=""
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --from) from="$(cd "$2" && pwd)"; shift 2 ;;
+    *) echo "unknown argument: $1" >&2; exit 2 ;;
+  esac
+done
+
+if [[ "$MAPLIBRE_FFI_PIN" != hosted && -z "$from" ]]; then
+  rm -rf "$web_dir"
+  write_asset_entries
+  echo "The release pin has no browser modules; removed $web_dir"
+  exit 0
+fi
+
+if [[ -n "$from" ]]; then
+  source_dir="$from"
+else
+  source_dir="$repo_root/third_party/maplibre-native-ffi-release/$MAPLIBRE_FFI_HOSTED_TAG"
+  mkdir -p "$source_dir"
+  if [[ ! -f "$source_dir/SHA256SUMS" ]]; then
+    curl --fail --silent --show-error --location --retry 3 \
+      --output "$source_dir/SHA256SUMS.part" "$MAPLIBRE_FFI_ASSETS_URL/SHA256SUMS"
+    mv "$source_dir/SHA256SUMS.part" "$source_dir/SHA256SUMS"
+  fi
+fi
+
+expected_sum() {
+  awk -v name="$1" '$2 == name || $2 == "*" name { print $1 }' "$source_dir/SHA256SUMS"
+}
+
+if [[ -z "$(expected_sum maplibre-native-ffi-web-webgpu.tar.gz)" ]]; then
+  rm -rf "$web_dir"
+  write_asset_entries
+  echo "The pinned build has no browser archives; removed $web_dir"
+  exit 0
+fi
+
+stage="$(mktemp -d)"
+trap 'rm -rf "$stage"' EXIT
+for backend in "${backends[@]}"; do
+  name="maplibre-native-ffi-web-$backend.tar.gz"
+  expected="$(expected_sum "$name")"
+  if [[ -z "$expected" ]]; then
+    echo "SHA256SUMS has no entry for $name" >&2
+    exit 1
+  fi
+  if [[ ! -f "$source_dir/$name" ]]; then
+    echo "Downloading $name"
+    curl --fail --silent --show-error --location --retry 3 \
+      --output "$source_dir/$name.part" "$MAPLIBRE_FFI_ASSETS_URL/$name"
+    mv "$source_dir/$name.part" "$source_dir/$name"
+  fi
+  if [[ "$(shasum -a 256 "$source_dir/$name" | awk '{ print $1 }')" != "$expected" ]]; then
+    echo "$source_dir/$name doesn't match SHA256SUMS; delete it and run again" >&2
+    exit 1
+  fi
+  tar -xzf "$source_dir/$name" -C "$stage"
+  mv "$stage/maplibre-native-ffi-web-$backend" "$stage/$backend"
+done
+
+mkdir -p "$stage/licenses"
+while read -r name; do
+  gpu="$stage/webgpu/licenses/$name"
+  gl="$stage/webgl/licenses/$name"
+  if [[ ! -e "$gl" ]] || { [[ -e "$gpu" ]] && cmp -s "$gpu" "$gl"; }; then
+    cp "$gpu" "$stage/licenses/$name"
+  elif [[ ! -e "$gpu" ]]; then
+    cp "$gl" "$stage/licenses/$name"
+  elif ! python3 -I "$repo_root/scripts/merge_notices.py" "web-wasm32-webgpu=$gpu" \
+      "web-wasm32-webgl=$gl" > "$stage/licenses/$name"; then
+    echo "the versions of the notice file $name of the webgpu and webgl archives don't merge" >&2
+    exit 1
+  fi
+done < <( (cd "$stage/webgpu/licenses" && ls; cd "$stage/webgl/licenses" && ls) | sort -u)
+rm -rf "$stage/webgpu/licenses" "$stage/webgl/licenses"
+
+rm -rf "$web_dir"
+mkdir -p "$(dirname "$web_dir")"
+mv "$stage" "$web_dir"
+trap - EXIT
+chmod 755 "$web_dir"
+write_asset_entries
+echo "Unpacked the browser modules into $web_dir"

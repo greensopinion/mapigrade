@@ -1,9 +1,9 @@
 ## 1. Hosted build and browser modules
 
-- [ ] 1.1 Extend `scripts/build_hosted_ffi.sh` to build the presets `web-wasm32-webgpu` and `web-wasm32-webgl` with the FFI's own task, bundle `bindings/typescript/src/browser.ts` with esbuild into one ES module, and write `maplibre-native-ffi-web-<backend>.tar.gz` with the wasm-bindgen package, the bundle and `licenses/`, listed in `SHA256SUMS` (D452); verify with a local run of the script that both archives exist and their checksums match
+- [ ] 1.1 Extend `scripts/build_hosted_ffi.sh` to build the presets `web-wasm32-webgpu` and `web-wasm32-webgl` with the FFI's own task, bundle `bindings/typescript/src/browser.ts` with `deno bundle` into one ES module, and write `maplibre-native-ffi-web-<backend>.tar.gz` with the wasm-bindgen package, the bundle and `licenses/`, listed in `SHA256SUMS` (D452); verify with a local run of the script that both archives exist and their checksums match
 - [ ] 1.2 Make a hosted build with the browser archives, after the user approves its release, and pin it with `scripts/pin_ffi.sh`; verify that the release lists both browser archives
-- [ ] 1.3 Add `scripts/fetch_web_ffi.sh`: download the pinned build's browser archives, check them against `SHA256SUMS`, unpack them into `packages/mapigrade/assets/web/<backend>/`, fail and name the file when the two `licenses/` directories differ, and remove `assets/web/` with a release pin; run it from `pin_ffi.sh`; verify the scenarios "Pin a hosted build", "Checksum mismatch", "Release pin" and "Backends with different notices"
-- [ ] 1.4 Add `assets/web/` to `.gitignore` but not to `.pubignore`, and list `assets/web/webgpu/` and `assets/web/webgl/` in `mapigrade`'s pubspec with `platforms: [web]`; verify with `flutter pub publish --dry-run` that the file list contains `assets/web/` and no `.so`, `.a`, `.dylib`, `.framework` or `.xcframework`, and that `git status` shows nothing under `assets/web/`
+- [ ] 1.3 Add `scripts/fetch_web_ffi.sh`: download the pinned build's browser archives, check them against `SHA256SUMS`, unpack them into `packages/mapigrade/assets/web/<backend>/`, merge the two backends' notice files into `assets/web/licenses/`, write the web-only asset entries into the pubspec, and remove `assets/web/` with a release pin; run it from `pin_ffi.sh`; verify the scenarios "Pin a hosted build", "Checksum mismatch", "Release pin", "Backends with different notices" and "Notices that don't merge"
+- [ ] 1.4 Add `assets/web/` to `.gitignore` but not to `.pubignore`, and add the marked block for the asset entries to `mapigrade`'s pubspec; verify with `flutter pub publish --dry-run` that the file list contains `assets/web/` and no `.so`, `.a`, `.dylib`, `.framework` or `.xcframework`, and that `git status` shows nothing under `assets/web/`
 - [ ] 1.5 Build the example app for iOS and Android with the hosted pin and check that neither app contains a `.wasm` file (scenario "Mobile build without browser modules")
 
 ## 2. Web controller
@@ -23,7 +23,7 @@
 ## 3. Widget and notices
 
 - [ ] 3.1 Make `MapTextureView` build an `HtmlElementView` of the map's canvas element on web, with children and markers drawn at the chosen frame's camera; verify with a Chrome widget test that an overlay above the map receives taps and a drag outside it pans the map
-- [ ] 3.2 Register a web plugin class that adds the license entries from the browser modules' `licenses/` when the registry is read (D456), and lists no FFI entry without modules; verify with a Chrome test of "License page on web" that also checks that no notice file is loaded before the registry is read
+- [ ] 3.2 Register a web plugin class that adds the license entries from `assets/web/licenses/` when the registry is read (D456), and lists no FFI entry without modules; verify with a Chrome test of "License page on web" that also checks that no notice file is loaded before the registry is read
 
 ## 4. Test harness and measurements
 
