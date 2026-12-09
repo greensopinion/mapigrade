@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../globe/globe_screen.dart';
 import '../inspect/inspect_screen.dart';
 import '../pitch/pitch_screen.dart';
 import '../polylines/polyline_screen.dart';
@@ -39,6 +40,7 @@ class ScreenshotHost extends StatelessWidget {
           Scene.flyover => FlyoverScene(screenshot),
           Scene.layerPolylines => PolylineScreen(screenshot: screenshot),
           Scene.inspect => InspectScreen(screenshot: screenshot),
+          Scene.globe => GlobeScreen(screenshot: screenshot),
         },
       ),
     ),

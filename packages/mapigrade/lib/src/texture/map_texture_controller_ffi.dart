@@ -162,6 +162,7 @@ FrameView _viewOf(MapTextureFrameViewStruct v) {
     cameraSource: NativeCameraSource
         .values[v.cameraSource.clamp(0, NativeCameraSource.values.length - 1)],
     mapUpdateGeneration: v.mapUpdateGeneration,
+    globe: v.globe != 0,
   );
 }
 

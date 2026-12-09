@@ -60,7 +60,8 @@ mln_status mln_map_projection_lat_lng_for_pixel(mln_map_projection,
                                                 mln_lat_lng* out_coordinate,
                                                 mln_diagnostic*) noexcept {
   if (Fake().lat_lng_for_pixel != MLN_STATUS_OK) return Fake().lat_lng_for_pixel;
-  *out_coordinate = {point.y / 3, point.x / 2};
+  double x = point.x < Fake().globe_edge_x ? point.x : Fake().globe_edge_x;
+  *out_coordinate = {point.y / 3, x / 2};
   return MLN_STATUS_OK;
 }
 
@@ -71,5 +72,15 @@ mln_status mln_map_projection_get_terrain_elevation(
   if (Fake().terrain_elevation != MLN_STATUS_OK) return Fake().terrain_elevation;
   out_result->has_elevation = Fake().has_elevation;
   out_result->elevation_meters = Fake().has_elevation ? 100 + coordinate.latitude : 0;
+  return MLN_STATUS_OK;
+}
+
+mln_status mln_map_projection_is_location_occluded(mln_map_projection,
+                                                   mln_lat_lng coordinate,
+                                                   bool* out_occluded,
+                                                   mln_diagnostic*) noexcept {
+  ++Fake().occlusion_queries;
+  if (Fake().location_occluded != MLN_STATUS_OK) return Fake().location_occluded;
+  *out_occluded = coordinate.latitude < 0;
   return MLN_STATUS_OK;
 }

@@ -1,5 +1,6 @@
 // Tests of frame_ground.h, with the projection functions of
 // fake_projection.cpp.
+#include <cmath>
 #include <cstdint>
 #include <vector>
 
@@ -194,6 +195,84 @@ TEST(FrameGroundReleasesItsProjections) {
     CHECK(ground.Project(3, 0, 0, &point));
   }
   CHECK((Fake().released == std::vector<mln_map_projection>{1, 2, 3}));
+}
+
+mln_map_view ViewOf(mln_projection_type from, mln_projection_type to) {
+  mln_map_view view{};
+  view.projection.from = from;
+  view.projection.to = to;
+  return view;
+}
+
+const mln_map_view kGlobe = ViewOf(MLN_PROJECTION_TYPE_VERTICAL_PERSPECTIVE,
+                                   MLN_PROJECTION_TYPE_VERTICAL_PERSPECTIVE);
+
+TEST(FrameGroundHidesCoordinatesThatTheGlobeHides) {
+  fake_projection::Reset();
+  FrameGround ground;
+  const double markers[] = {10, 20, -10, 20};
+  ground.SetMarkers(1, markers, 2);
+  ground.Record(kMap, 1, kGlobe);
+  std::vector<double> positions = Positions(ground, 1, 1);
+  CHECK(positions.size() == 6);
+  CHECK(positions[0] == 40 && positions[1] == 30 && positions[2] == 110);
+  CHECK(std::isnan(positions[3]) && std::isnan(positions[4]));
+  CHECK(positions[5] == 90);
+  CHECK(Projects(ground, 1, 10, 20, {40, 30, 110}));
+  GroundPoint point;
+  CHECK(ground.Project(1, -10, 20, &point));
+  CHECK(std::isnan(point.x) && std::isnan(point.y) && point.elevation == 90);
+}
+
+TEST(FrameGroundAsksForOcclusionOnlyOnAGlobe) {
+  fake_projection::Reset();
+  FrameGround ground;
+  const double markers[] = {-10, 20};
+  ground.SetMarkers(1, markers, 1);
+  ground.Record(kMap, 1, {});
+  CHECK((Positions(ground, 1, 1) == std::vector<double>{40, -30, 90}));
+  CHECK(Projects(ground, 1, -10, 20, {40, -30, 90}));
+  CHECK(Fake().occlusion_queries == 0);
+  // A frame that blends a globe into Mercator draws a globe.
+  ground.Record(kMap, 2, ViewOf(MLN_PROJECTION_TYPE_GLOBE,
+                                MLN_PROJECTION_TYPE_MERCATOR));
+  CHECK(std::isnan(Positions(ground, 2, 1)[0]));
+  ground.Record(kMap, 3, ViewOf(MLN_PROJECTION_TYPE_MERCATOR,
+                                MLN_PROJECTION_TYPE_GLOBE));
+  CHECK(std::isnan(Positions(ground, 3, 1)[0]));
+}
+
+TEST(FrameGroundFailsWhenTheOcclusionQueryFails) {
+  fake_projection::Reset();
+  FrameGround ground;
+  const double markers[] = {10, 20, 11, 21};
+  ground.SetMarkers(1, markers, 2);
+  Fake().location_occluded = MLN_STATUS_NATIVE_ERROR;
+  ground.Record(kMap, 1, kGlobe);
+  CHECK(Positions(ground, 1, 1).empty());
+  GroundPoint point;
+  CHECK(!ground.Project(1, 10, 20, &point));
+}
+
+TEST(FrameGroundGivesNoCoordinateOutsideTheGlobe) {
+  fake_projection::Reset();
+  Fake().globe_edge_x = 50;
+  FrameGround ground;
+  ground.Record(kMap, 1, kGlobe);
+  double latitude = 0;
+  double longitude = 0;
+  CHECK(ground.Unproject(1, 40, 30, &latitude, &longitude));
+  CHECK(latitude == 10 && longitude == 20);
+  // Within 1 logical pixel of the edge, the position is on the globe.
+  CHECK(ground.Unproject(1, 50.9, 30, &latitude, &longitude));
+  CHECK(!ground.Unproject(1, 51.1, 30, &latitude, &longitude));
+  Fake().pixel_for_lat_lng = MLN_STATUS_INVALID_ARGUMENT;
+  CHECK(!ground.Unproject(1, 40, 30, &latitude, &longitude));
+  Fake().pixel_for_lat_lng = MLN_STATUS_OK;
+  // Mercator has no edge to check.
+  ground.Record(kMap, 2, {});
+  CHECK(ground.Unproject(2, 60, 30, &latitude, &longitude));
+  CHECK(longitude == 25);
 }
 
 }  // namespace

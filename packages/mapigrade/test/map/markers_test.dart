@@ -65,6 +65,7 @@ void main() {
     double zoom = 14,
     double bearing = 0,
     double pitch = 0,
+    bool globe = false,
   }) async {
     map.finish(
       fakeFrame(
@@ -75,6 +76,7 @@ void main() {
         bearing: bearing,
         pitch: pitch,
         logicalSize: _size,
+        globe: globe,
         matrix: testMatrix(
           center: center,
           zoom: zoom,
@@ -593,6 +595,172 @@ void main() {
       final frame = await show(tester, pitch: 85);
       expect(frame.withinDepth(frame.clipOf(const LatLng(70, 16.37))), isFalse);
       expect(markersOf(tester).paintedChildren, isEmpty);
+    });
+  });
+
+  group('on a globe (globe-markers D437)', () {
+    // The frame's positions of the markers in list order, as x and y pairs;
+    // a null pair is a marker that the globe hides.
+    void positions(List<Offset?> points) {
+      map.onMarkerPositions = (frameId, list) => (
+        points: Float64List.fromList([
+          for (final p in points) ...[
+            p?.dx ?? double.nan,
+            p?.dy ?? double.nan,
+            0,
+          ],
+        ]),
+        version: map.markerVersions[list]!,
+      );
+    }
+
+    double width(WidgetTester tester, Key key) =>
+        (at(tester, key, const Offset(20, 0)) - at(tester, key, Offset.zero))
+            .distance;
+
+    testWidgets('an upright marker is at its position on the globe, where the '
+        'Mercator matrix has it behind the camera', (tester) async {
+      const key = Key('pin');
+      positions([const Offset(150, 220)]);
+      await pumpMarkers(tester, [
+        const MapigradeMarker(
+          coordinate: LatLng(40, 16.37),
+          alignment: Alignment.bottomCenter,
+          child: SizedBox(key: key, width: 20, height: 30),
+        ),
+      ]);
+      final frame = await show(tester, pitch: 80, globe: true);
+      expect(frame.withinDepth(frame.clipOf(const LatLng(40, 16.37))), isFalse);
+      final bottomCenter = at(tester, key, const Offset(10, 30));
+      expect((bottomCenter - const Offset(150, 220)).distance, lessThan(1e-6));
+    });
+
+    testWidgets('a marker that the globe hides isn\'t painted or hit, and '
+        'keeps its State', (tester) async {
+      var taps = 0;
+      await pumpMarkers(tester, [
+        MapigradeMarker(
+          coordinate: _center,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => taps++,
+            child: const _Counter(),
+          ),
+        ),
+      ]);
+      positions([null]);
+      await show(tester, globe: true);
+      expect(markersOf(tester).paintedChildren, isEmpty);
+      final state = tester.state<_CounterState>(find.byType(_Counter));
+      await tester.tapAt(const Offset(200, 300));
+      expect(taps, 0);
+      positions([const Offset(200, 300)]);
+      await show(tester, globe: true);
+      expect(markersOf(tester).paintedChildren, hasLength(1));
+      expect(tester.state<_CounterState>(find.byType(_Counter)), same(state));
+      expect(state.inits, 1);
+      await tester.tapAt(const Offset(200, 300));
+      expect(taps, 1);
+    });
+
+    testWidgets('a raised marker and a marker on the map aren\'t drawn', (
+      tester,
+    ) async {
+      positions([const Offset(100, 100), const Offset(200, 200)]);
+      await pumpMarkers(tester, [
+        const MapigradeMarker(
+          coordinate: _center,
+          altitude: 1000,
+          child: SizedBox(width: 20, height: 20),
+        ),
+        const MapigradeMarker(
+          coordinate: _center,
+          pitchAlignment: MarkerAlignment.map,
+          child: SizedBox(width: 20, height: 20),
+        ),
+      ]);
+      await show(tester, globe: true);
+      expect(markersOf(tester).paintedChildren, isEmpty);
+    });
+
+    testWidgets('perspective scaling draws markers at their child\'s size', (
+      tester,
+    ) async {
+      const near = Key('near'), edge = Key('edge');
+      positions([const Offset(200, 300), const Offset(200, 20)]);
+      await pumpMarkers(tester, [
+        const MapigradeMarker(
+          coordinate: _center,
+          scaleWithPerspective: true,
+          child: SizedBox(key: near, width: 20, height: 20),
+        ),
+        const MapigradeMarker(
+          coordinate: LatLng(60, 16.37),
+          scaleWithPerspective: true,
+          child: SizedBox(key: edge, width: 20, height: 20),
+        ),
+      ]);
+      await show(tester, pitch: 60, globe: true);
+      expect(width(tester, near), closeTo(20, 1e-6));
+      expect(width(tester, edge), closeTo(20, 1e-6));
+    });
+
+    testWidgets('overlapping markers paint in list order', (tester) async {
+      const first = Key('first'), second = Key('second');
+      positions([const Offset(200, 300), const Offset(210, 310)]);
+      await pumpMarkers(tester, [
+        const MapigradeMarker(
+          coordinate: LatLng(48.1995, 16.37),
+          child: SizedBox(key: first, width: 200, height: 200),
+        ),
+        const MapigradeMarker(
+          coordinate: LatLng(48.2005, 16.37),
+          child: SizedBox(key: second, width: 200, height: 200),
+        ),
+      ]);
+      await show(tester, pitch: 60, globe: true);
+      final painted = markersOf(tester).paintedChildren;
+      expect(painted, hasLength(2));
+      expect(painted.first, same(boxOf(tester, first)));
+      expect(painted.last, same(boxOf(tester, second)));
+    });
+
+    testWidgets('rotation alignment map turns a marker by the camera\'s '
+        'bearing', (tester) async {
+      const key = Key('arrow');
+      positions([const Offset(200, 300)]);
+      await pumpMarkers(tester, [
+        const MapigradeMarker(
+          coordinate: _center,
+          rotationAlignment: MarkerAlignment.map,
+          child: SizedBox(key: key, width: 20, height: 20),
+        ),
+      ]);
+      await show(tester, bearing: 90, globe: true);
+      final right =
+          at(tester, key, const Offset(20, 0)) - at(tester, key, Offset.zero);
+      expect((right - const Offset(0, -20)).distance, lessThan(1e-6));
+    });
+
+    testWidgets('a raised marker is drawn again when the frame draws '
+        'Mercator', (tester) async {
+      const key = Key('raised');
+      positions([const Offset(200, 300)]);
+      await pumpMarkers(tester, [
+        const MapigradeMarker(
+          coordinate: _center,
+          altitude: 1000,
+          alignment: Alignment.bottomCenter,
+          child: SizedBox(key: key, width: 20, height: 30),
+        ),
+      ]);
+      await show(tester, pitch: 40, globe: true);
+      expect(markersOf(tester).paintedChildren, isEmpty);
+      final frame = await show(tester, pitch: 40);
+      expect(markersOf(tester).paintedChildren, hasLength(1));
+      final expected = frame.project(_center, altitude: 1000)!;
+      final bottomCenter = at(tester, key, const Offset(10, 30));
+      expect((bottomCenter - expected).distance, lessThan(0.5));
     });
   });
 }

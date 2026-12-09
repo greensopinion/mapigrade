@@ -295,7 +295,9 @@ class RenderMapigradeMarkers extends RenderBox
         positions = null;
       }
       final centerWorld = frame.centerWorld;
-      final centerW = frame.clipOfWorld(centerWorld.dx, centerWorld.dy, 0).w;
+      final centerW = frame.globe
+          ? 0.0
+          : frame.clipOfWorld(centerWorld.dx, centerWorld.dy, 0).w;
       for (var index = 0; index < markers.length; ++index) {
         final (child, marker) = markers[index];
         final ({double x, double y, double elevation})? onGround;
@@ -309,14 +311,9 @@ class RenderMapigradeMarkers extends RenderBox
         } else {
           onGround = ground?.frameProject(frame.frameId, marker.coordinate);
         }
-        final placement = _placeMarker(
-          frame,
-          marker,
-          child,
-          centerW,
-          index,
-          onGround,
-        );
+        final placement = frame.globe
+            ? _placeOnGlobe(frame, marker, child, index, onGround)
+            : _placeMarker(frame, marker, child, centerW, index, onGround);
         if (placement != null) placements.add(placement);
       }
       placements.sort((a, b) {
@@ -360,6 +357,31 @@ class RenderMapigradeMarkers extends RenderBox
     }
     if (!_overlaps(transform, child.size)) return null;
     return _Placement(child, transform, clip.w, index);
+  }
+
+  // Places [marker] upright at its position on the globe, [onGround], without
+  // the frame's matrix, which is Mercator on a globe (design D437 of
+  // globe-markers). Markers on a globe have one distance, so they are drawn in
+  // list order.
+  _Placement? _placeOnGlobe(
+    MapigradeFrame frame,
+    MapigradeMarker marker,
+    RenderBox child,
+    int index,
+    ({double x, double y, double elevation})? onGround,
+  ) {
+    if (marker.pitchAlignment == MarkerAlignment.map || marker.altitude != 0) {
+      return null;
+    }
+    if (onGround == null || onGround.x.isNaN || onGround.y.isNaN) return null;
+    final anchor = marker.alignment.alongSize(child.size);
+    final transform = Matrix4.translationValues(onGround.x, onGround.y, 0);
+    if (marker.rotationAlignment == MarkerAlignment.map) {
+      transform.rotateZ(-frame.camera.bearing! * math.pi / 180);
+    }
+    transform.translateByDouble(-anchor.dx, -anchor.dy, 0, 1);
+    if (!_overlaps(transform, child.size)) return null;
+    return _Placement(child, transform, 0, index);
   }
 
   // Maps the child's logical pixels to the horizontal plane at [elevation]

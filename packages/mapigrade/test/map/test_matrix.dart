@@ -52,6 +52,7 @@ MapigradeFrame testFrame({
   double bearing = 0,
   double pitch = 0,
   int id = 0,
+  bool globe = false,
   MapTextureController? ground,
 }) => MapigradeFrameInternals.forTesting(
   camera: MapigradeCamera(
@@ -73,6 +74,7 @@ MapigradeFrame testFrame({
     pitch: pitch,
   ),
   zeroToOneDepth: false,
+  globe: globe,
   id: id,
   ground: ground,
 );

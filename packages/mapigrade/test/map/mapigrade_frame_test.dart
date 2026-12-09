@@ -113,4 +113,58 @@ void main() {
       expect(frame.unproject(const Offset(200, 1)), isNull);
     });
   });
+
+  group('on a globe (globe-markers D435)', () {
+    const madrid = LatLng(40.4168, -3.7038);
+
+    test('a coordinate converts to where the map draws it, even where the '
+        'Mercator matrix has it behind the camera', () {
+      final ground = FakeMapController()
+        ..onFrameProject = (frameId, coordinate) {
+          expect(frameId, 7);
+          return (x: 123.0, y: 45.0, elevation: 0.0);
+        };
+      final frame = testFrame(pitch: 80, id: 7, globe: true, ground: ground);
+      expect(frame.project(const LatLng(47, 16.37)), const Offset(123, 45));
+    });
+
+    test('a coordinate that the globe hides has no position', () {
+      final ground = FakeMapController()
+        ..onFrameProject = (_, _) =>
+            (x: double.nan, y: double.nan, elevation: 0.0);
+      final frame = testFrame(globe: true, ground: ground);
+      expect(frame.project(madrid), isNull);
+    });
+
+    test('an altitude other than 0 has no position', () {
+      final ground = FakeMapController()
+        ..onFrameProject = (_, _) => (x: 123.0, y: 45.0, elevation: 0.0);
+      final frame = testFrame(globe: true, ground: ground);
+      expect(frame.project(madrid, altitude: 1000), isNull);
+      expect(frame.project(madrid, altitude: -5), isNull);
+    });
+
+    test('a position converts to the coordinate on the globe', () {
+      final ground = FakeMapController()..onFrameUnproject = (_, _) => madrid;
+      final frame = testFrame(globe: true, ground: ground);
+      expect(frame.unproject(const Offset(10, 20)), madrid);
+    });
+
+    test('a position outside the globe has no coordinate, without the plane '
+        'at altitude 0', () {
+      final frame = testFrame(globe: true, ground: FakeMapController());
+      expect(frame.unproject(const Offset(200, 400)), isNull);
+    });
+
+    test('without a map, nothing converts', () {
+      final frame = testFrame(globe: true);
+      expect(frame.project(madrid), isNull);
+      expect(frame.unproject(const Offset(200, 300)), isNull);
+    });
+
+    test('a globe frame differs from the same Mercator frame', () {
+      expect(testFrame(globe: true), isNot(testFrame()));
+      expect(testFrame(globe: true), testFrame(globe: true));
+    });
+  });
 }
