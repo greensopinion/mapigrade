@@ -1,5 +1,7 @@
 #include "map_texture.h"
 
+#include "event_trace.h"
+
 #if defined(__ANDROID__)
 #include <android/log.h>
 #endif
@@ -661,6 +663,7 @@ void MapTexture::SetSleep(SleepKind kind) {
     return;
   }
   sleep_requested_ = kind;
+  Trace("sleep requested", static_cast<int>(kind), displayed_slot_.load());
   if (kind == SleepKind::kAwake) {
     target_->WillWake();
     commands_.Push(Command::Wake());
@@ -799,6 +802,7 @@ bool MapTexture::SelectNewest(int* out_slot, FrameInfo* out_info) {
   if (slot < 0) return false;
   *out_slot = slot;
   displayed_slot_ = slot;
+  Trace("frame chosen", slot, out_info->frame_id);
   ground_.SetDisplayed(out_info->frame_id);
   selected_at_ns_.store(NowNs());
   target->FrameAvailable(slot);
@@ -838,6 +842,15 @@ bool MapTexture::OnFrameImage(
   return false;
 }
 
+void MapTexture::Trace(const char* event, int64_t first, int64_t second) {
+  if (!Events().enabled()) return;
+  char text[96];
+  snprintf(text, sizeof(text), "%p %s %lld %lld", static_cast<void*>(this),
+           event, static_cast<long long>(first),
+           static_cast<long long>(second));
+  Events().Add(text);
+}
+
 void* MapTexture::Present(int slot) {
   auto* target = target_->AsBufferTarget();
   if (target == nullptr) return nullptr;
@@ -848,6 +861,7 @@ void* MapTexture::Present(int slot) {
     // an earlier scene, which displays the fallback.
     if (p.index >= 0) target->ReleaseFallbackLocked();
   });
+  Trace("frame presented", slot, presented.index);
   if (presented.is_new) {
     int64_t now = NowNs();
     presented_at_ns_.store(now);
@@ -2305,9 +2319,12 @@ void MapTexture::ApplySleep(bool keep_displayed) {
   attach_pending_ = false;
   queries_wait_for_frame_ = true;
   hold_.holding = false;
+  int64_t rendered = rendered_results_;
   DetachSession();
+  Trace("session detached", keep_displayed, rendered_results_ - rendered);
   if (auto* buffer_target = target_->AsBufferTarget()) {
     buffers_.WithLock([buffer_target, keep_displayed, this](int chosen) {
+      Trace("buffers released", keep_displayed, chosen);
       buffer_target->ReleaseBuffersLocked(keep_displayed, chosen);
       buffers_.ResetLocked();
     });
@@ -2327,6 +2344,7 @@ void MapTexture::ApplySleep(bool keep_displayed) {
 void MapTexture::ApplyWake() {
   if (!asleep_) return;
   asleep_ = false;
+  Trace("woken", 0, 0);
   keeps_displayed_ = false;
   attach_pending_ = true;
   // The new session lays out every source again; frames drawn before it has
@@ -3129,6 +3147,7 @@ void MapTexture::PublishFrame(int index, const FrameInfo& info) {
     return;
   }
   buffers_.Publish(index, info);
+  Trace("frame published", index, info.frame_id);
   published_at_ns_.store(NowNs());
   // Dart marks the slot's texture available when it chooses the frame.
   frame_stats_.RecordCameraLatency(info, NowNs());

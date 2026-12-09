@@ -33,12 +33,31 @@
 
 #include "MapTextureRegistry.h"
 #include "MapTextureTesting.h"
+#include "core/event_trace.h"
 #include "core/map_texture.h"
 #include "core/render_target.h"
 
 using map_texture::kBufferCount;
 using map_texture::MapTexture;
 using map_texture::TargetSize;
+
+// Records the buffer that Flutter gets for a slot, with the color of a pixel
+// near its corner.
+static void TraceBuffer(int slot, CVPixelBufferRef buffer) {
+  char text[96];
+  if (buffer == nullptr) {
+    snprintf(text, sizeof(text), "slot %d gave Flutter no buffer", slot);
+  } else {
+    CVPixelBufferLockBaseAddress(buffer, kCVPixelBufferLock_ReadOnly);
+    auto* base =
+        static_cast<const uint8_t*>(CVPixelBufferGetBaseAddress(buffer));
+    const uint8_t* pixel = base + 4 * CVPixelBufferGetBytesPerRow(buffer) + 16;
+    snprintf(text, sizeof(text), "slot %d gave Flutter buffer %p, BGRA %d %d %d %d",
+             slot, buffer, pixel[0], pixel[1], pixel[2], pixel[3]);
+    CVPixelBufferUnlockBaseAddress(buffer, kCVPixelBufferLock_ReadOnly);
+  }
+  map_texture::Events().Add(text);
+}
 
 // The FlutterTexture of one display slot, which Flutter's raster thread asks
 // for frames.
@@ -63,7 +82,9 @@ using map_texture::TargetSize;
 - (CVPixelBufferRef _Nullable)copyPixelBuffer {
   auto owner = _owner.lock();
   if (!owner) return nullptr;
-  return static_cast<CVPixelBufferRef>(owner->Present(_slot));
+  auto buffer = static_cast<CVPixelBufferRef>(owner->Present(_slot));
+  if (map_texture::Events().enabled()) TraceBuffer(_slot, buffer);
+  return buffer;
 }
 
 @end

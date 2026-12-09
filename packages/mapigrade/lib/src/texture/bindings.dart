@@ -870,6 +870,17 @@ external void mapTextureSetRenderAheadForTesting(int mode);
 )
 external void mapTextureSetWakeFullFrameTimeoutForTesting(int timeoutMs);
 
+@Native<Void Function(Int32)>(symbol: 'map_texture_set_trace_for_testing')
+external void mapTextureSetTraceForTesting(int enabled);
+
+@Native<Void Function(Pointer<Utf8>)>(
+  symbol: 'map_texture_add_trace_for_testing',
+)
+external void mapTextureAddTraceForTesting(Pointer<Utf8> event);
+
+@Native<Pointer<Utf8> Function()>(symbol: 'map_texture_trace_for_testing')
+external Pointer<Utf8> mapTextureTraceForTesting();
+
 @Native<Int32 Function(Int64, Double)>(
   symbol: 'map_texture_set_display_refresh_rate',
 )

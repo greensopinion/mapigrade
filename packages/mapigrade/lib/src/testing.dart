@@ -27,6 +27,7 @@ export 'texture/map_texture_view.dart' show MapTextureView;
 export 'texture/native_library.dart' show nativeLibraryAvailableOverride;
 export 'texture/test_hooks.dart'
     show
+        addTraceForTesting,
         armBackgroundCensusForTesting,
         backgroundCensusBreakdownForTesting,
         backgroundCensusForTesting,
@@ -45,7 +46,9 @@ export 'texture/test_hooks.dart'
         setAsleepForTesting,
         setRenderAheadForTesting,
         setRenderingPausedForTesting,
+        setTraceForTesting,
         setWakeFullFrameTimeoutForTesting,
         setWindowDelayForTesting,
         thermalStateForTesting,
+        traceForTesting,
         waitForReleasesForTesting;

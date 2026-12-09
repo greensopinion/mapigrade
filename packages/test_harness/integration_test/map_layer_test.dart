@@ -156,6 +156,10 @@ void main() {
   // light-sleep-when-covered change).
   testWidgets('an opaque page sleeps the layer\'s map, and after the pop the '
       'kept frame and the children are displayed', (tester) async {
+    // In CI, the capture sometimes shows no map. The failure's message includes
+    // the trace, to find the cause.
+    setTraceForTesting(true);
+    addTearDown(() => setTraceForTesting(false));
     final boundaryKey = GlobalKey();
     MapTextureController? controller;
     await tester.pumpWidget(
@@ -178,6 +182,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 20));
     }
 
+    addTraceForTesting('pop');
     navigator.pop();
     await tester.pump();
     // The route transition repaints the boundary, which can't be captured
@@ -185,13 +190,18 @@ void main() {
     List<int> Function(double, double)? pixel;
     for (var i = 0; pixel == null; i++) {
       try {
+        addTraceForTesting(
+          'capture, frame ${controller!.selectedFrame?.frameId}',
+        );
         pixel = await capture(boundaryKey);
+        addTraceForTesting('captured ${pixel(2, 2)}');
       } on AssertionError {
         if (i == 5) rethrow;
         await tester.pump();
       }
     }
-    expect(pixel(2, 2), [255, 0, 0], reason: 'the kept frame');
+    final reason = 'the kept frame\n${traceForTesting()}';
+    expect(pixel(2, 2), [255, 0, 0], reason: reason);
     expect(pixel(mapSize.width / 2, mapSize.height / 2), [0, 0, 255]);
     await controller!.frames.first.timeout(const Duration(seconds: 20));
     expect(controller!.stats().sessionAttachments, 2);

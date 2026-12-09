@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "abi_conversion.h"
+#include "event_trace.h"
 #include "map_registry.h"
 #include "map_texture.h"
 
@@ -621,6 +622,18 @@ int32_t map_texture_at_rest_for_testing(int64_t handle) {
   auto texture = Find(handle);
   if (!texture) return MAP_TEXTURE_ERROR_DISPOSED;
   return texture->AtRestForTesting() ? 1 : 0;
+}
+
+void map_texture_set_trace_for_testing(int32_t enabled) {
+  map_texture::Events().SetEnabled(enabled != 0);
+}
+
+void map_texture_add_trace_for_testing(const char* event) {
+  if (event != nullptr) map_texture::Events().Add(event);
+}
+
+char* map_texture_trace_for_testing(void) {
+  return strdup(map_texture::Events().Read().c_str());
 }
 
 int32_t map_texture_dispose(int64_t handle) {

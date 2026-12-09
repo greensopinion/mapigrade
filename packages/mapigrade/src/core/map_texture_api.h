@@ -806,6 +806,13 @@ MAP_TEXTURE_EXPORT int32_t map_texture_project_for_testing(int64_t handle,
 // without new input, as the map thread reports at the end of its next loop
 // iteration; 0 if not, and MAP_TEXTURE_ERROR_DISPOSED for a disposed map.
 MAP_TEXTURE_EXPORT int32_t map_texture_at_rest_for_testing(int64_t handle);
+// For tests: starts recording the last events of all maps, or stops it.
+MAP_TEXTURE_EXPORT void map_texture_set_trace_for_testing(int32_t enabled);
+// For tests: adds `event` to the recorded events.
+MAP_TEXTURE_EXPORT void map_texture_add_trace_for_testing(const char* event);
+// For tests: the recorded events, one per line, to free with
+// map_texture_string_free.
+MAP_TEXTURE_EXPORT char* map_texture_trace_for_testing(void);
 
 #ifdef __cplusplus
 }

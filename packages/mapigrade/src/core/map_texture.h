@@ -339,6 +339,8 @@ class MapTexture : public std::enable_shared_from_this<MapTexture> {
   // target's buffers if it has none (design D291).
   void EnsureSession();
   // Map thread: the kSleep and kWake commands (design D289).
+  // Adds an event of this map to Events(), with two values.
+  void Trace(const char* event, int64_t first, int64_t second);
   void ApplySleep(bool keep_displayed);
   void ApplyWake();
   // Map thread: detaches the session without releasing the target's buffers
