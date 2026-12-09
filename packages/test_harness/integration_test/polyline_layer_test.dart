@@ -910,12 +910,24 @@ void main() {
       );
       double redness(_Shot s, int px) =>
           _redness(s.rgb(px / s.scale + 0.01, 265));
+      // MapLibre draws each tile's part of the line separately, so wait for
+      // the dashes on both sides of the tile boundary.
       final shot = await _eventually(tester, map, (s) {
-        var sum = 0.0;
-        for (var px = 0; px < _size.width * s.scale; px++) {
-          sum += redness(s, px);
+        double dark(double from, double to) {
+          var sum = 0.0;
+          for (var px = (from * s.scale).ceil(); px < to * s.scale; px++) {
+            sum += redness(s, px);
+          }
+          return sum / s.scale;
         }
-        return sum / s.scale > 100 ? null : 'the dashed line is not drawn';
+
+        if (dark(x0, tileBoundary) < 30) {
+          return 'the dashed line is not drawn west of the tile boundary';
+        }
+        if (dark(tileBoundary, x1) < 80) {
+          return 'the dashed line is not drawn east of the tile boundary';
+        }
+        return null;
       });
       final first = ((x0 - 10) * shot.scale).round();
       final boundary = (tileBoundary * shot.scale).round();
