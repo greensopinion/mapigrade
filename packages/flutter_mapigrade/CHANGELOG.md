@@ -1,6 +1,8 @@
-## Unreleased
+## 0.2.2-beta.3
 
-- Fixed: on macOS, a map could disappear for one frame after a resize, or after the page that covered it closed, in 0.2.2-beta.2 and earlier.
+- This beta uses the same build of MapLibre Native FFI as 0.2.2-beta.2, which MapLibre didn't publish: FFI commit `6d1a5ed`, which is FFI commit `379b0bb` with mln-rs commit `5674e95`. The Android, iOS and macOS builds download it from this repository's GitHub release [`maplibre-native-ffi-6d1a5ed`](https://github.com/greensopinion/mapigrade/releases/tag/maplibre-native-ffi-6d1a5ed).
+- Fixed a possible cause of a crash on Android when a map was resized, in 0.2.2-beta.2 and earlier.
+- Fixed a cause of a map disappearing for one frame on macOS after a resize, or after the page that covered it closed, in 0.2.2-beta.2 and earlier.
 - `MapigradeLayer` has the new parameter `defaultUserAgent`. The map sends its value, as given, as the `User-Agent` header of every HTTP request, so that tile providers can identify the application. Without it, the map sends MapLibre's default as before.
 
   ```dart
