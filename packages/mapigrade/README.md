@@ -17,9 +17,10 @@ It runs on Android, iOS and macOS.
 - **One Dart API and one renderer** on Android, iOS and macOS.
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/greensopinion/mapigrade/main/packages/mapigrade/screenshots/pitch-and-markers.jpg" alt="San Francisco Bay at a pitch, with upright pins that scale with distance and wind arrows that lie on the water" width="30%">
-  <img src="https://raw.githubusercontent.com/greensopinion/mapigrade/main/packages/mapigrade/screenshots/terrain.jpg" alt="Vancouver and the North Shore mountains with 3D terrain and pins on the summits" width="30%">
-  <img src="https://raw.githubusercontent.com/greensopinion/mapigrade/main/packages/mapigrade/screenshots/polylines.jpg" alt="Routes through downtown New York at a pitch, drawn below the 3D buildings and the labels" width="30%">
+  <img src="https://raw.githubusercontent.com/greensopinion/mapigrade/main/packages/mapigrade/screenshots/pitch-and-markers.jpg" alt="San Francisco Bay at a pitch, with upright pins that scale with distance and wind arrows that lie on the water" width="23%">
+  <img src="https://raw.githubusercontent.com/greensopinion/mapigrade/main/packages/mapigrade/screenshots/terrain.jpg" alt="Vancouver and the North Shore mountains with 3D terrain and pins on the summits" width="23%">
+  <img src="https://raw.githubusercontent.com/greensopinion/mapigrade/main/packages/mapigrade/screenshots/polylines.jpg" alt="Routes through downtown New York at a pitch, drawn below the 3D buildings and the labels" width="23%">
+  <img src="https://raw.githubusercontent.com/greensopinion/mapigrade/main/packages/mapigrade/screenshots/globe.jpg" alt="The map drawn as a globe, with pins at the places of women's cycling races in Kansas, Europe and Abu Dhabi" width="23%">
 </p>
 
 ## Features

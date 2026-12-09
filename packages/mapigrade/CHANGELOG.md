@@ -1,3 +1,10 @@
+## Unreleased
+
+- Markers support maps drawn as a globe, with the style's `projection` set to `globe` or `vertical-perspective`. On a globe, a `MapigradeMarker` with the default `pitchAlignment` and `altitude` is drawn where the map draws its coordinate, and is hidden while its coordinate is on the far side of the globe. Before, markers were drawn at wrong positions on a globe, and markers on the far side were drawn over it.
+- `MapigradeFrame.globe` states whether the displayed frame draws the map as a globe. On such a frame, `MapigradeFrame.project` gives no position for a coordinate on the far side of the globe or for an `altitude` other than 0, and `unproject` gives no coordinate for a position outside the globe.
+- Known limitation: on a globe, markers with `pitchAlignment: MarkerAlignment.map` or an `altitude` other than 0 aren't drawn, and markers aren't scaled with perspective. With `rotationAlignment: MarkerAlignment.map`, a marker turns with the camera's bearing, which is north only at the map's center. With the projection `globe`, the map draws Mercator from zoom 12, and these markers are drawn again.
+- Known limitation: on a globe, `MapigradeController.queryRenderedFeatures` and `queryRenderedFeaturesInRect` query a different area than the one the map draws at the given position.
+
 ## 0.2.2-beta.3
 
 - This beta uses the same build of MapLibre Native FFI as 0.2.2-beta.2, which MapLibre didn't publish: FFI commit `6d1a5ed`, which is FFI commit `379b0bb` with mln-rs commit `5674e95`. The Android, iOS and macOS builds download it from this repository's GitHub release [`maplibre-native-ffi-6d1a5ed`](https://github.com/greensopinion/mapigrade/releases/tag/maplibre-native-ffi-6d1a5ed).

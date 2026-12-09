@@ -12,6 +12,7 @@ The demo isn't published, and there are no built apps to download: build it from
 - **Style overlay**: Stanley Park as a GeoJSON fill layer below the labels and places in Vancouver as icons, added to the style by `MapigradeStyleOverlay`.
 - **Pitch and markers**: a `MapigradeMap` of San Francisco Bay, without `flutter_map`, that you tilt and turn by gesture, with upright pins, wind arrows on the ground, taps and long presses.
 - **Terrain**: Vancouver and the North Shore mountains in 3D, with terrain from Mapterhorn and pins that stay on the summits. A slider changes the terrain exaggeration and a switch hides the hillshade, without a style reload.
+- **Globe**: a `MapigradeMap` drawn as a globe, with pins at the places of six women's cycling races that hide when the globe turns them to its far side.
 
 Each screen offers four styles that need no API key: OpenFreeMap Liberty, Bright and Positron, and the MapLibre demo tiles. The routes are approximate.
 

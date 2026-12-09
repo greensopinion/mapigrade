@@ -1345,6 +1345,7 @@ void FillFrameView(const FrameInfo& info, map_texture_frame_view* out) {
   out->clip_depth_range = static_cast<int32_t>(info.projection.clip_depth_range);
   out->camera_source = info.camera_source;
   out->map_update_generation = static_cast<int64_t>(info.map_update_generation);
+  out->globe = info.projection.globe ? 1 : 0;
 }
 
 void MapTexture::ReportTransitionEnded(int64_t request_id, int32_t outcome) {

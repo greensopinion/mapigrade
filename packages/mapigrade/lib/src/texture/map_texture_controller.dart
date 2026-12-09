@@ -67,6 +67,7 @@ class FrameView {
     required this.clipDepthRange,
     required this.cameraSource,
     required this.mapUpdateGeneration,
+    this.globe = false,
   });
 
   /// The pitch in degrees.
@@ -105,6 +106,11 @@ class FrameView {
 
   /// The map update that the frame shows.
   final int mapUpdateGeneration;
+
+  /// Whether the frame drew the map as a globe, alone or blending into
+  /// Mercator. [matrix] then is the Mercator one and doesn't place points on
+  /// the globe.
+  final bool globe;
 }
 
 /// The camera and viewport size a frame was rendered with, and where it is.
@@ -1214,6 +1220,7 @@ abstract interface class MapTextureController {
   /// marker (logical x, logical y, and the drawn ground's elevation in
   /// meters), and the list version they belong to; null if the frame isn't
   /// kept, has no positions for the list, or has more than [capacity] markers.
+  /// On a globe, x and y are NaN for a marker that the globe hides.
   ({Float64List points, int version})? markerPositions(
     int frameId,
     int list,
@@ -1222,14 +1229,16 @@ abstract interface class MapTextureController {
 
   /// The logical position at which frame [frameId] draws [coordinate] on its
   /// ground, terrain included, and the drawn ground's elevation in meters
-  /// there; null if the frame isn't kept or the projection fails.
+  /// there; null if the frame isn't kept or the projection fails. On a globe,
+  /// x and y are NaN when the globe hides the coordinate.
   ({double x, double y, double elevation})? frameProject(
     int frameId,
     LatLng coordinate,
   );
 
   /// The coordinate on frame [frameId]'s ground at the logical [position];
-  /// null if the frame isn't kept or the projection finds no coordinate.
+  /// null if the frame isn't kept or the projection finds no coordinate, as
+  /// outside a globe.
   LatLng? frameUnproject(int frameId, Offset position);
 
   /// For tests: the logical position at which MapLibre's projection of the

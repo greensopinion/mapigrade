@@ -15,7 +15,8 @@ enum Scene {
   polylines('polylines'),
   flyover('flyover'),
   layerPolylines('layer-polylines'),
-  inspect('inspect');
+  inspect('inspect'),
+  globe('globe');
 
   const Scene(this.name);
 

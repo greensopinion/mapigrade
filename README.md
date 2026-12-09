@@ -33,7 +33,7 @@ Try the demo: [packages/demo](packages/demo/)
 Mapigrade has two packages. Both draw the same map, with the same styles, polylines, feature queries and feature state.
 
 - Use [`flutter_mapigrade`](packages/flutter_mapigrade/) if your app uses `flutter_map`. `MapigradeLayer` is the base layer of a `flutter_map` map: `flutter_map` handles the camera and the gestures, and its layers and plugins draw above the map. The map can't be pitched.
-- Use [`mapigrade`](packages/mapigrade/) if your app doesn't use `flutter_map`. `MapigradeMap` is a map widget of its own, with MapLibre's gestures and camera, including pitch. You move the camera with jumps, eases and flights, and place widgets on the map with `MapigradeMarkers`.
+- Use [`mapigrade`](packages/mapigrade/) if your app doesn't use `flutter_map`, or needs a feature that only `MapigradeMap` has: pitch, which shows 3D terrain and 3D buildings; the globe projection; and markers that stay on terrain or float at an altitude. `MapigradeMap` is a map widget of its own, with MapLibre's gestures and camera. You move the camera with jumps, eases and flights, and place widgets on the map with `MapigradeMarkers`.
 
 `flutter_mapigrade` depends on `mapigrade`, so an app that uses both widgets depends on both packages.
 

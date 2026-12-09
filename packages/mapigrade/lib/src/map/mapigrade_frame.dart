@@ -14,8 +14,8 @@ import 'mapigrade_camera_controller.dart';
 /// logical positions relative to the map's top-left corner (design D241).
 ///
 /// The conversions use the projection that the frame drew the map with, so
-/// they agree with the displayed frame, its pitch and terrain included, and
-/// don't wait for the map to render. Read it with [MapigradeFrame.of] in a
+/// they agree with the displayed frame, its pitch, terrain and [globe]
+/// included, and don't wait for the map to render. Read it with [MapigradeFrame.of] in a
 /// descendant of the map; that
 /// descendant is rebuilt when the displayed frame changes.
 @immutable
@@ -27,6 +27,7 @@ final class MapigradeFrame {
     this._inverse,
     this._centerX,
     this._depthFromZero,
+    this.globe,
     this._id, [
     this._ground,
   ]);
@@ -58,6 +59,15 @@ final class MapigradeFrame {
   /// The frame's logical size.
   final Size size;
 
+  /// Whether the frame draws the map as a globe, alone or blending into
+  /// Mercator, as the style's `projection` `globe` does up to zoom 12 and
+  /// `vertical-perspective` does at every zoom.
+  ///
+  /// On a globe, [project] gives a position only for the altitude 0 and a
+  /// coordinate on the side of the globe that faces the camera, and
+  /// [unproject] gives no coordinate for a position outside the globe.
+  final bool globe;
+
   final Float64List _matrix;
   final Float64List _inverse;
   // The Web Mercator x of the camera's unwrapped center.
@@ -72,8 +82,16 @@ final class MapigradeFrame {
   /// The logical position at which the frame draws [coordinate] at
   /// [altitude] meters above the drawn ground, terrain included, or null when
   /// the coordinate is behind the camera. Of the copies of the world, the one
-  /// nearest the camera's center is used.
+  /// nearest the camera's center is used. On a [globe], null when [altitude]
+  /// isn't 0 or the globe hides the coordinate from the camera.
   Offset? project(LatLng coordinate, {double altitude = 0}) {
+    // The matrix is Mercator on a globe (design D435 of globe-markers).
+    if (globe) {
+      if (altitude != 0) return null;
+      final onGlobe = _ground?.frameProject(_id, coordinate);
+      if (onGlobe == null || onGlobe.x.isNaN || onGlobe.y.isNaN) return null;
+      return Offset(onGlobe.x, onGlobe.y);
+    }
     final ground = _ground?.frameProject(_id, coordinate);
     final clip = clipOf(
       coordinate,
@@ -86,8 +104,10 @@ final class MapigradeFrame {
 
   /// The coordinate where the line of sight through [position] meets the
   /// ground that the frame draws, terrain included, or null when it doesn't
-  /// meet it in front of the camera, as above the horizon.
+  /// meet it in front of the camera, as above the horizon or outside a
+  /// [globe].
   LatLng? unproject(Offset position) {
+    if (globe) return _ground?.frameUnproject(_id, position);
     final world = worldOf(position);
     final onGround = _ground?.frameUnproject(_id, position);
     if (onGround != null) return onGround;
@@ -118,6 +138,7 @@ final class MapigradeFrame {
       other is MapigradeFrame &&
       other._id == _id &&
       other.size == size &&
+      other.globe == globe &&
       listEquals(other._matrix, _matrix);
 
   @override
@@ -144,6 +165,7 @@ extension MapigradeFrameInternals on MapigradeFrame {
       inverse,
       (frame.camera.longitude + 180) / 360,
       view.clipDepthRange != 2,
+      view.globe,
       frame.frameId,
       ground,
     );
@@ -159,6 +181,7 @@ extension MapigradeFrameInternals on MapigradeFrame {
   /// A frame with the clip [matrix] (column-major, from Web Mercator x and y
   /// in [0, 1) and z in meters) of [camera] in a viewport of logical [size],
   /// for tests. [centerLongitude] is the camera's unwrapped center longitude.
+  /// With [globe], the conversions use only [ground].
   @visibleForTesting
   static MapigradeFrame forTesting({
     required MapigradeCamera camera,
@@ -166,6 +189,7 @@ extension MapigradeFrameInternals on MapigradeFrame {
     required Float64List matrix,
     double? centerLongitude,
     bool zeroToOneDepth = true,
+    bool globe = false,
     int id = 0,
     MapTextureController? ground,
   }) => MapigradeFrame._(
@@ -175,6 +199,7 @@ extension MapigradeFrameInternals on MapigradeFrame {
     _invert(matrix)!,
     ((centerLongitude ?? camera.center!.longitude) + 180) / 360,
     zeroToOneDepth,
+    globe,
     id,
     ground,
   );

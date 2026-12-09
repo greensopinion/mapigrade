@@ -186,6 +186,10 @@ typedef struct map_texture_frame_view {
   int32_t camera_source;
   // mln_render_frame_result.map_update_generation.
   int64_t map_update_generation;
+  // mln_frame_projection.globe: 1 if the frame drew the map as a globe, alone
+  // or blending into Mercator, in which case `matrix` is the Mercator one and
+  // doesn't place points on the globe; else 0.
+  int32_t globe;
 } map_texture_frame_view;
 
 // An event for Dart. The receiver frees it with map_texture_event_free().

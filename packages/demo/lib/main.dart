@@ -4,6 +4,7 @@ import 'package:flutter_mapigrade/flutter_mapigrade.dart';
 import 'src/flyover/flyover_screen.dart';
 import 'src/flyover/recording.dart';
 import 'src/gallery.dart';
+import 'src/globe/globe_screen.dart';
 import 'src/inspect/inspect_screen.dart';
 import 'src/overlay/overlay_screen.dart';
 import 'src/pitch/pitch_screen.dart';
@@ -18,7 +19,8 @@ void main() {
   runApp(DemoApp(recording: recording, screenshot: screenshot));
 }
 
-final _showcases = [
+/// The gallery's showcases, in order.
+final demoShowcases = [
   Showcase(
     'Flyover',
     'Fly along three stages of the Tour de France Femmes 2026 over 3D '
@@ -55,6 +57,12 @@ final _showcases = [
         'turn the map, and see pins stay on the summits.',
     (context) => const TerrainScreen(),
   ),
+  Showcase(
+    'Globe',
+    'Turn a globe with pins at the places of top women\'s cycling races, see '
+        'pins hide on its far side, and switch the projection.',
+    (context) => const GlobeScreen(),
+  ),
 ];
 
 class DemoApp extends StatelessWidget {
@@ -77,7 +85,7 @@ class DemoApp extends StatelessWidget {
         ? ScreenshotHost(screenshot!)
         : recording != null
         ? FlyoverScreen(recording: recording)
-        : Gallery(showcases: _showcases),
+        : Gallery(showcases: demoShowcases),
   );
 }
 

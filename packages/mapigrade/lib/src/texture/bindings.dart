@@ -70,6 +70,8 @@ final class MapTextureFrameViewStruct extends Struct {
   external int cameraSource;
   @Int64()
   external int mapUpdateGeneration;
+  @Int32()
+  external int globe;
 }
 
 final class MapTextureCameraStruct extends Struct {

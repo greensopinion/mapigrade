@@ -14,6 +14,7 @@ void main() {
       'flyover',
       'layer-polylines',
       'inspect',
+      'globe',
     ]);
     for (final scene in Scene.values) {
       expect(Scene.named(scene.name), scene);

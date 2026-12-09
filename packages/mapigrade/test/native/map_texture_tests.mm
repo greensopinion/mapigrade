@@ -4003,6 +4003,7 @@ void FrameReportsItsMatrix() {
   CHECK(std::abs(frame.bearing - 30) < 1e-9);
   CHECK(frame.view.map_update_generation > 0);
   CHECK(frame.view.camera_source == MAP_TEXTURE_CAMERA_SOURCE_COMMAND);
+  CHECK(frame.view.globe == 0);
   // The matrix draws the center at the middle of the frame.
   map_texture::RenderedView view{{10, 20, 4, 30, 45}, 100, 100, {}};
   std::copy(std::begin(frame.view.matrix), std::end(frame.view.matrix),
@@ -4096,6 +4097,38 @@ double NewestFrameElevation(int64_t handle, double latitude,
     return -1;
   }
   return elevation;
+}
+
+// A frame drawn as a globe reports it, and its lookups hide the coordinates on
+// the far side.
+void FrameReportsAGlobe() {
+  int64_t handle = CreateOwnedMap(CenterCamera(45, 10, 1));
+  SurfaceDart dart(handle);
+  // The globe's radius at zoom 1 is about 163 logical pixels, so the view's
+  // corners are outside it.
+  map_texture_resize(handle, 400, 400, 1.0);
+  map_texture_load_style_json(
+      handle,
+      R"({"version": 8, "transition": {"duration": 0, "delay": 0},)"
+      R"( "projection": {"type": "vertical-perspective"}, "sources": {},)"
+      R"( "layers": [{"id": "background", "type": "background",)"
+      R"( "paint": {"background-color": "#ffffff"}}]})");
+  CHECK(WaitFor([] {
+    auto ready = ReadyEvents();
+    return !ready.empty() && ready.back().view.globe == 1;
+  }));
+  int64_t frame = NewestReady().frame_id;
+  double x = 0, y = 0, elevation = 0;
+  CHECK(map_texture_frame_project(handle, frame, 40.4168, -3.7038, &x, &y,
+                                  &elevation) == MAP_TEXTURE_OK);
+  CHECK(!std::isnan(x) && !std::isnan(y));
+  CHECK(map_texture_frame_project(handle, frame, -34.9285, 138.6007, &x, &y,
+                                  &elevation) == MAP_TEXTURE_OK);
+  CHECK(std::isnan(x) && std::isnan(y));
+  double latitude = 0, longitude = 0;
+  CHECK(map_texture_frame_unproject(handle, frame, 1, 1, &latitude,
+                                    &longitude) != MAP_TEXTURE_OK);
+  map_texture_dispose(handle);
 }
 
 // The lookups of a frame's view agree with the FFI's projection of the view
@@ -5370,6 +5403,7 @@ int main(int argc, char** argv) {
       {"DragMovesCameraByItsDistance", DragMovesCameraByItsDistance},
       {"TapIsReportedByRecognizer", TapIsReportedByRecognizer},
       {"FrameReportsItsMatrix", FrameReportsItsMatrix},
+      {"FrameReportsAGlobe", FrameReportsAGlobe},
       {"FrameLookupsFollowTerrain", FrameLookupsFollowTerrain},
       {"FrameLookupsEndForOldFrames", FrameLookupsEndForOldFrames},
       {"MarkerPositionsFollowTheList", MarkerPositionsFollowTheList},

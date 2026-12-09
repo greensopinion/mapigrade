@@ -24,6 +24,7 @@ readonly SCENES=(
   "pitch-and-markers mapigrade"
   "terrain mapigrade"
   "polylines mapigrade"
+  "globe mapigrade"
   "flyover flutter_mapigrade"
   "layer-polylines flutter_mapigrade"
   "inspect flutter_mapigrade"

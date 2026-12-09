@@ -402,8 +402,8 @@ class OverlayCall {
   final bool? sdf;
 }
 
-/// A frame with [camera] fields, the [source] of its camera, and the map
-/// update [generation].
+/// A frame with [camera] fields, the [source] of its camera, the map update
+/// [generation], and whether it draws a [globe].
 FrameCamera fakeFrame({
   int id = 1,
   double latitude = 0,
@@ -415,6 +415,7 @@ FrameCamera fakeFrame({
   int generation = 1,
   Float64List? matrix,
   Size logicalSize = const Size(400, 300),
+  bool globe = false,
 }) => FrameCamera(
   frameId: id,
   camera: MapCamera(
@@ -440,5 +441,6 @@ FrameCamera fakeFrame({
     clipDepthRange: 1,
     cameraSource: source,
     mapUpdateGeneration: generation,
+    globe: globe,
   ),
 );

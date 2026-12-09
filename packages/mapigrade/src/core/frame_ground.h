@@ -1,10 +1,13 @@
 // Conversions on the ground that a rendered frame draws, terrain included, and
 // the positions of the registered markers in each frame (designs D261 to D265
-// of the terrain-markers change).
+// of the terrain-markers change). On a globe, a coordinate that the globe hides
+// has NaN as its x and y (design D434 of the globe-markers change).
 #pragma once
 
 #include <array>
+#include <cmath>
 #include <cstdint>
+#include <limits>
 #include <map>
 #include <mutex>
 #include <utility>
@@ -87,10 +90,14 @@ class FrameGround {
         continue;
       }
       out.points.resize(count);
-      for (size_t i = 0; i < count; ++i) {
+      bool failed = false;
+      for (size_t i = 0; i < count && !failed; ++i) {
         out.points[i] = {points[i].x, points[i].y,
                          ElevationLocked(projection, markers.coordinates[i])};
+        failed = !HideIfOccludedLocked(entry, projection,
+                                       markers.coordinates[i], &out.points[i]);
       }
+      if (failed) entry.positions.erase(list);
     }
   }
 
@@ -134,11 +141,12 @@ class FrameGround {
       return false;
     }
     *out = {point.x, point.y, ElevationLocked(projection, coordinate)};
-    return true;
+    return HideIfOccludedLocked(*entry, projection, coordinate, out);
   }
 
   // Any thread. The coordinate on frame `frame_id`'s ground at a logical
-  // position. False if the frame isn't kept or the projection finds none.
+  // position. False if the frame isn't kept or the projection finds none, as
+  // outside a globe (design D436 of the globe-markers change).
   bool Unproject(uint64_t frame_id, double x, double y, double* out_latitude,
                  double* out_longitude) {
     std::lock_guard lock(mutex_);
@@ -151,6 +159,15 @@ class FrameGround {
             projection, mln_screen_point{x, y}, &coordinate, nullptr) !=
         MLN_STATUS_OK) {
       return false;
+    }
+    // Outside a globe, the FFI gives a coordinate on the globe's edge.
+    if (IsGlobe(entry->view)) {
+      mln_screen_point back{};
+      if (mln_map_projection_pixel_for_lat_lng(projection, coordinate, &back,
+                                               nullptr) != MLN_STATUS_OK ||
+          std::hypot(back.x - x, back.y - y) > 1) {
+        return false;
+      }
     }
     *out_latitude = coordinate.latitude;
     *out_longitude = coordinate.longitude;
@@ -208,6 +225,30 @@ class FrameGround {
       }
     }
     return entry.projection;
+  }
+
+  static bool IsGlobe(const mln_map_view& view) {
+    return view.projection.from != MLN_PROJECTION_TYPE_MERCATOR ||
+           view.projection.to != MLN_PROJECTION_TYPE_MERCATOR;
+  }
+
+  // Sets `point`'s x and y to NaN when the globe hides `coordinate`. False if
+  // the query fails.
+  static bool HideIfOccludedLocked(const Entry& entry,
+                                   mln_map_projection projection,
+                                   mln_lat_lng coordinate, GroundPoint* point) {
+    if (!IsGlobe(entry.view)) return true;
+    bool occluded = false;
+    if (mln_map_projection_is_location_occluded(projection, coordinate,
+                                                &occluded, nullptr) !=
+        MLN_STATUS_OK) {
+      return false;
+    }
+    if (occluded) {
+      point->x = std::numeric_limits<double>::quiet_NaN();
+      point->y = std::numeric_limits<double>::quiet_NaN();
+    }
+    return true;
   }
 
   static double ElevationLocked(mln_map_projection projection,
