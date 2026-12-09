@@ -166,3 +166,22 @@ void setWakeFullFrameTimeoutForTesting(Duration? timeout) =>
     mapTextureSetWakeFullFrameTimeoutForTesting(
       timeout == null ? -1 : timeout.inMilliseconds,
     );
+
+/// Starts recording the last events of all maps, or stops it.
+void setTraceForTesting(bool enabled) =>
+    mapTextureSetTraceForTesting(enabled ? 1 : 0);
+
+/// Adds [event] to the recorded events.
+void addTraceForTesting(String event) => using(
+  (arena) => mapTextureAddTraceForTesting(event.toNativeUtf8(allocator: arena)),
+);
+
+/// The recorded events, one per line, each after its time in milliseconds.
+String traceForTesting() {
+  final trace = mapTextureTraceForTesting();
+  try {
+    return trace.toDartString();
+  } finally {
+    mapTextureStringFree(trace);
+  }
+}
