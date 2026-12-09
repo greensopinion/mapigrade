@@ -28,6 +28,7 @@
 #include <memory>
 #include <mutex>
 #include <set>
+#include <sstream>
 #include <string>
 #include <thread>
 #include <vector>
@@ -2386,6 +2387,44 @@ void FailedInitReportsMessage() {
   CHECK(result == MAP_TEXTURE_ERROR_CREATE_FAILED);
   CHECK(error.find("mln_runtime_create") != std::string::npos);
   CHECK(error.find("no runtime") != std::string::npos);
+}
+
+// The start steps in the trace, without their times and map addresses.
+std::vector<std::string> TracedStart() {
+  char* trace = map_texture_trace_for_testing();
+  std::istringstream lines(trace);
+  map_texture_string_free(trace);
+  const std::string marker = " start: ";
+  std::vector<std::string> steps;
+  for (std::string line; std::getline(lines, line);) {
+    size_t at = line.find(marker);
+    if (at != std::string::npos) steps.push_back(line.substr(at + marker.size()));
+  }
+  return steps;
+}
+
+void StartStepsAreTraced() {
+  map_texture_set_trace_for_testing(1);
+  int64_t handle = CreateMap(/*style=*/false);
+  CHECK((TracedStart() == std::vector<std::string>{
+                              "render target", "map thread", "paths",
+                              "mln_runtime_create", "mln_runtime_create_map",
+                              "done"}));
+  map_texture_dispose(handle);
+  map_texture_set_trace_for_testing(0);
+}
+
+void FailedStartIsTraced() {
+  map_texture_set_trace_for_testing(1);
+  ffi_wrappers::SetRuntimeCreateResult(MLN_STATUS_NATIVE_ERROR, "no runtime");
+  map_texture_create(kEngine, 2.0, 1, OnEvent, nullptr, nullptr, 0, nullptr,
+                     nullptr, nullptr, nullptr);
+  ffi_wrappers::SetRuntimeCreateResult(MLN_STATUS_OK, "");
+  auto steps = TracedStart();
+  map_texture_set_trace_for_testing(0);
+  CHECK(steps.size() >= 2 && steps.back() == "released");
+  CHECK(steps.size() >= 2 && steps[steps.size() - 2].starts_with("failed: ") &&
+        steps[steps.size() - 2].find("no runtime") != std::string::npos);
 }
 
 // A style whose symbol layer needs glyphs of a font that the `glyphs` URL,
@@ -5273,6 +5312,8 @@ int main(int argc, char** argv) {
       {"RejectedHeaderFailsCreate", RejectedHeaderFailsCreate},
       {"InvalidRuleArraysFailCreate", InvalidRuleArraysFailCreate},
       {"FailedInitReportsMessage", FailedInitReportsMessage},
+      {"StartStepsAreTraced", StartStepsAreTraced},
+      {"FailedStartIsTraced", FailedStartIsTraced},
       {"GlyphFailureIsReportedAsLoadFailure",
        GlyphFailureIsReportedAsLoadFailure},
       {"MapKeepsItsEngineToken", MapKeepsItsEngineToken},

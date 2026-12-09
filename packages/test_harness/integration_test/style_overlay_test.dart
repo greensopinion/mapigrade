@@ -21,6 +21,8 @@ import 'package:integration_test/integration_test.dart';
 import 'package:mapigrade/mapigrade.dart';
 import 'package:mapigrade/src/testing.dart';
 
+import 'map_events.dart';
+
 // Narrower than every phone screen, so that the map has this size there too.
 const _size = Size(360, 400);
 const _zoom = 14.0;
@@ -185,7 +187,7 @@ Future<void> _until(
 ) async {
   final deadline = DateTime.now().add(const Duration(seconds: 20));
   while (!await condition()) {
-    if (DateTime.now().isAfter(deadline)) fail('timed out waiting for $what');
+    if (DateTime.now().isAfter(deadline)) failTimedOut(what);
     await tester.pump(const Duration(milliseconds: 20));
   }
 }
@@ -410,6 +412,7 @@ MapigradeStyleOverlay _route({
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  recordMapEvents();
 
   group('Style overlay in the children of a map widget', () {
     testWidgets('Circle layer from GeoJSON, inside another widget, queried '

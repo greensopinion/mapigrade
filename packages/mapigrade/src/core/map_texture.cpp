@@ -459,6 +459,7 @@ MapTexture::~MapTexture() {
 
 bool MapTexture::Start(bool copy_free, std::string* out_error) {
   std::string target_error;
+  TraceStart("render target");
   target_ = CreatePlatformRenderTarget(weak_from_this(), copy_free, engine_,
                                        &target_error);
   if (!target_) {
@@ -472,15 +473,19 @@ bool MapTexture::Start(bool copy_free, std::string* out_error) {
                        BufferState::ReleaseRule::kLaterChoices);
     buffers_.set_on_freed([surface](int slot) { surface->SlotFreed(slot); });
   }
+  TraceStart("map thread");
   thread_ = std::thread([this] { Run(); });
   std::unique_lock lock(init_mutex_);
   init_cv_.wait(lock, [this] { return init_done_; });
   if (!init_ok_) {
+    TraceStart("failed: " + init_error_);
     thread_.join();
+    TraceStart("released");
     target_->Unregister();
     *out_error = init_error_.empty() ? "map creation failed" : init_error_;
     return false;
   }
+  TraceStart("done");
   return true;
 }
 
@@ -851,6 +856,13 @@ void MapTexture::Trace(const char* event, int64_t first, int64_t second) {
   Events().Add(text);
 }
 
+void MapTexture::TraceStart(const std::string& step) {
+  if (!Events().enabled()) return;
+  char map[32];
+  snprintf(map, sizeof(map), "%p start: ", static_cast<void*>(this));
+  Events().Add(map + step);
+}
+
 void* MapTexture::Present(int slot) {
   auto* target = target_->AsBufferTarget();
   if (target == nullptr) return nullptr;
@@ -1095,6 +1107,7 @@ void MapTexture::MaybeNotifyAfterResize() {
 }
 
 bool MapTexture::Init() {
+  TraceStart("paths");
   std::string cache_path = PlatformCachePath();
   // Without a path, MapLibre's default root makes asset:// URLs fail.
   std::string asset_path = PlatformAssetPath();
@@ -1104,6 +1117,7 @@ bool MapTexture::Init() {
   if (!asset_path.empty()) runtime_options.asset_path = View(asset_path);
   if (!user_agent_.empty()) runtime_options.user_agent = View(user_agent_);
 
+  TraceStart("mln_runtime_create");
   mln_diagnostic diagnostic = NewDiagnostic();
   mln_status status =
       mln_runtime_create(&runtime_options, &runtime_, &diagnostic);
@@ -2248,6 +2262,7 @@ bool MapTexture::AttachSession() {
   const mln_wake wake{&MapTexture::OnWake, this, nullptr, MLN_HANDLE_NULL};
   options.frame_wake = wake;
   options.driver_work_wake = wake;
+  TraceStart("attach");
   auto attached = std::make_shared<Waiter>();
   if (SubmitOrReport("attach", Waiter::For(attached), [&](AsyncCall call) {
         mln_status status = target_->Attach(map_, size_, options, &session_, call);
@@ -2265,6 +2280,7 @@ bool MapTexture::AttachSession() {
     return false;
   }
   frame_stats_.Count(&map_texture_stats::session_attachments);
+  TraceStart("attached");
   return true;
 }
 
@@ -3364,14 +3380,19 @@ mln_status MapTexture::SubmitOrReport(
 
 bool MapTexture::AwaitInit(const char* what, int64_t timeout_ns,
                            const std::function<mln_status(AsyncCall)>& call) {
+  TraceStart(what);
   auto waiter = std::make_shared<Waiter>();
   if (SubmitOrReport(what, Waiter::For(waiter), call, Report::kInitError) !=
       MLN_STATUS_OK) {
     return false;
   }
-  waiter->WaitFor(timeout_ns);
-  if (!waiter->Done() || waiter->status != MLN_STATUS_OK) {
-    init_error_ = std::string(what) + " failed: " + waiter->diagnostic;
+  bool done = waiter->WaitFor(timeout_ns);
+  if (!done || waiter->status != MLN_STATUS_OK) {
+    init_error_ = std::string(what) + " failed: " +
+                  (done ? waiter->diagnostic
+                        : "no result after " +
+                              std::to_string(timeout_ns / 1'000'000'000) +
+                              " s");
     Emit(MAP_TEXTURE_EVENT_RENDER_ERROR, init_error_.c_str());
     return false;
   }
