@@ -31,3 +31,7 @@ migrate_working_dir/
 .flutter-plugins-dependencies
 /build/
 /coverage/
+
+# The browser modules of the pinned build (scripts/fetch_web_ffi.sh). The
+# published archive contains them; .pubignore doesn't list them.
+/assets/web/

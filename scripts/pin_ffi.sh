@@ -210,6 +210,7 @@ fi
 
 "$repo_root/scripts/update_ffi_pins.sh" >/dev/null
 "$repo_root/scripts/copy_ffi_notices.sh" >/dev/null
+"$repo_root/scripts/fetch_web_ffi.sh"
 
 done=true
 echo "Pinned the MapLibre Native FFI $kind $tag (commit ${commit:0:7}${mln_rs:+, mln-rs ${mln_rs:0:7}})."

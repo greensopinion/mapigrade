@@ -71,7 +71,7 @@ An asset SHALL NOT be replaced or deleted after a commit on a branch of this rep
 ## ADDED Requirements
 
 ### Requirement: Browser modules from the hosted build
-A script SHALL download the browser archives of the pinned hosted build, check them against `SHA256SUMS`, and unpack each into `packages/mapigrade/assets/web/<backend>/`, where `<backend>` is `webgpu` or `webgl`. Pinning a hosted build SHALL run the script. With a release pin, the script SHALL remove `packages/mapigrade/assets/web/`. Git SHALL NOT track the unpacked files, and `flutter pub publish` SHALL include them. `mapigrade`'s pubspec SHALL declare the two directories as assets for web only, so that builds for macOS, iOS and Android SHALL NOT contain them.
+A script SHALL download the browser archives of the pinned hosted build, check them against `SHA256SUMS`, unpack each into `packages/mapigrade/assets/web/<backend>/`, where `<backend>` is `webgpu` or `webgl`, and write their notice files into `packages/mapigrade/assets/web/licenses/`, as the `third-party-notices` requirement "Notices on web" describes. Pinning a hosted build SHALL run the script. With a release pin, the script SHALL remove `packages/mapigrade/assets/web/`. Git SHALL NOT track the unpacked files, and `flutter pub publish` SHALL include them. The script SHALL write into `mapigrade`'s pubspec one asset entry for web only for each directory under `assets/web/` that contains files, and no entry when there are none, so that builds for macOS, iOS and Android SHALL NOT contain the browser modules. A checkout without the browser modules SHALL build for every platform.
 
 #### Scenario: Pin a hosted build
 - **WHEN** a developer pins a hosted build
