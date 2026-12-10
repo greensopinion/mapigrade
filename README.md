@@ -18,6 +18,8 @@ Mapigrade doesn't use a platform view, so it avoids these defects.
 
 https://github.com/user-attachments/assets/8a97dd3e-6307-4aac-9a1c-eacadac929df
 
+<p align="center"><strong><a href="https://greensopinion.github.io/mapigrade/demo/">Try the web demo</a></strong> in desktop Chrome, Safari or Firefox</p>
+
 ## Status
 
 Mapigrade runs on macOS and iOS (arm64), on Android (API level 29 or later, in apps with a `minSdk` of 24 or later; `arm64-v8a`, `armeabi-v7a` and `x86_64`), and on web in desktop Chrome, Safari and Firefox ([packages/mapigrade](packages/mapigrade/README.md#web)).
@@ -26,7 +28,7 @@ Mapigrade is pre-1.0: the API can change between 0.x releases. It is used in pro
 
 Use Mapigrade in your app: [packages/flutter_mapigrade](packages/flutter_mapigrade/) or [packages/mapigrade](packages/mapigrade/); see Choosing a package.
 
-Try the demo in desktop Chrome, Safari or Firefox at https://greensopinion.github.io/mapigrade/demo/, or build it from [packages/demo](packages/demo/).
+Build the demo for Android, iOS or macOS from [packages/demo](packages/demo/).
 
 ## Choosing a package
 

@@ -23,6 +23,8 @@ It runs on Android, iOS and macOS, and [in desktop browsers](#web).
   <img src="https://raw.githubusercontent.com/greensopinion/mapigrade/main/packages/flutter_mapigrade/screenshots/inspect.jpg" alt="The old town of Nice with a highlighted feature and its properties" width="30%">
 </p>
 
+<p align="center"><strong><a href="https://greensopinion.github.io/mapigrade/demo/">Try the web demo</a></strong> in desktop Chrome, Safari or Firefox</p>
+
 ## Features
 
 - [A base layer](#place-the-layer-and-its-overlays) that takes a style URL or a style JSON document, including styles and PMTiles files in Flutter assets
