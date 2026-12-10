@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 import 'dart:math' as math;
 
 import 'map_benchmark.dart';
@@ -12,6 +11,7 @@ import 'alignment_benchmark.dart';
 import 'benchmark.dart';
 import 'flutter_map_page.dart';
 import 'timing_probe.dart';
+import 'process.dart';
 
 /// Prints every displayed frame with its camera:
 /// `--dart-define=LOG_FRAMES=true`.
@@ -187,7 +187,7 @@ class _MapScreenState extends State<MapScreen>
     // On standard output, which reaches the console in release builds too
     // (for example through devicectl --console), unlike debugPrint on iOS.
     if (frame.physicalSize != _frame?.physicalSize) {
-      stdout.writeln(
+      writeOut(
         'frame size: ${frame.physicalSize.width.toInt()}x'
         '${frame.physicalSize.height.toInt()} @${frame.scaleFactor}',
       );

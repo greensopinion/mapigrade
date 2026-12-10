@@ -32,17 +32,18 @@
 //   times, and the map's frame rate.
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:http/http.dart' as http;
 import 'package:mapigrade/mapigrade.dart';
 import 'package:mapigrade/src/testing.dart';
 
 import 'benchmark.dart' show writeLine;
+import 'process.dart';
 
 const mapBenchmarkEnabled = bool.fromEnvironment('MAP_BENCHMARK');
 const _phases = String.fromEnvironment('MAP_BENCHMARK_PHASES');
@@ -53,22 +54,15 @@ const _terrain = bool.fromEnvironment('MAP_BENCHMARK_TERRAIN');
 
 /// Fetches Liberty and adds Mapterhorn's terrain.
 Future<String> _terrainStyle() async {
-  final client = HttpClient();
-  try {
-    final request = await client.getUrl(Uri.parse(_style));
-    final response = await request.close();
-    final style = jsonDecode(
-      await response.transform(utf8.decoder).join(),
-    ) as Map<String, dynamic>;
-    (style['sources'] as Map<String, dynamic>)['terrain'] = {
-      'type': 'raster-dem',
-      'url': 'https://tiles.mapterhorn.com/tilejson.json',
-    };
-    style['terrain'] = {'source': 'terrain', 'exaggeration': 1.3};
-    return jsonEncode(style);
-  } finally {
-    client.close();
-  }
+  final response = await http.get(Uri.parse(_style));
+  final style =
+      jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
+  (style['sources'] as Map<String, dynamic>)['terrain'] = {
+    'type': 'raster-dem',
+    'url': 'https://tiles.mapterhorn.com/tilejson.json',
+  };
+  style['terrain'] = {'source': 'terrain', 'exaggeration': 1.3};
+  return jsonEncode(style);
 }
 
 const _start = LatLng(51.5115, -0.14);
@@ -172,7 +166,7 @@ class _MapBenchmarkPageState extends State<MapBenchmarkPage> {
     await _until(() => _state.map != null && _styles > 0);
     final size = _state.displayedFrame?.size;
     writeLine(
-      'MAP_BENCHMARK_CONDITIONS ${jsonEncode({'platform': Platform.operatingSystem, 'viewport': size == null ? null : '${size.width.round()}x${size.height.round()}', 'pitch': _pitch, 'terrain': _terrain, 'thermal_state': thermalStateForTesting()})}',
+      'MAP_BENCHMARK_CONDITIONS ${jsonEncode({'platform': operatingSystem, 'viewport': size == null ? null : '${size.width.round()}x${size.height.round()}', 'pitch': _pitch, 'terrain': _terrain, 'thermal_state': thermalStateForTesting()})}',
     );
     await _rest(const Duration(seconds: 3));
     writeLine('map benchmark: warm-up');
@@ -197,8 +191,8 @@ class _MapBenchmarkPageState extends State<MapBenchmarkPage> {
       }
     }
     writeLine('MAP_BENCHMARK_END thermal_state=${thermalStateForTesting()}');
-    await stdout.flush();
-    exit(0);
+    await flushOut();
+    exitProcess(0);
   }
 
   Future<T> _await<T>(Future<T> future) => future;
@@ -388,7 +382,7 @@ class _MapBenchmarkPageState extends State<MapBenchmarkPage> {
     );
     await sub.cancel();
     writeLine(
-      'MAP_BENCHMARK_RESULT ${jsonEncode({'phase': 'latency', 'steps': 20, 'measured': latencies.length, 'until': Platform.isAndroid ? 'frame chosen by Dart' : 'frame displayed', 'latency_ms': _percentiles(latencies), 'thermal_state_end': thermalStateForTesting()})}',
+      'MAP_BENCHMARK_RESULT ${jsonEncode({'phase': 'latency', 'steps': 20, 'measured': latencies.length, 'until': isAndroid ? 'frame chosen by Dart' : 'frame displayed', 'latency_ms': _percentiles(latencies), 'thermal_state_end': thermalStateForTesting()})}',
     );
   }
 

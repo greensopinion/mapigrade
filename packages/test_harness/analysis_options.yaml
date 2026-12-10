@@ -8,6 +8,7 @@ analyzer:
     - macos/**
     # Written by scripts/integration_test_runs.sh for one flutter call.
     - integration_test/bundle.g.dart
+    - web/**
 
 linter:
   rules:

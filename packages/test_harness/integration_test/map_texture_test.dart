@@ -8,15 +8,18 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_mapigrade/flutter_mapigrade.dart' show MapigradeLayer;
 import 'package:mapigrade/src/testing.dart';
 import 'package:test_harness/main.dart' as app;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_test/flutter_test.dart' as ft show testWidgets;
 import 'package:integration_test/integration_test.dart';
 
 import 'threads.dart';
 import 'view_size.dart';
+import 'web_skips.dart';
 
 const demoStyleUrl = 'https://demotiles.maplibre.org/style.json';
 
@@ -125,7 +128,7 @@ bool near(double a, double b) => (a - b).abs() < 1e-6;
 /// Marks the running test as skipped on Android, with [reason], and returns
 /// true there. Tests that return early after it pass on Android.
 bool skipOnAndroid(String reason) {
-  if (!Platform.isAndroid) return false;
+  if (!onAndroid) return false;
   markTestSkipped(reason);
   return true;
 }
@@ -167,12 +170,26 @@ void main() {
     return controller;
   }
 
-  tearDown(() async {
+  void disposeControllers() {
     for (final c in controllers) {
       c.dispose();
     }
     controllers.clear();
-  });
+  }
+
+  tearDown(disposeControllers);
+
+  // On web a map renders in Flutter frame callbacks, which the check after a
+  // test body counts as a running animation, so the maps are disposed before
+  // that check.
+  void testWidgets(String description, WidgetTesterCallback callback) =>
+      ft.testWidgets(description, (tester) async {
+        try {
+          await callback(tester);
+        } finally {
+          if (kIsWeb) disposeControllers();
+        }
+      });
 
   testWidgets('create and dispose', (tester) async {
     final controller = await MapTextureController.create(
@@ -181,11 +198,14 @@ void main() {
     );
     // Four slots with a texture each on macOS and iOS; six slots that share
     // one texture on Android (design D135).
-    expect(controller.textureIds, hasLength(Platform.isAndroid ? 6 : 4));
+    expect(
+      controller.textureIds,
+      hasLength(kIsWeb ? 0 : (onAndroid ? 6 : 4)),
+    );
     expect(controller.textureIds, everyElement(greaterThanOrEqualTo(0)));
     expect(
       controller.textureIds.toSet(),
-      hasLength(Platform.isAndroid ? 1 : controller.textureIds.length),
+      hasLength(onAndroid ? 1 : controller.textureIds.length),
     );
     controller.dispose();
     expect(controller.isDisposed, isTrue);
@@ -269,6 +289,7 @@ void main() {
   });
 
   testWidgets('display time increases from frame to frame', (tester) async {
+    if (skipOnWeb('the map reports no display times on web')) return;
     if (skipOnAndroid('Android reports no display times (design D58)')) return;
     final controller = await showMap(tester);
     final loaded = waitFor<StyleLoaded>(controller.events, (_) => true);
@@ -352,7 +373,7 @@ void main() {
     // takes the last camera.
     expect(staleFrames, lessThanOrEqualTo(2));
     final stats = controller.stats();
-    if (Platform.isAndroid) {
+    if (onAndroid) {
       // Renders are paced to one per display refresh interval (designs D53
       // and D134), so camera updates that arrive between renders are
       // coalesced.
@@ -418,6 +439,7 @@ void main() {
   testWidgets('50 create/dispose cycles keep the thread count stable', (
     tester,
   ) async {
+    if (skipOnWeb(nativeHooks)) return;
     Future<void> cycle() async {
       final controller = await MapTextureController.create(
         pixelRatio: 2,
@@ -542,6 +564,7 @@ void main() {
   });
 
   testWidgets('map with the copy renders frames with copies', (tester) async {
+    if (skipOnWeb('the map renders into its canvas element on web, without copies')) return;
     final controller = await showMap(tester, copyFree: false);
     expect(controller.copyFree, isFalse);
     final loaded = waitFor<StyleLoaded>(controller.events, (_) => true);
@@ -550,7 +573,7 @@ void main() {
     await waitFor<FrameCamera>(controller.frames, (_) => true);
     var stats = controller.stats();
     expect(stats.renderedFrames, greaterThan(0));
-    if (Platform.isAndroid) {
+    if (onAndroid) {
       // Every map renders directly into Flutter's buffers on Android.
       expect(stats.copyCount, 0);
     } else {
@@ -595,6 +618,7 @@ void main() {
   testWidgets('no rendering while paused; resume shows the latest camera', (
     tester,
   ) async {
+    if (skipOnWeb(nativeHooks)) return;
     addTearDown(() => setRenderingPausedForTesting(false));
     final controller = await showMap(tester);
     final idle = waitFor<MapIdle>(controller.events, (_) => true);
@@ -648,6 +672,7 @@ void main() {
   testWidgets('a map created while paused renders after resume', (
     tester,
   ) async {
+    if (skipOnWeb(nativeHooks)) return;
     addTearDown(() => setRenderingPausedForTesting(false));
     setRenderingPausedForTesting(true);
     final controller = await showMap(tester);
@@ -663,6 +688,7 @@ void main() {
   });
 
   testWidgets('dispose while paused', (tester) async {
+    if (skipOnWeb(nativeHooks)) return;
     addTearDown(() => setRenderingPausedForTesting(false));
     final controller = await showMap(tester);
     controllers.remove(controller);
@@ -688,6 +714,7 @@ void main() {
   });
 
   testWidgets('memory reduction keeps the map rendering', (tester) async {
+    if (skipOnWeb(nativeHooks)) return;
     final controller = await showMap(tester);
     final idle = waitFor<MapIdle>(controller.events, (_) => true);
     controller.loadStyleUrl(demoStyleUrl);
@@ -720,6 +747,7 @@ void main() {
   testWidgets('memory reduction while paused runs after resume', (
     tester,
   ) async {
+    if (skipOnWeb(nativeHooks)) return;
     addTearDown(() => setRenderingPausedForTesting(false));
     final controller = await showMap(tester);
     final idle = waitFor<MapIdle>(controller.events, (_) => true);
@@ -782,6 +810,7 @@ void main() {
 
     testWidgets('no rendering while asleep; the wake shows the latest '
         'camera', (tester) async {
+      if (skipOnWeb(nativeHooks)) return;
       final controller = await showLoadedMap(tester);
       final events = <MapEvent>[];
       final sub = controller.events.listen(events.add);
@@ -828,7 +857,7 @@ void main() {
       testWidgets('macOS: ${how.name} puts the maps to sleep until restored', (
         tester,
       ) async {
-        if (!Platform.isMacOS) {
+        if (!onMacOS) {
           markTestSkipped('only macOS observes windows and app hiding');
           return;
         }
@@ -860,6 +889,7 @@ void main() {
     // Design D292: on iOS, 2 s after the sleep, the map flushes Flutter's
     // texture cache. On macOS nothing flushes it, so the test only reports.
     testWidgets('on iOS no display buffer is alive 3 s after a sleep', (tester) async {
+      if (skipOnWeb(nativeHooks)) return;
       if (skipOnAndroid('the plugin owns no display buffers on Android')) {
         return;
       }
@@ -871,13 +901,14 @@ void main() {
       final r = releasedBuffersForTesting();
       debugPrint('sleep released ${r.released} buffers, ${r.alive} alive');
       expect(r.released, greaterThanOrEqualTo(controller.textureIds.length));
-      if (Platform.isIOS) expect(r.alive, 0);
+      if (onIOS) expect(r.alive, 0);
     });
 
     // On iOS a registration gets a new id; macOS derives the id from the
     // texture object, which the map registers again.
     testWidgets('the displayed frame after a wake comes from the textures '
         'registered at the wake', (tester) async {
+      if (skipOnWeb(nativeHooks)) return;
       final controller = await showLoadedMap(tester);
       final before = List.of(controller.textureIds);
       setAsleepForTesting(true);
@@ -889,7 +920,7 @@ void main() {
       final after = List.of(controller.textureIds);
       await frame;
       expect(after, hasLength(before.length));
-      if (Platform.isIOS) {
+      if (onIOS) {
         expect(after.toSet().intersection(before.toSet()), isEmpty);
       }
     });
@@ -897,6 +928,7 @@ void main() {
     testWidgets('a map created while asleep renders after the wake', (
       tester,
     ) async {
+      if (skipOnWeb(nativeHooks)) return;
       setAsleepForTesting(true);
       final controller = await showMap(tester);
       final loaded = waitFor<StyleLoaded>(controller.events, (_) => true);
@@ -912,6 +944,7 @@ void main() {
     });
 
     testWidgets('dispose while asleep', (tester) async {
+      if (skipOnWeb(nativeHooks)) return;
       final controller = await showLoadedMap(tester);
       controllers.remove(controller);
       final events = <Object>[];
@@ -934,6 +967,7 @@ void main() {
 
     testWidgets('a memory warning while asleep releases nothing, and the map '
         'renders after the wake', (tester) async {
+      if (skipOnWeb(nativeHooks)) return;
       final controller = await showLoadedMap(tester);
       final errors = <RenderError>[];
       final sub = controller.events
@@ -960,6 +994,7 @@ void main() {
     testWidgets('time from a wake to the first displayed frame', (
       tester,
     ) async {
+      if (skipOnWeb(nativeHooks)) return;
       final controller = await showLoadedMap(tester);
       final toFrame = <int>[];
       final toIdle = <int>[];
@@ -986,6 +1021,7 @@ void main() {
     // sleeps never arrive.
     testWidgets('a tile that does not finish loading delays the first frame '
         'after a wake by the timeout', (tester) async {
+      if (skipOnWeb(appServer)) return;
       final server = await _TileServer.start();
       addTearDown(server.close);
       final controller = await showMap(tester);
@@ -1097,6 +1133,7 @@ void main() {
     // map is covered are held until the test releases them.
     testWidgets('after the pop, the kept frame stays displayed until the '
         'first complete frame', (tester) async {
+      if (skipOnWeb(nativeHooks)) return;
       setWakeFullFrameTimeoutForTesting(const Duration(seconds: 30));
       addTearDown(() => setWakeFullFrameTimeoutForTesting(null));
       final server = await _TileServer.start();
@@ -1142,6 +1179,7 @@ void main() {
     testWidgets('a page over the map: no rendering, the display buffers are '
         'released except the displayed one, and the pop shows the latest '
         'camera with the displayed texture kept', (tester) async {
+      if (skipOnWeb(nativeHooks)) return;
       final controller = await showRouted(tester);
       final events = <MapEvent>[];
       final sub = controller.events.listen(events.add);
@@ -1159,11 +1197,11 @@ void main() {
       await Future<void>.delayed(const Duration(seconds: 3));
       expect(controller.stats().renderedFrames, asleep.renderedFrames);
       expect(controller.selectedFrame?.frameId, shown.frameId);
-      if (!Platform.isAndroid) {
+      if (!onAndroid) {
         final r = releasedBuffersForTesting();
         debugPrint('hidden map released ${r.released} buffers, ${r.alive} alive');
         expect(r.released, greaterThanOrEqualTo(idsBefore.length));
-        if (Platform.isIOS) expect(r.alive, 1);
+        if (onIOS) expect(r.alive, 1);
       }
 
       final frame = displayedWith(controller, last);
@@ -1188,12 +1226,13 @@ void main() {
         'the kept frame; shown again, the map sleeps until the pop', (
       tester,
     ) async {
+      if (skipOnWeb(nativeHooks)) return;
       final controller = await showRouted(tester);
       await cover(tester, controller);
       resetReleasedBuffersForTesting();
       setAsleepForTesting(true);
       await Future<void>.delayed(const Duration(seconds: 3));
-      if (Platform.isIOS) expect(releasedBuffersForTesting().alive, 0);
+      if (onIOS) expect(releasedBuffersForTesting().alive, 0);
       final asleep = controller.stats();
 
       setAsleepForTesting(false);
@@ -1262,6 +1301,7 @@ void main() {
   });
 
   testWidgets('memory census counts dirty private memory', (tester) async {
+    if (skipOnWeb(nativeHooks)) return;
     if (skipOnAndroid('the census reads the VM regions of macOS and iOS')) {
       return;
     }
@@ -1355,6 +1395,7 @@ void main() {
   });
 
   testWidgets('resizing on every frame for 10 seconds', (tester) async {
+    if (skipOnWeb(nativeHooks)) return;
     final controller = await MapTextureController.create(
       pixelRatio: tester.view.devicePixelRatio,
       copyFree: copyFree,
@@ -1544,7 +1585,7 @@ void main() {
 
     testWidgets('a resize before the first frame of a size keeps the window in '
         'use open', (tester) async {
-      if (!Platform.isAndroid) return markTestSkipped(skipReason);
+      if (!onAndroid) return markTestSkipped(skipReason);
       addTearDown(() => setRenderingPausedForTesting(false));
       final controller = await createMap(const Size(300, 200));
       final errors = collectErrors(controller);
@@ -1569,7 +1610,7 @@ void main() {
 
     testWidgets('a resize during a window replacement keeps the new window '
         'open', (tester) async {
-      if (!Platform.isAndroid) return markTestSkipped(skipReason);
+      if (!onAndroid) return markTestSkipped(skipReason);
       addTearDown(() => setWindowDelayForTesting(Duration.zero));
       final controller = await createMap(const Size(300, 200));
       final errors = collectErrors(controller);
@@ -1590,7 +1631,7 @@ void main() {
     });
 
     testWidgets('readers of replaced windows are closed', (tester) async {
-      if (!Platform.isAndroid) return markTestSkipped(skipReason);
+      if (!onAndroid) return markTestSkipped(skipReason);
       addTearDown(() => setAsleepForTesting(false));
       Future<void> untilOpenReaders(
         int count, {
@@ -1655,7 +1696,7 @@ void main() {
       (view.width * (0.3 + 0.1 * i)).floorToDouble() + burst,
       (view.height * (0.2 + 0.1 * i)).floorToDouble() + burst,
     );
-    if (Platform.isAndroid) resetClosedWindowsForTesting();
+    if (onAndroid) resetClosedWindowsForTesting();
     for (var map = 0; map < 5; map++) {
       final controller = await MapTextureController.create(
         pixelRatio: ratio,
@@ -1699,7 +1740,7 @@ void main() {
       controller.dispose();
       expect(errors.map((e) => e.message), isEmpty);
     }
-    if (Platform.isAndroid) expect(closedWindowsForTesting(), 0);
+    if (onAndroid) expect(closedWindowsForTesting(), 0);
   });
 
   // Before the fixes in docs/flutter-texture-cache-followup.md, almost every
@@ -1709,6 +1750,7 @@ void main() {
   testWidgets('display buffers replaced by resizes are freed afterwards', (
     tester,
   ) async {
+    if (skipOnWeb(nativeHooks)) return;
     if (skipOnAndroid('the plugin owns no display buffers on Android')) {
       return;
     }

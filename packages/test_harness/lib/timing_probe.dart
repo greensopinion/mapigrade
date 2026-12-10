@@ -16,13 +16,13 @@
 //   engine passes the vsync target time to beginFrame, not the vsync start.
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 import 'dart:ui';
 
 import 'package:flutter/scheduler.dart';
 import 'package:mapigrade/src/testing.dart';
 
 import 'benchmark.dart' show panSpeed, start, writeLine;
+import 'process.dart';
 
 const timingProbeEnabled = bool.fromEnvironment('TIMING_PROBE');
 const probeDuration = Duration(seconds: 10);
@@ -41,13 +41,13 @@ class TimingProbe {
   bool _collectTimings = false;
 
   Future<void> run() async {
-    if (Platform.isAndroid) {
+    if (isAndroid) {
       // Android reports no display times (design D58).
       writeLine(
         'timing probe: needs display times, which Android does not '
         'report; exiting',
       );
-      exit(1);
+      exitProcess(1);
     }
     controller.frames.listen((f) {
       if (_recording) _displayTimes.add(f.displayTime!);
@@ -66,16 +66,16 @@ class TimingProbe {
     await controller.events
         .firstWhere((e) => e is MapIdle)
         .timeout(const Duration(seconds: 30), onTimeout: () => const MapIdle());
-    stdout.writeln('timing probe: panning');
+    writeOut('timing probe: panning');
     _recording = _collectTimings = true;
     await _pan();
     _recording = false;
     // FrameTimings arrive in batches, up to 1 s after the frame.
     await Future<void>.delayed(const Duration(seconds: 2));
     _collectTimings = false;
-    stdout.writeln('TIMING_PROBE_RESULT ${jsonEncode(_result())}');
-    await stdout.flush();
-    exit(0);
+    writeOut('TIMING_PROBE_RESULT ${jsonEncode(_result())}');
+    await flushOut();
+    exitProcess(0);
   }
 
   Future<void> _pan() {
@@ -184,7 +184,7 @@ class TimingProbe {
           ];
 
     return {
-      'platform': Platform.operatingSystem,
+      'platform': operatingSystem,
       'display_events': _displayTimes.length,
       'display_in_raster': _displayTimes.isEmpty
           ? 0

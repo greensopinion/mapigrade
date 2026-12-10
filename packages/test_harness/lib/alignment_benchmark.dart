@@ -57,7 +57,6 @@
 // and dots in the window.
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui';
 
@@ -73,6 +72,7 @@ import 'package:latlong2/latlong.dart';
 import 'alignment_mode.dart';
 import 'alignment_motion.dart';
 import 'benchmark.dart' show copyFree, start, writeLine;
+import 'process.dart';
 
 const alignmentBenchmarkEnabled = bool.fromEnvironment('ALIGNMENT_BENCHMARK');
 const alignmentPhaseDuration = Duration(
@@ -533,22 +533,22 @@ class AlignmentBenchmark {
   AlignmentRecorder? _recorder;
 
   Future<void> run() async {
-    if (Platform.isAndroid) {
+    if (isAndroid) {
       // Android reports no display times (design D58); alignment is checked
       // by hand there.
       writeLine(
         'alignment benchmark: needs display times, which Android '
         'does not report; exiting',
       );
-      exit(1);
+      exitProcess(1);
     }
     if (alignmentMode == null) {
-      stderr.writeln(
+      writeError(
         'ALIGNMENT_MODE=$alignmentModeName is not one of '
         '${AlignmentMode.values.map((m) => m.label).join(', ')}',
       );
-      await stderr.flush();
-      exit(2);
+      await flushError();
+      exitProcess(2);
     }
     final mode = alignmentMode!;
     controller.frames.listen((f) {
@@ -599,8 +599,8 @@ class AlignmentBenchmark {
                   alignmentPhases.split(',').contains(p.name))
                 p,
           ];
-    stdout.writeln(
-      'ALIGNMENT_CONDITIONS ${jsonEncode({'mode': mode.label, 'children': alignmentChildren, 'platform': Platform.operatingSystem, 'flutter_map': flutterMapVersion, 'viewport': '${mapController.camera.nonRotatedSize.width.round()}x'
+    writeOut(
+      'ALIGNMENT_CONDITIONS ${jsonEncode({'mode': mode.label, 'children': alignmentChildren, 'platform': operatingSystem, 'flutter_map': flutterMapVersion, 'viewport': '${mapController.camera.nonRotatedSize.width.round()}x'
           '${mapController.camera.nonRotatedSize.height.round()}', 'phase_s': alignmentPhaseDuration.inSeconds, 'copy_free': copyFree, 'thermal_state': thermalStateForTesting()})}',
     );
 
@@ -608,13 +608,13 @@ class AlignmentBenchmark {
     // before this waits for it.
     const short = Duration(seconds: 3);
     await _waitForIdle(alignmentVideo ? short : const Duration(seconds: 30));
-    stdout.writeln('alignment benchmark: map idle');
+    writeOut('alignment benchmark: map idle');
     if (!alignmentVideo) await _warmUp();
 
     for (final phase in selected) {
       _moveTo(phase.camera(0));
       await _waitForIdle(alignmentVideo ? short : const Duration(seconds: 10));
-      stdout.writeln('alignment benchmark: phase ${phase.name}');
+      writeOut('alignment benchmark: phase ${phase.name}');
       final duration = phase.duration ?? alignmentPhaseDuration;
       final statsBefore = controller.stats();
       final initial = controller.displayedFrame;
@@ -645,7 +645,7 @@ class AlignmentBenchmark {
       final ahead = changes == null
           ? null
           : overshootsAhead(recorder.frameErrors, changes);
-      stdout.writeln(
+      writeOut(
         'ALIGNMENT_RESULT ${jsonEncode({
           'mode': mode.label,
           'children': alignmentChildren,
@@ -669,14 +669,14 @@ class AlignmentBenchmark {
         })}',
       );
     }
-    await stdout.flush();
-    exit(0);
+    await flushOut();
+    exitProcess(0);
   }
 
   /// Runs every kind of camera change, so that the tile cache holds the
   /// area of the phases.
   Future<void> _warmUp() async {
-    stdout.writeln('alignment benchmark: warm-up');
+    writeOut('alignment benchmark: warm-up');
     for (final phase in phases.where(
       (p) => p.name == 'pan500' || p.kind != 'pan',
     )) {
