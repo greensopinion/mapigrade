@@ -16,7 +16,7 @@ The demo uses styles and tiles from OpenFreeMap, VersaTiles and Mapterhorn, whic
 
 ### D464: deploy from release tags to GitHub Pages
 
-A workflow runs on a push of a tag `v*` and on manual dispatch. It checks out the tag, fetches the browser modules of the pin, builds the demo with `flutter build web --release --base-href /mapigrade/`, and deploys `build/web` with `actions/deploy-pages`. When the tag's pin is a release pin, the workflow fails with a message that the release has no browser modules, and the deployed demo stays as it was. A manual dispatch from `main` deploys a build between releases.
+A workflow runs on a push of a tag `v*` and on manual dispatch. It checks out the tag, fetches the browser modules of the pin, builds the demo with `flutter build web --release --base-href /mapigrade/demo/`, and deploys a site whose `demo/` directory is `build/web` with `actions/deploy-pages`, so that the demo is at `https://greensopinion.github.io/mapigrade/demo/` and the site's root stays free for other pages. When the tag's pin is a release pin, the workflow fails with a message that the release has no browser modules, and the deployed demo stays as it was. A manual dispatch from `main` deploys a build between releases.
 
 Alternative: deploy each push to `main`. Rejected: the demo would show unreleased behavior next to the published package's README.
 

@@ -37,10 +37,15 @@ jobs:
       # CanvasKit, so the JavaScript build is enough (design D465).
       - name: Build the demo
         working-directory: packages/demo
-        run: flutter build web --release --base-href /mapigrade/
+        run: flutter build web --release --base-href /mapigrade/demo/
+      # Pages serves the artifact at /mapigrade/, so the demo goes in demo/.
+      - name: Place the demo under demo/
+        run: |
+          mkdir -p site
+          cp -R packages/demo/build/web site/demo
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: packages/demo/build/web
+          path: site
 
   deploy:
     name: Deploy to GitHub Pages
