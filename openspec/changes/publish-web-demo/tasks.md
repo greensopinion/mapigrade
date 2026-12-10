@@ -22,6 +22,7 @@
 
 ## 3. Docs
 
-- [ ] 3.1 Link the web demo from the READMEs of `mapigrade`, `flutter_mapigrade` and the demo, with the supported browsers; verify the links on the deployed page
+- [x] 3.1 Link the web demo from the READMEs of `mapigrade`, `flutter_mapigrade` and the demo, with the supported browsers; verify the links on the deployed page
+  - 2026-12-10: linked under "More" in the READMEs of `mapigrade` and `flutter_mapigrade`, in the demo's README, and in the repository's README, each with desktop Chrome, Safari and Firefox. The link opens the deployed demo (HTTP 200), which the user checked in the three browsers.
 - [x] 3.2 Add a step to `docs/releasing.md` that opens the deployed demo in Chrome after a release; verify by reading the runbook
   - 2026-12-10: added under "Publish" in `docs/releasing.md`, after the tag; read in the runbook's order.

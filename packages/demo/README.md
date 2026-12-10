@@ -2,7 +2,7 @@
 
 An app for trying `flutter_mapigrade` on your devices. It opens at a gallery of showcases, each a screen with its own map. It runs on Android, iOS, macOS and in desktop browsers, and uses only the public libraries `package:flutter_mapigrade/flutter_mapigrade.dart` and `package:mapigrade/mapigrade.dart`, so its code shows what an application can use.
 
-The demo isn't published, and there are no built apps to download: build it from source.
+Try it in desktop Chrome, Safari or Firefox at https://greensopinion.github.io/mapigrade/demo/. There are no built apps to download for Android, iOS or macOS: build it from source.
 
 ## What it shows
 
