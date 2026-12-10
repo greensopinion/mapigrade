@@ -16,22 +16,22 @@ MAPLIBRE_FFI_PIN=hosted
 # hosted pin.
 MAPLIBRE_FFI_VERSION=
 # The hosted build's release tag. Empty for a release pin.
-MAPLIBRE_FFI_HOSTED_TAG=maplibre-native-ffi-6d1a5ed
+MAPLIBRE_FFI_HOSTED_TAG=maplibre-native-ffi-6d1a5ed-2
 # The URL of the release's assets; an asset's URL is this URL, a slash and the
 # asset's name.
-MAPLIBRE_FFI_ASSETS_URL=https://github.com/greensopinion/mapigrade/releases/download/maplibre-native-ffi-6d1a5ed
+MAPLIBRE_FFI_ASSETS_URL=https://github.com/greensopinion/mapigrade/releases/download/maplibre-native-ffi-6d1a5ed-2
 # The xcframework zip and its `swift package compute-checksum` value, which is
 # its SHA-256. scripts/update_ffi_pins.sh writes both into
 # darwin/mapigrade/Package.swift.
-MAPLIBRE_FFI_XCFRAMEWORK_URL=https://github.com/greensopinion/mapigrade/releases/download/maplibre-native-ffi-6d1a5ed/MaplibreNativeC.xcframework.zip
-MAPLIBRE_FFI_XCFRAMEWORK_CHECKSUM=ec24a0c95dbc896dd592bcbdff9bf4eb3444ce790a444a6bf14a0cfac0dbe98b
+MAPLIBRE_FFI_XCFRAMEWORK_URL=https://github.com/greensopinion/mapigrade/releases/download/maplibre-native-ffi-6d1a5ed-2/MaplibreNativeC.xcframework.zip
+MAPLIBRE_FFI_XCFRAMEWORK_CHECKSUM=2ee3441107332a9e4180d85a9bdbea49d1a4d1d60d522e3e5e68af0969b02dd9
 # For a hosted pin, the SHA-256 of the Android archive
 # maplibre-native-c-<preset>.tar.gz of each preset of
 # MAPLIBRE_FFI_ANDROID_PRESETS, as <preset>:<sha256>, space-separated. The
 # Android build downloads and checks these archives. Empty for a release pin,
 # whose Android build uses the runtime AAR from Maven Central, and for a hosted
 # build without Android archives.
-MAPLIBRE_FFI_ANDROID_CHECKSUMS="android-arm:c0698ae7fa860749745b82eb356d69729c6ff27a2c99065c3cff1444e9b4bf96 android-arm64:005601819b005e372bb1372a022b02a4e4d266c9c3ce082fe47043ad8b223ff8 android-x86:b32871228fd49e4ae2fed854468a86ce4c08ed4d2edbe38c3ca1d7202adc9fe3 android-x64:aedd7cb6b82751a941b0420b8bc0d865a166dff597efd8c86d9a5900732312a3"
+MAPLIBRE_FFI_ANDROID_CHECKSUMS="android-arm:98ecd0bab92f5a1671c9a52bd4ee937bec85a46df7ce26d3d80c60e9761eb203 android-arm64:b37ea57beecac0f8dd1279b1133883a0307b0c9e9bea2bd5fa656170ff1200f1 android-x86:ca3610e42dc83b18e64e89fd42d7f977ba1a4ffa451beb4d0b85f7bb2a0440cb android-x64:96f758d42f955fdb5a3f42389a4a7b1fd744180883016e3114e2941a04ee7a28"
 # The repository and commit of the FFI source. With a release, the commit is
 # the release tag's, which artifact.json in the release's tarballs states as
 # gitSha. scripts/build_maplibre_ffi.sh builds this commit locally, and

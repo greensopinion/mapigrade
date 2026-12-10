@@ -2,4 +2,4 @@
 // commit it with the pin.
 
 /// Whether the package has the browser modules of its pin.
-const browserModulesBundled = false;
+const browserModulesBundled = true;
