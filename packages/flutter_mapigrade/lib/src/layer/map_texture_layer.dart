@@ -3,6 +3,7 @@ library;
 
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_map/flutter_map.dart' as fm;
@@ -140,6 +141,7 @@ class _MapTextureLayerState extends State<MapTextureLayer> {
   StreamSubscription<MapEvent>? _events;
   ViewCamera? _sentCamera;
   CameraPredictor _predictor = CameraPredictor();
+  final _refreshInterval = RefreshIntervalEstimate();
   // The flutter_map camera of each of the last sent cameras, by sequence
   // number, oldest first.
   final _sentCameras = <int, fm.MapCamera>{};
@@ -359,12 +361,12 @@ class _MapTextureLayerState extends State<MapTextureLayer> {
     final lead = widget.alignment.lead;
     var camera = target;
     if (lead != null) {
+      final time = SchedulerBinding.instance.currentSystemFrameTimeStamp;
       final refreshRate = View.of(context).display.refreshRate;
-      camera = _predictor.predict(
-        target,
-        SchedulerBinding.instance.currentSystemFrameTimeStamp,
-        lead / (refreshRate > 0 ? refreshRate : 60),
-      );
+      final interval =
+          (kIsWeb ? _refreshInterval.record(time) : null) ??
+          1 / (refreshRate > 0 ? refreshRate : 60);
+      camera = _predictor.predict(target, time, lead * interval);
     }
     // Setting the camera here instead of after the frame starts the render
     // about one frame earlier; setCamera only stores the camera and wakes the

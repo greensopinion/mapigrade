@@ -19,6 +19,8 @@
 
 On web, the map renders in the same task as the Flutter frame that shows it, so a lead of 1 refresh interval may move the map ahead of `flutter_map`'s overlays. The alignment measurement of the `map-layer` requirement "Alignment measurement" runs in Chrome, Safari and Firefox with leads of 0 and 1, and the layer's default lead on web is the one with the smaller median offset. If it is 0, the layer uses no prediction on web by default and the documentation states it.
 
+Flutter web reports a refresh rate of 60 Hz for every display, so on web the layer measures the refresh interval itself: the median of the last intervals between Flutter frames that built it, leaving out pauses longer than 50 ms. The lead is a number of those intervals.
+
 ### D462: run the web checks on a Linux runner in Chrome
 
 CI adds a job on `ubuntu-latest` that runs the Dart unit tests of both packages with `flutter test --platform chrome`, builds the test harness for web, and runs its web integration tests with `flutter drive -d web-server` and ChromeDriver against Chrome with WebGPU off, which gives WebGL2 through SwiftShader. The job fetches the browser modules with `scripts/fetch_web_ffi.sh`. Frame rates aren't checked in CI.

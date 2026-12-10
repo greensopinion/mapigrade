@@ -138,6 +138,37 @@ class CameraPredictor {
   }
 }
 
+/// The display's refresh interval, as the median of the last intervals
+/// between Flutter frames that built the layer. On web, Flutter reports a
+/// refresh rate of 60 Hz for every display.
+class RefreshIntervalEstimate {
+  final Queue<double> _intervals = Queue();
+  Duration? _last;
+
+  /// Records a build of the Flutter frame with vsync target time [time], and
+  /// returns the estimate in seconds, or null before 5 intervals.
+  double? record(Duration time) {
+    final last = _last;
+    if (last != null && time <= last) return _estimate();
+    _last = time;
+    if (last != null) {
+      final seconds = (time - last).inMicroseconds / 1e6;
+      // A longer interval is a pause between builds, not a refresh.
+      if (seconds <= 0.05) {
+        _intervals.addLast(seconds);
+        if (_intervals.length > 31) _intervals.removeFirst();
+      }
+    }
+    return _estimate();
+  }
+
+  double? _estimate() {
+    if (_intervals.length < 5) return null;
+    final sorted = [..._intervals]..sort();
+    return sorted[sorted.length ~/ 2];
+  }
+}
+
 extension on MapCamera {
   bool _equals(MapCamera other) =>
       latitude == other.latitude &&
