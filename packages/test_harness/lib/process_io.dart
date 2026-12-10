@@ -32,3 +32,11 @@ Future<String> writeTemporaryFileOnce(String path, Uint8List bytes) async {
   }
   return Uri.directory(Directory.systemTemp.path).toString();
 }
+
+/// The browser's user agent and whether the page is cross-origin isolated;
+/// empty outside a browser.
+Map<String, Object> browserConditions() => const {};
+
+/// Loads [url] in place of the page. Only on web.
+void loadPage(String url) =>
+    throw UnsupportedError('there is no page outside a browser');

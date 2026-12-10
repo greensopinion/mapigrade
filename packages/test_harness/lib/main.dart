@@ -11,6 +11,7 @@ import 'alignment_benchmark.dart';
 import 'benchmark.dart';
 import 'flutter_map_page.dart';
 import 'timing_probe.dart';
+import 'web_benchmark.dart';
 import 'process.dart';
 
 /// Prints every displayed frame with its camera:
@@ -40,7 +41,9 @@ const styles = [
 void main() => runApp(
   MaterialApp(
     debugShowCheckedModeBanner: false,
-    home: mapBenchmarkEnabled
+    home: webBenchmarkEnabled
+        ? const WebBenchmarkPage()
+        : mapBenchmarkEnabled
         ? const MapBenchmarkPage()
         : alignmentBenchmarkEnabled
         ? const AlignmentBenchmarkPage()

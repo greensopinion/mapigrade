@@ -47,6 +47,7 @@ export 'texture/test_hooks.dart'
         setRenderAheadForTesting,
         setRenderingPausedForTesting,
         setTraceForTesting,
+        setWebBackendForTesting,
         setWakeFullFrameTimeoutForTesting,
         setWindowDelayForTesting,
         thermalStateForTesting,

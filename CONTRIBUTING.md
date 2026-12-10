@@ -239,6 +239,30 @@ adb logcat -s flutter | grep BENCHMARK_
 
 The app prints one line starting with `BENCHMARK_RESULT` (or `BENCHMARK_SUSTAINED_RESULT`) and exits. Android's log truncates long lines, so the app also prints the main values in a line starting with `BENCHMARK_KEY`. On Android, keep the screen on and unlocked: when the screen turns off, the activity stops, the plugin pauses rendering, and the run doesn't finish.
 
+### `MapigradeMap` in a browser
+
+```sh
+cd packages/test_harness
+../../scripts/fetch_web_ffi.sh
+# Builds build/web-canvaskit and build/web-skwasm with WEB_BENCHMARK=true.
+tool/web/build.sh
+# Each script starts the servers (tool/web/servers.sh), runs each backend and
+# scenario at pitch 0, pitch 60, with terrain and on the globe for CanvasKit,
+# skwasm and cross-origin isolated skwasm, and appends the pages' lines to the
+# report file. Keep the browser window in front during the run.
+tool/web/run_chrome.sh chrome.txt
+tool/web/run_safari.sh safari.txt
+tool/web/run_firefox.sh firefox.txt <profile directory>
+python3 -I tool/web/table.py chrome.txt safari.txt firefox.txt
+# Marker alignment: records the display during a 10 s pan and measures the
+# distance between the map's dots and Flutter's rings. Needs ffmpeg and a
+# Python with numpy.
+PYTHON=<python with numpy> tool/web/align.sh chrome align.txt 8080 \
+  "backend=webgpu&scenario=pitch0" <work directory>
+```
+
+Each page prints and reports one line starting with `WEB_BENCHMARK_RESULT`. The query parameters of a page are listed in `lib/web_benchmark.dart`.
+
 ### `MapigradeLayer` alignment with children
 
 ```sh

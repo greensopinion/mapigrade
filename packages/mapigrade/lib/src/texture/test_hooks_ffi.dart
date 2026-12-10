@@ -174,3 +174,8 @@ String traceForTesting() {
     mapTextureStringFree(trace);
   }
 }
+
+/// On web, the backend of the maps that the page creates first: `webgpu`,
+/// `webgl`, or null for the browser's default. Has no effect on the other
+/// platforms.
+void setWebBackendForTesting(String? backend) {}

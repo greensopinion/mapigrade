@@ -1,3 +1,4 @@
+import 'dart:js_interop';
 import 'dart:typed_data';
 
 bool get isAndroid => false;
@@ -19,3 +20,19 @@ Never exitProcess(int code) =>
 
 Future<String> writeTemporaryFileOnce(String path, Uint8List bytes) =>
     throw UnsupportedError('no files on web');
+
+@JS('navigator.userAgent')
+external String get _userAgent;
+
+@JS('crossOriginIsolated')
+external bool? get _crossOriginIsolated;
+
+@JS('location.assign')
+external void _assign(String url);
+
+Map<String, Object> browserConditions() => {
+  'userAgent': _userAgent,
+  'crossOriginIsolated': _crossOriginIsolated ?? false,
+};
+
+void loadPage(String url) => _assign(url);
