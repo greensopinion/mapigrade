@@ -26,7 +26,7 @@ Mapigrade is pre-1.0: the API can change between 0.x releases. It is used in pro
 
 Use Mapigrade in your app: [packages/flutter_mapigrade](packages/flutter_mapigrade/) or [packages/mapigrade](packages/mapigrade/); see Choosing a package.
 
-Try the demo: [packages/demo](packages/demo/)
+Try the demo in desktop Chrome, Safari or Firefox at https://greensopinion.github.io/mapigrade/demo/, or build it from [packages/demo](packages/demo/).
 
 ## Choosing a package
 
