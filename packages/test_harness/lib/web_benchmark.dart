@@ -19,6 +19,10 @@
 //                          tool/web/align.py
 //   matrix=<i>             run the i-th backend and scenario, then load the
 //                          page for the next one, in the same tab
+//   layer=none|predict<lead>  show the map with MapigradeLayer in a
+//                          FlutterMap, with no prediction or the given lead, and the rings in a
+//                          MarkerLayer after it, at pitch 0 only (D461 of the
+//                          add-web-layer-and-demo change)
 //
 // The camera moves east by 500 logical pixels per second, one jump per Flutter
 // frame, once to load the area and once to measure. The page prints each log
@@ -30,6 +34,9 @@ import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:flutter_map/flutter_map.dart' as fm;
+import 'package:flutter_mapigrade/flutter_mapigrade.dart'
+    show LayerAlignment, MapigradeLayer;
 import 'package:http/http.dart' as http;
 import 'package:mapigrade/mapigrade.dart';
 import 'package:mapigrade/src/testing.dart';
@@ -201,6 +208,15 @@ class _WebBenchmarkPageState extends State<WebBenchmarkPage> {
   late final double _seconds = double.parse(_params['seconds'] ?? '30');
   late final double? _hz = double.tryParse(_params['hz'] ?? '');
   late final bool _align = _params['align'] == '1';
+  late final LayerAlignment? _layer = switch (_params['layer']) {
+    null => null,
+    'none' => LayerAlignment.none,
+    final name when name.startsWith('predict') => LayerAlignment.prediction(
+      lead: double.parse(name.substring('predict'.length)),
+    ),
+    final name => throw ArgumentError('unknown layer alignment $name'),
+  };
+  final _flutterMap = fm.MapController();
   late final List<LatLng> _markerCoordinates = _scenario == null
       ? const []
       : _coordinates(_scenario, int.parse(_params['markers'] ?? '100'));
@@ -268,8 +284,13 @@ class _WebBenchmarkPageState extends State<WebBenchmarkPage> {
     );
   }
 
+  // flutter_map's zoom is one more than the map's, whose tiles are 512 px.
+  void _move(MapigradeCamera camera) => _layer == null
+      ? unawaited(_camera.jumpTo(camera))
+      : _flutterMap.move(camera.center!, camera.zoom! + 1);
+
   Future<({List<double> times, Set<int> numbers})> _pan() =>
-      _everyFrame(_seconds, (t) => unawaited(_camera.jumpTo(_cameraAt(t))));
+      _everyFrame(_seconds, (t) => _move(_cameraAt(t)));
 
   Map<String, Object?> _conditions() => {
     ...browserConditions(),
@@ -277,6 +298,7 @@ class _WebBenchmarkPageState extends State<WebBenchmarkPage> {
         ? 'skwasm'
         : 'canvaskit',
     'backend': _backend ?? 'default',
+    if (_layer != null) 'layer': _params['layer'],
     'scenario': _scenarioName,
     'pixelRatio': PlatformDispatcher.instance.views.first.devicePixelRatio,
     'viewport': () {
@@ -314,14 +336,17 @@ class _WebBenchmarkPageState extends State<WebBenchmarkPage> {
           _align ? _markerCoordinates : const [],
         );
         if (mounted) setState(() => _styleJson = json);
+        if (_layer != null && _scenarioName != 'pitch0') {
+          throw ArgumentError('layer=... runs at pitch 0 only');
+        }
         _log('web benchmark: waiting for the style');
-        await _until(() => _mapKey.currentState != null);
-        await _until(() => _state.map != null && _styles > 0);
-        await _rest(const Duration(seconds: 10));
+        await _until(() => _styles > 0);
+        if (_layer == null) await _until(() => _state.map != null);
+        await _settle();
         _log('web benchmark: warm-up pan');
         await _pan();
-        await _camera.jumpTo(_cameraAt(0));
-        await _rest(const Duration(seconds: 10));
+        _move(_cameraAt(0));
+        await _settle();
         _log('web benchmark: measured pan');
         _log('WEB_BENCHMARK_RESULT ${jsonEncode(await _measure())}');
       }
@@ -340,7 +365,21 @@ class _WebBenchmarkPageState extends State<WebBenchmarkPage> {
     }
   }
 
+  // The layer's controller isn't reachable here, so a layer page waits a fixed
+  // time instead of until the map rests.
+  Future<void> _settle() => _layer == null
+      ? _rest(const Duration(seconds: 10))
+      : Future<void>.delayed(const Duration(seconds: 5));
+
   Future<Map<String, Object?>> _measure() async {
+    if (_layer != null) {
+      final frames = await _pan();
+      return {
+        ..._conditions(),
+        'markers': _markerCoordinates.length,
+        'flutterFrames': _flutterFrames(frames.times),
+      };
+    }
     final map = _state.map!;
     final mapFrameTimes = <double>[];
     final clock = Stopwatch()..start();
@@ -401,13 +440,47 @@ class _WebBenchmarkPageState extends State<WebBenchmarkPage> {
           child: SizedBox(width: 12, height: 18),
         );
 
+  Widget _layerMap(String json) {
+    final start = _scenario!.camera;
+    return fm.FlutterMap(
+      mapController: _flutterMap,
+      options: fm.MapOptions(
+        initialCenter: start.center!,
+        initialZoom: start.zoom! + 1,
+        interactionOptions: const fm.InteractionOptions(
+          flags: fm.InteractiveFlag.none,
+        ),
+      ),
+      children: [
+        MapigradeLayer(
+          style: StyleSource.json(json),
+          alignment: _layer!,
+          onStyleLoaded: () => _styles++,
+        ),
+        fm.MarkerLayer(
+          markers: [
+            for (final coordinate in _markerCoordinates)
+              fm.Marker(
+                point: coordinate,
+                width: 20,
+                height: 20,
+                child: Center(child: _marker()),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final json = _styleJson;
     return Scaffold(
       body: Stack(
         children: [
-          if (json != null)
+          if (json != null && _layer != null)
+            Positioned.fill(child: _layerMap(json))
+          else if (json != null)
             Positioned.fill(
               child: MapigradeMap(
                 key: _mapKey,

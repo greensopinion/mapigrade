@@ -38,7 +38,9 @@
 - [x] 4.2 Move the spike's runner and alignment scripts into `packages/test_harness/tool/web/` and point them at the test harness's web release build; verify that one Chrome run writes a result
   - 2026-12-10: the spike's benchmark became the test harness's `WEB_BENCHMARK` page (`lib/web_benchmark.dart`) with `MapigradeMap`, and its scripts are in `tool/web/` with the servers started by the scripts. The test hook `setWebBackendForTesting` chooses the backend. A Chrome run at pitch 0 with WebGPU wrote a result, and one alignment run in Chrome wrote an `ALIGN_RESULT` line. The spike's worktree isn't removed yet.
 - [ ] 4.3 Run the frame-rate benchmark in Chrome, Safari and Firefox on the reference Mac at pitch 0, pitch 60, terrain and globe with both backends, and record the results in this change; verify each configuration against the "Continuous pan in a browser" scenario
+  - 2026-12-10: Chrome done, every configuration passes; the table is in `results.md`. Safari and Firefox are open.
 - [ ] 4.4 Run the alignment measurement in Chrome, Safari and Firefox, with the page not cross-origin isolated, and in Chrome cross-origin isolated with skwasm; verify "Markers aligned in a browser" and record the skwasm result
+  - 2026-12-10: Chrome done (CanvasKit, skwasm, and skwasm cross-origin isolated); the results are in `results.md`. Safari and Firefox are open.
 - [ ] 4.5 Check mouse drag, wheel zoom, trackpad, box zoom, keyboard and taps by hand in Chrome, Safari and Firefox against the "Browser input" and "Desktop input" scenarios, and record the result
 
 ## 5. Documentation
