@@ -19,7 +19,7 @@ With every part of the gesture options on, touch input SHALL pan the map with on
 ## ADDED Requirements
 
 ### Requirement: Browser input
-On web, `MapigradeMap` SHALL take the input that the browser reports to Flutter: touch as the requirement "Touch gestures" describes, a mouse drag with the left button SHALL pan the map, and the mouse wheel, the trackpad, the right-button drag, the Shift-drag box zoom, the Shift-double-click and the keyboard SHALL act as the requirement "Desktop input" describes for macOS. A mouse wheel SHALL NOT scroll the page while the pointer is over the map. Where the browser reports a trackpad's scroll as wheel events, a two-finger scroll MAY zoom the map in place of panning it.
+On web, `MapigradeMap` SHALL take the input that the browser reports to Flutter: touch as the requirement "Touch gestures" describes, a mouse drag with the left button SHALL pan the map, and the mouse wheel, the right-button drag, the Shift-drag box zoom, the Shift-double-click and the keyboard SHALL act as the requirement "Desktop input" describes for macOS. A mouse wheel SHALL NOT scroll the page while the pointer is over the map. A two-finger scroll on a trackpad SHALL pan the map, and a trackpad pinch SHALL zoom it around the pinch in every browser. In Safari, which reports a pinch's rotation to the page, a trackpad pinch SHALL also turn the map; Chrome and Firefox don't report it, and there a pinch doesn't turn the map. Every input that moves the camera in Chrome or Firefox SHALL also move it in Safari.
 
 #### Scenario: Mouse drag in a browser
 - **WHEN** in Chrome, Safari or Firefox on the reference Mac the user drags the map with the left mouse button
@@ -28,6 +28,18 @@ On web, `MapigradeMap` SHALL take the input that the browser reports to Flutter:
 #### Scenario: Wheel zoom in a browser
 - **WHEN** in a browser the user turns a mouse wheel by three detents toward zooming in, with the pointer over a coordinate
 - **THEN** the zoom increases by one level, the coordinate stays under the pointer, and the page doesn't scroll
+
+#### Scenario: Trackpad pinch in a browser
+- **WHEN** in Chrome, Safari or Firefox on the reference Mac the user pinches on the trackpad over the map
+- **THEN** the map zooms around the pinch, and the page doesn't zoom
+
+#### Scenario: Trackpad twist in Safari
+- **WHEN** in Safari on the reference Mac the user turns two fingers on the trackpad over the map
+- **THEN** the map's bearing turns with the fingers
+
+#### Scenario: Trackpad scroll in a browser
+- **WHEN** in a browser the user scrolls with two fingers on the trackpad over the map
+- **THEN** the map pans and the zoom doesn't change
 
 #### Scenario: Keyboard in a browser
 - **WHEN** in a browser the user clicks the map and presses the right arrow key

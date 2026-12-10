@@ -11,8 +11,8 @@
 ## 2. Web controller
 
 - [x] 2.1 Add `js_interop` extension types for the bundled binding's runtime, map, render session, gesture recognizer, projection and event calls that this change uses, and load the bundle with a dynamic `import()` of the asset URL; verify with a `flutter test --platform chrome` test that creates a runtime from the assets
-- [ ] 2.2 Implement backend choice and the per-page runtime (D453): `requestAdapter()`, Safari detected by user agent gets WebGL2, one module load per page, and load or start failures reported as `MapigradeCreateException`; verify the "Backends on web" scenarios with Chrome tests and a manual check in Safari
-  - Chrome tests pass; the manual check in Safari is open.
+- [x] 2.2 Implement backend choice and the per-page runtime (D453): `requestAdapter()`, Safari detected by user agent gets WebGL2, one module load per page, and load or start failures reported as `MapigradeCreateException`; verify the "Backends on web" scenarios with Chrome tests and a manual check in Safari
+  - Chrome tests pass. 2026-12-09: the user checked the demo in Safari on the Mac: maps show at about 60 fps.
 - [x] 2.3 Implement `Mapigrade.isSupported` on web (modules present and `navigator.gpu` or WebGL2) and `maximumCacheSizeBytes` with validation and no effect; verify with Chrome tests of the scenarios "Supported browser", "Unsupported platform" and "Limit on web"
 - [x] 2.4 Implement the web `MapTextureController`: create and dispose the map, the canvas element at the physical size with `pointer-events: none`, the render session with the `callerGraphicsThread` driver serviced on the binding's wake, style loading, resize and pixel ratio, and error and style events; verify with Chrome tests of style load, style failure, resize and 50 creates and disposes without errors
 - [x] 2.5 Port the frame record and frame choice (D454): record each rendered frame's identifier, camera, viewport, projection and sequence number, `selectNewest` returns the newest frame not yet chosen, `textureIds` is empty; verify with Chrome tests of "No new rendered frame on web", "Resize on web", "Camera updates faster than the map renders" and "No display time on web"
@@ -22,6 +22,8 @@
 - [x] 2.9 Implement header rules (sent with each request), no default `User-Agent`, and `asset://` URLs resolved to the web build's asset URLs (D455); verify with Chrome tests against a local server that answers the CORS preflight and records request headers
 - [x] 2.10 Implement sleep on web: stop rendering while `AppLifecycleState.hidden` or hidden in the application, keep the session and canvas, apply queued commands on wake; verify the scenarios "Browser tab hidden" and "Map covered by a page on web" with Chrome tests
 - [x] 2.11 Make the controller methods for polylines, style overlays, feature queries, feature state, style properties and attribution throw `UnsupportedError` on web; verify with a Chrome test of each
+- [ ] 2.12 Take trackpad scroll and pinch from wheel events and Safari's pinch rotation from its gesture events (D467); verify with unit tests on the VM and in Chrome, and by hand in Chrome, Safari and Firefox on the Mac against the scenarios "Trackpad pinch in a browser", "Trackpad twist in Safari" and "Trackpad scroll in a browser"
+  - Unit tests pass on the VM and in Chrome; a synthetic Ctrl-wheel pinch zooms the Style overlay showcase in headless Chrome. The checks by hand are open.
 
 ## 3. Widget and notices
 

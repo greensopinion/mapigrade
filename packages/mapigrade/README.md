@@ -397,7 +397,7 @@ The app calls nothing for any of the following.
 
 ## Web
 
-On web, the map renders into a canvas element of its own, which `MapigradeMap` shows with a platform view, and Flutter draws the map's children and markers above it. The map uses WebGPU where the browser has a WebGPU adapter, except in Safari, and WebGL2 otherwise. We tested in Chrome on a Mac.
+On web, the map renders into a canvas element of its own, which `MapigradeMap` shows with a platform view, and Flutter draws the map's children and markers above it. The map uses WebGPU where the browser has a WebGPU adapter, except in Safari, and WebGL2 otherwise. We tested in Chrome, Safari and Firefox on a Mac.
 
 - **Browser modules:** the package contains the browser build of MapLibre Native FFI only in versions whose CHANGELOG says so. Without it, `Mapigrade.isSupported` is false on web, and an app for web still builds.
 - **Download size:** when the app creates its first map, the browser downloads the modules of one backend: about 7.7 MB, or about 3 MB with gzip compression.
@@ -406,6 +406,7 @@ On web, the map renders into a canvas element of its own, which `MapigradeMap` s
 - **`User-Agent`:** the map doesn't send `defaultUserAgent`, because the browser sets `User-Agent`. The browser can also replace a `User-Agent` that a header rule sets.
 - **Tile cache:** `Mapigrade.maximumCacheSizeBytes` has no effect. The browser's HTTP cache stores the map's downloads.
 - **WebGL2 maps:** a browser limits the number of WebGL contexts of a page, for example to 16 in Chrome. Each map with the WebGL2 backend uses one.
+- **Trackpad:** a two-finger scroll pans the map and a pinch zooms it. Only in Safari does a pinch also turn the map, because Chrome and Firefox don't report a trackpad's rotation to the page. In every browser, a drag with the right mouse button or with Ctrl held turns and tilts the map.
 - **Cross-origin isolated pages:** on such a page, Flutter's skwasm renderer draws on a Web Worker, and children and markers are one frame behind the map while the camera moves.
 
 ## Limitations

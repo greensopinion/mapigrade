@@ -9,6 +9,7 @@
 - On web, `Mapigrade.maximumCacheSizeBytes` has no effect, and the map doesn't send `defaultUserAgent`.
 - On web, the license registry lists the notices of the browser build of MapLibre Native FFI.
 - Known limitation: on a cross-origin isolated page, markers and children are one frame behind the map while the camera moves.
+- Known limitation: in Chrome and Firefox a trackpad pinch zooms the map but doesn't turn it, because these browsers don't report the rotation to the page. Safari does, and there a pinch also turns the map.
 
 ## 0.2.2-beta.3
 

@@ -10,6 +10,7 @@ import 'package:flutter/widgets.dart';
 import '../../texture/map_texture_controller.dart';
 import '../mapigrade_frame.dart';
 import 'mapigrade_gestures.dart';
+import 'webkit_gestures.dart';
 
 /// The FFI's gesture recognizer, as the adapter calls it.
 abstract interface class GestureSink {
@@ -263,9 +264,27 @@ class MapGestureAdapterState extends State<MapGestureAdapter>
   // A tap held until a double tap is ruled out (design D239).
   Timer? _tapTimer;
   MapigradeTap? _heldTap;
+  final _listenerKey = GlobalKey();
+  WebKitGestures? _webKit;
+  bool _webKitActive = false;
+  double _webKitScale = 1;
+  double _webKitRotation = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    if (kIsWeb) {
+      _webKit = WebKitGestures(
+        start: webKitStart,
+        change: webKitChange,
+        end: webKitEnd,
+      );
+    }
+  }
 
   @override
   void dispose() {
+    _webKit?.dispose();
     _ticker.dispose();
     _tickTimer?.cancel();
     _tapTimer?.cancel();
@@ -442,23 +461,101 @@ class MapGestureAdapterState extends State<MapGestureAdapter>
   }
 
   void _onSignal(PointerSignalEvent event) {
-    if (event is! PointerScrollEvent || !widget.gestures.zoom) return;
-    if (event.kind == PointerDeviceKind.trackpad) return;
+    final g = widget.gestures;
+    final GestureInput input;
+    switch (event) {
+      // On macOS and iOS Flutter reports a trackpad's scroll as a pan-zoom,
+      // and on web as scroll events.
+      case PointerScrollEvent(kind: PointerDeviceKind.trackpad)
+          when kIsWeb && g.pan:
+        input = GestureInput(
+          type: GestureInputType.delta,
+          position: event.localPosition,
+          pan: -event.scrollDelta,
+        );
+      case PointerScrollEvent()
+          when event.kind != PointerDeviceKind.trackpad && g.zoom:
+        input = GestureInput(
+          type: GestureInputType.delta,
+          position: event.localPosition,
+          discrete: true,
+          zoom: -event.scrollDelta.dy / wheelDetentPixels / 3,
+        );
+      // Browsers report a trackpad pinch as scale events; Safari may also
+      // report it as gesture events, which take precedence.
+      case PointerScaleEvent() when g.zoom && !_webKitActive:
+        input = GestureInput(
+          type: GestureInputType.delta,
+          position: event.localPosition,
+          zoom: math.log(event.scale) / math.ln2,
+        );
+      default:
+        return;
+    }
     // The resolver gives the event to the deepest registration only, so an
     // enclosing scrollable doesn't also scroll.
-    GestureBinding.instance.pointerSignalResolver.register(event, (event) {
-      final scroll = event as PointerScrollEvent;
-      final time = _time(scroll.timeStamp);
-      _send(
-        GestureInput(
-          type: GestureInputType.delta,
-          position: scroll.localPosition,
-          discrete: true,
-          zoom: -scroll.scrollDelta.dy / wheelDetentPixels / 3,
-        ),
-        time,
-      );
-    });
+    GestureBinding.instance.pointerSignalResolver.register(
+      event,
+      (event) => _send(input, _time(event.timeStamp)),
+    );
+  }
+
+  /// Whether the map takes a Safari trackpad pinch at [position] in the
+  /// Flutter view: whether the map is hit there.
+  @visibleForTesting
+  bool webKitStart(Offset position) {
+    final g = widget.gestures;
+    final target = _listenerKey.currentContext?.findRenderObject();
+    if (!mounted || target == null || !(g.zoom || g.rotate)) return false;
+    final result = HitTestResult();
+    WidgetsBinding.instance.hitTestInView(
+      result,
+      position,
+      View.of(context).viewId,
+    );
+    if (!result.path.any((entry) => entry.target == target)) return false;
+    _webKitActive = true;
+    _webKitScale = 1;
+    _webKitRotation = 0;
+    _setActive();
+    return true;
+  }
+
+  /// A Safari trackpad pinch at [position] in the Flutter view has the
+  /// cumulative [scale] and the cumulative clockwise [rotation] in degrees.
+  @visibleForTesting
+  void webKitChange(Offset position, double scale, double rotation) {
+    final box = context.findRenderObject() as RenderBox?;
+    if (!_webKitActive || box == null) return;
+    final g = widget.gestures;
+    final zoom = g.zoom && scale > 0
+        ? math.log(scale / _webKitScale) / math.ln2
+        : 0.0;
+    final bearing = g.rotate ? -(rotation - _webKitRotation) : 0.0;
+    if (scale > 0) _webKitScale = scale;
+    _webKitRotation = rotation;
+    if (zoom == 0 && bearing == 0) return;
+    _send(
+      GestureInput(
+        type: GestureInputType.delta,
+        position: box.globalToLocal(position),
+        zoom: zoom,
+        bearing: bearing,
+      ),
+      _time(SchedulerBinding.instance.currentSystemFrameTimeStamp),
+    );
+  }
+
+  /// A Safari trackpad pinch ended.
+  @visibleForTesting
+  void webKitEnd() {
+    if (!_webKitActive) return;
+    _webKitActive = false;
+    _send(
+      const GestureInput(type: GestureInputType.deltaEnd),
+      _time(SchedulerBinding.instance.currentSystemFrameTimeStamp),
+    );
+    _setActive();
   }
 
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
@@ -554,7 +651,10 @@ class MapGestureAdapterState extends State<MapGestureAdapter>
   }
 
   void _setActive() {
-    final active = _pointers.isNotEmpty || _nextTick != GestureNextTick.none;
+    final active =
+        _pointers.isNotEmpty ||
+        _webKitActive ||
+        _nextTick != GestureNextTick.none;
     if (active == _active) return;
     _active = active;
     widget.onActiveChanged?.call(active);
@@ -612,6 +712,7 @@ class MapGestureAdapterState extends State<MapGestureAdapter>
     focusNode: _focus,
     onKeyEvent: _onKey,
     child: Listener(
+      key: _listenerKey,
       onPointerSignal: _onSignal,
       onPointerDown: (event) {
         if (event.buttons & kSecondaryMouseButton != 0) {
