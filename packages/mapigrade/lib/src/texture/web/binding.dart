@@ -105,7 +105,6 @@ extension type MapHandleJs._(JSObject _) implements JSObject {
   /// A projection of the `MapView` [view].
   external MapProjectionJs projectionCreate(JSObject view);
 
-
   /// See `MapHandle.addStyleSourceJson`.
   external JSPromise<CommandCompletionJs> addStyleSourceJson(
     String sourceId,
@@ -162,9 +161,7 @@ extension type MapHandleJs._(JSObject _) implements JSObject {
   );
 
   /// See `MapHandle.removeFeatureState`.
-  external JSPromise<CommandCompletionJs> removeFeatureState(
-    JSObject selector,
-  );
+  external JSPromise<CommandCompletionJs> removeFeatureState(JSObject selector);
 
   /// See `MapHandle.setStyleRootProperty`.
   external JSPromise<CommandCompletionJs> setStyleRootProperty(
@@ -418,6 +415,10 @@ extension type MapProjectionJs._(JSObject _) implements JSObject {
 
   /// The coordinate at the `ScreenPoint` [point].
   external LatLngJs latLngForPixel(JSObject point);
+
+  /// Whether the globe hides the `LatLng` [coordinate] from the camera;
+  /// false on a frame that doesn't draw a globe.
+  external bool isLocationOccluded(JSObject coordinate);
 
   /// The terrain's elevation at the `LatLng` [coordinate].
   external TerrainElevationJs getTerrainElevation(JSObject coordinate);
