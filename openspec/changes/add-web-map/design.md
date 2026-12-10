@@ -79,6 +79,8 @@ Unit tests of the web implementation run with `flutter test --platform chrome`. 
 
 Flutter web reports a trackpad's two-finger scroll as scroll events of kind trackpad and a trackpad pinch as scale events, not as the pan-zoom events of macOS, so a pinch has no rotation. On web, the gesture adapter sends a trackpad scroll as a continuous pan delta and a scale event as a continuous zoom delta. Safari reports a pinch's scale and rotation to the page as `gesturestart`, `gesturechange` and `gestureend` events, which Flutter doesn't read. The adapter listens to them on the window; when the map is hit at the gesture's position, it takes the gesture, keeps Safari from zooming the page, sends zoom and bearing deltas, and ignores scale events until the gesture ends. Chrome and Firefox report no rotation, so there a pinch doesn't turn the map.
 
+On the Mac, a Ctrl-click is the browser's context-menu click. The adapter also listens to `contextmenu` on the window and prevents the menu where the map is hit, so that a right-button drag or a Ctrl-drag turns the map without a menu. Flutter's `BrowserContextMenu.disableContextMenu` would turn the menu off on the whole page.
+
 ## Risks / Trade-offs
 
 - [Flutter bundles `platforms: [web]` assets of a dependency into mobile builds after all] → A task builds the example for iOS and Android and checks that the app contains no wasm file.

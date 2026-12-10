@@ -10,7 +10,7 @@ import 'package:flutter/widgets.dart';
 import '../../texture/map_texture_controller.dart';
 import '../mapigrade_frame.dart';
 import 'mapigrade_gestures.dart';
-import 'webkit_gestures.dart';
+import 'browser_events.dart';
 
 /// The FFI's gesture recognizer, as the adapter calls it.
 abstract interface class GestureSink {
@@ -265,7 +265,7 @@ class MapGestureAdapterState extends State<MapGestureAdapter>
   Timer? _tapTimer;
   MapigradeTap? _heldTap;
   final _listenerKey = GlobalKey();
-  WebKitGestures? _webKit;
+  BrowserEvents? _browserEvents;
   bool _webKitActive = false;
   double _webKitScale = 1;
   double _webKitRotation = 0;
@@ -274,17 +274,18 @@ class MapGestureAdapterState extends State<MapGestureAdapter>
   void initState() {
     super.initState();
     if (kIsWeb) {
-      _webKit = WebKitGestures(
-        start: webKitStart,
-        change: webKitChange,
-        end: webKitEnd,
+      _browserEvents = BrowserEvents(
+        gestureStart: webKitStart,
+        gestureChange: webKitChange,
+        gestureEnd: webKitEnd,
+        hasContextMenu: (position) => !hitsMap(position),
       );
     }
   }
 
   @override
   void dispose() {
-    _webKit?.dispose();
+    _browserEvents?.dispose();
     _ticker.dispose();
     _tickTimer?.cancel();
     _tapTimer?.cancel();
@@ -505,20 +506,28 @@ class MapGestureAdapterState extends State<MapGestureAdapter>
   @visibleForTesting
   bool webKitStart(Offset position) {
     final g = widget.gestures;
+    if (!(g.zoom || g.rotate) || !hitsMap(position)) return false;
+    _webKitActive = true;
+    _webKitScale = 1;
+    _webKitRotation = 0;
+    _setActive();
+    return true;
+  }
+
+  /// Whether the map, or a widget above it within the map, is hit at
+  /// [position] in the Flutter view. The browser shows no context menu
+  /// there, so that a right click or a Ctrl-click can turn the map.
+  @visibleForTesting
+  bool hitsMap(Offset position) {
     final target = _listenerKey.currentContext?.findRenderObject();
-    if (!mounted || target == null || !(g.zoom || g.rotate)) return false;
+    if (!mounted || target == null) return false;
     final result = HitTestResult();
     WidgetsBinding.instance.hitTestInView(
       result,
       position,
       View.of(context).viewId,
     );
-    if (!result.path.any((entry) => entry.target == target)) return false;
-    _webKitActive = true;
-    _webKitScale = 1;
-    _webKitRotation = 0;
-    _setActive();
-    return true;
+    return result.path.any((entry) => entry.target == target);
   }
 
   /// A Safari trackpad pinch at [position] in the Flutter view has the
