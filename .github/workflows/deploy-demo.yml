@@ -1,0 +1,58 @@
+# Builds the demo for web and deploys it to GitHub Pages, on a push of a
+# release tag and on manual dispatch (design D464 of the publish-web-demo
+# change). A run on another branch builds the demo and deploys nothing.
+name: Deploy the web demo
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build the demo for web
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.47.5
+          channel: stable
+      - name: Fetch the browser modules
+        run: |
+          scripts/fetch_web_ffi.sh
+          if [[ ! -d packages/mapigrade/assets/web/webgpu || ! -d packages/mapigrade/assets/web/webgl ]]; then
+            echo "::error::The pin of ${GITHUB_REF_NAME} is a release pin, which has no browser modules; the deployed demo stays as it was."
+            exit 1
+          fi
+      # Without cross-origin isolation, which Pages can't set, Flutter uses
+      # CanvasKit, so the JavaScript build is enough (design D465).
+      - name: Build the demo
+        working-directory: packages/demo
+        run: flutter build web --release --base-href /mapigrade/
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: packages/demo/build/web
+
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: build
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

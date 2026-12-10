@@ -81,6 +81,8 @@ flutter pub publish
 
 Each dry run must report no warnings. After publishing, check each package's page on pub.dev: the version, the changelog and, after pub.dev finishes its analysis, the score and the platforms. Both packages must list Android, iOS and macOS. Tag the published commit `v<version>` and push the tag.
 
+The tag starts the `Deploy the web demo` workflow (`.github/workflows/deploy-demo.yml`). When it has finished, open https://greensopinion.github.io/mapigrade/ in Chrome, open a showcase, and check that the map shows and moves when you drag it. With a release pin, the workflow fails because the release has no browser modules, and the deployed demo stays as it was.
+
 Add a `## Unreleased` section at the top of each `CHANGELOG.md` with the first change after the release.
 
 ## Publish a prerelease with a hosted pin
