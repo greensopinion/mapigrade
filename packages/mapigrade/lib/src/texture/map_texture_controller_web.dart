@@ -215,10 +215,11 @@ class WebMapTextureController implements MapTextureController {
   bool _pageHidden = false;
   bool get _asleep => _hidden || _pageHidden;
 
-  // The frame loop: whether the map asked for a frame, whether a Flutter frame
-  // callback is scheduled, and whether a service call is running.
+  // The frame loop: whether the map asked for a frame, the id of the
+  // scheduled Flutter frame callback, which dispose cancels, and whether a
+  // service call is running.
   bool _redraw = false;
-  bool _frameScheduled = false;
+  int? _frameCallbackId;
   bool _inFlutterFrame = false;
   bool _servicing = false;
   bool _serviceAgain = false;
@@ -258,6 +259,8 @@ class WebMapTextureController implements MapTextureController {
   // Counters for stats().
   int _renderedFrames = 0;
   int _presentedFrames = 0;
+  // Rendered frames that replaced a frame no build had selected.
+  int _renderAheadFrames = 0;
   int _serviceCount = 0;
   Duration _serviceTotal = Duration.zero;
   Duration _serviceMax = Duration.zero;
@@ -555,16 +558,17 @@ class WebMapTextureController implements MapTextureController {
   }
 
   void _scheduleFrame() {
-    if (_frameScheduled || _disposed) return;
-    _frameScheduled = true;
-    SchedulerBinding.instance.scheduleFrameCallback(_beginFrame);
+    if (_frameCallbackId != null || _disposed) return;
+    _frameCallbackId = SchedulerBinding.instance.scheduleFrameCallback(
+      _beginFrame,
+    );
   }
 
   // Flutter's frame callback, before the build in which the view chooses a
   // frame: demands a frame if the map has something new, and services the
   // session, which renders it.
   void _beginFrame(Duration _) {
-    _frameScheduled = false;
+    _frameCallbackId = null;
     final session = _session;
     if (_disposed || session == null || !_attached) return;
     _inFlutterFrame = true;
@@ -640,6 +644,7 @@ class WebMapTextureController implements MapTextureController {
       _onRedraw();
     }
     final frame = _record(result);
+    if (_newest != null) _renderAheadFrames++;
     _newest = frame;
     _queryFrame = frame;
     if (_queries.isNotEmpty) _signal();
@@ -1066,17 +1071,21 @@ class WebMapTextureController implements MapTextureController {
   }
 
   @override
-  MapTextureStats stats() => MapTextureStats(
-    renderedFrames: _renderedFrames,
-    presentedFrames: _presentedFrames,
-    renderUpdateCount: _serviceCount,
-    renderUpdateTotal: _serviceTotal,
-    renderUpdateMax: _serviceMax,
-    needsRepaintFrames: _needsRepaintFrames,
-    maxSlotsInUse: 1,
-    sleeps: _sleeps,
-    sessionAttachments: _sessionAttachments,
-  );
+  MapTextureStats stats() {
+    _checkNotDisposed();
+    return MapTextureStats(
+      renderedFrames: _renderedFrames,
+      presentedFrames: _presentedFrames,
+      renderAheadFrames: _renderAheadFrames,
+      renderUpdateCount: _serviceCount,
+      renderUpdateTotal: _serviceTotal,
+      renderUpdateMax: _serviceMax,
+      needsRepaintFrames: _needsRepaintFrames,
+      maxSlotsInUse: 1,
+      sleeps: _sleeps,
+      sessionAttachments: _sessionAttachments,
+    );
+  }
 
   // ApplyCameraCommand() of the C++ core.
   JSObject _animation(int requestId, double durationMs) =>
@@ -1595,18 +1604,27 @@ class WebMapTextureController implements MapTextureController {
       _report('mln_map_list_style_layers: $e');
       return;
     }
-    settle(layers, (list) {
-      if (request != _styleListsRequest) return;
-      _listedLayers = [
-        for (final layer in list.toDart) StyleLayer(layer.id, layer.type),
-      ];
-      _signal();
-    }, (status, message) => failed('mln_map_list_style_layers', status, message));
-    settle(sources, (list) {
-      if (request != _styleListsRequest) return;
-      _listedSources = {for (final source in list.toDart) source.id};
-      _signal();
-    }, (status, message) => failed('mln_map_list_style_sources', status, message));
+    settle(
+      layers,
+      (list) {
+        if (request != _styleListsRequest) return;
+        _listedLayers = [
+          for (final layer in list.toDart) StyleLayer(layer.id, layer.type),
+        ];
+        _signal();
+      },
+      (status, message) => failed('mln_map_list_style_layers', status, message),
+    );
+    settle(
+      sources,
+      (list) {
+        if (request != _styleListsRequest) return;
+        _listedSources = {for (final source in list.toDart) source.id};
+        _signal();
+      },
+      (status, message) =>
+          failed('mln_map_list_style_sources', status, message),
+    );
     _styleListsPending = true;
     _styleListsStyleCommands = _styleCommands;
     _styleListsStyleLoads = _styleLoadsSeen;
@@ -2092,7 +2110,11 @@ class WebMapTextureController implements MapTextureController {
     _stateQueued++;
     _enqueue(() {
       _stateApplied++;
-      final feature = FeatureKey(sourceId, sourceLayerId ?? '', featureId ?? '');
+      final feature = FeatureKey(
+        sourceId,
+        sourceLayerId ?? '',
+        featureId ?? '',
+      );
       if (!_submitFeatureState(
         feature,
         key: key,
@@ -2172,7 +2194,9 @@ class WebMapTextureController implements MapTextureController {
         (status, message) => _styleCalls.complete(
           id,
           status,
-          message.isEmpty ? _statusMessage('the style call', status, '') : message,
+          message.isEmpty
+              ? _statusMessage('the style call', status, '')
+              : message,
         ),
       );
     });
@@ -2292,6 +2316,10 @@ class WebMapTextureController implements MapTextureController {
     if (_disposed) return;
     _disposed = true;
     _settleTimer?.cancel();
+    if (_frameCallbackId case final id?) {
+      SchedulerBinding.instance.cancelFrameCallbackWithId(id);
+      _frameCallbackId = null;
+    }
     for (final query in _queries) {
       query.result.completeError(StateError('the map was disposed'));
     }
