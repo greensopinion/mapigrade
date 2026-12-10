@@ -59,7 +59,10 @@ bool IsDispatchWorker(thread_act_t thread) {
   if (thread_get_state(thread, ARM_THREAD_STATE64,
                        reinterpret_cast<thread_state_t>(&state),
                        &state_count) == KERN_SUCCESS) {
+    // A worker that hasn't run yet has no frames and no return address: its
+    // program counter is at start_wqthread.
     base_return = arm_thread_state64_get_lr(state);
+    if (base_return == 0) base_return = arm_thread_state64_get_pc(state);
     uintptr_t fp = arm_thread_state64_get_fp(state);
     for (int i = 0; i < 1024 && fp != 0; ++i) {
       // A frame record: the caller's frame pointer and the return address.
