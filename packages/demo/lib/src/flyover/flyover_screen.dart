@@ -70,6 +70,7 @@ class _FlyoverScreenState extends State<FlyoverScreen>
   late bool _settingsOpen = _recording == null;
   bool _styleLoaded = false;
   bool _recordingStarted = false;
+  bool _autoStarted = false;
   bool _readyWritten = false;
 
   @override
@@ -82,7 +83,7 @@ class _FlyoverScreenState extends State<FlyoverScreen>
     loadStages(rootBundle).then((stages) {
       if (!mounted) return;
       setState(() => _stages = stages);
-      _startRecording();
+      _start();
     });
   }
 
@@ -120,7 +121,17 @@ class _FlyoverScreenState extends State<FlyoverScreen>
 
   void _onStyleLoaded() {
     _styleLoaded = true;
-    _startRecording();
+    _start();
+  }
+
+  /// Starts the flyover once, when the style and the stages have loaded.
+  void _start() {
+    if (_recording != null) {
+      _startRecording();
+    } else if (!_autoStarted && _styleLoaded && _stages != null) {
+      _autoStarted = true;
+      _playOrStop();
+    }
   }
 
   /// In the recording mode, plays the warm-up pass and waits at the start
