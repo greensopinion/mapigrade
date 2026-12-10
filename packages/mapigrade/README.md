@@ -23,6 +23,8 @@ It runs on Android, iOS and macOS, and [in desktop browsers](#web).
   <img src="https://raw.githubusercontent.com/greensopinion/mapigrade/main/packages/mapigrade/screenshots/globe.jpg" alt="The map drawn as a globe, with pins at the places of women's cycling races in Kansas, Europe and Abu Dhabi" width="23%">
 </p>
 
+<p align="center"><strong><a href="https://greensopinion.github.io/mapigrade/demo/">Try the web demo</a></strong> in desktop Chrome, Safari or Firefox</p>
+
 ## Features
 
 - [A map widget](#set-the-style-and-the-initial-camera) that takes a style URL or a style JSON document, including styles and PMTiles files in Flutter assets
