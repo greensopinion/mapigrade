@@ -1,9 +1,9 @@
-# The test harness's integration tests on macOS and on the iOS simulator, on
-# every pull request and every push to main that changes a file other than
-# documentation, OpenSpec files, images and the device tests' files (designs
-# D352 to D357 of the ci-apple-integration-tests change, D365 to D368 of the
-# ci-ios-simulator-integration-tests change, D428 of the ci-device-tests
-# change). The Android emulator integration tests run in
+# The test harness's integration tests on macOS, on the iOS simulator and in
+# Chrome, on every pull request and every push to main that changes a file
+# other than documentation, OpenSpec files, images and the device tests' files
+# (designs D352 to D357 of the ci-apple-integration-tests change, D365 to D368
+# of the ci-ios-simulator-integration-tests change, D428 of the
+# ci-device-tests change, D462 of the add-web-layer-and-demo change). The Android emulator integration tests run in
 # consumer-build.yml.
 name: Integration tests
 
@@ -122,5 +122,44 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ios-simulator-integration-test-evidence-${{ matrix.shard }}
+          path: packages/test_harness/build/integration-test-evidence/
+          if-no-files-found: ignore
+
+  web:
+    # Design D462 of the add-web-layer-and-demo change: Chrome on Linux, whose
+    # maps use WebGL2 through SwiftShader unless Chrome gives a WebGPU adapter.
+    # Frame rates aren't checked.
+    name: Integration tests in Chrome
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.47.5
+          channel: stable
+      # flutter drive -d web-server lets ChromeDriver start the runner's
+      # preinstalled Chrome, so ChromeDriver takes its major version.
+      - id: preinstalled
+        name: Find the major version of the preinstalled Chrome
+        run: echo "version=$(/opt/google/chrome/chrome --version | grep -oE '[0-9]+' | head -1)" >> "$GITHUB_OUTPUT"
+      - id: chrome
+        uses: browser-actions/setup-chrome@v2
+        with:
+          chrome-version: ${{ steps.preinstalled.outputs.version }}
+          install-chromedriver: true
+      - name: Fetch the browser modules
+        run: scripts/fetch_web_ffi.sh
+      - name: Run the integration tests
+        working-directory: packages/test_harness
+        env:
+          CI_RUNNER: 'true'
+          CHROMEDRIVER: ${{ steps.chrome.outputs.chromedriver-path }}
+        run: ../../scripts/web_integration_tests.sh
+      - name: Upload the evidence of failed test files
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-integration-test-evidence
           path: packages/test_harness/build/integration-test-evidence/
           if-no-files-found: ignore

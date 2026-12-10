@@ -78,26 +78,17 @@ jobs:
     # Design D462 of the add-web-layer-and-demo change: Chrome on Linux, whose
     # maps use WebGL2 through SwiftShader unless Chrome gives a WebGPU adapter.
     # Frame rates aren't checked.
-    name: Web tests in Chrome
+    name: Unit tests in Chrome
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: 3.47.5
           channel: stable
-      # flutter drive -d web-server lets ChromeDriver start the runner's
-      # preinstalled Chrome, so ChromeDriver and the unit tests' Chrome take
-      # its major version.
-      - id: preinstalled
-        name: Find the major version of the preinstalled Chrome
-        run: echo "version=$(/opt/google/chrome/chrome --version | grep -oE '[0-9]+' | head -1)" >> "$GITHUB_OUTPUT"
       - id: chrome
         uses: browser-actions/setup-chrome@v2
-        with:
-          chrome-version: ${{ steps.preinstalled.outputs.version }}
-          install-chromedriver: true
       # Chrome renders WebGL with SwiftShader only when the flag allows it.
       - name: Wrap Chrome with its flags
         run: |
@@ -112,24 +103,6 @@ jobs:
         run: |
           (cd packages/mapigrade && flutter test --platform chrome test/web test/map test/texture)
           (cd packages/flutter_mapigrade && flutter test --platform chrome test/web)
-      - name: Run the test harness's integration tests in Chrome
-        working-directory: packages/test_harness
-        run: |
-          "${{ steps.chrome.outputs.chromedriver-path }}" --port=4444 >"$RUNNER_TEMP/chromedriver.log" 2>&1 &
-          failed=()
-          for target in integration_test/*_test.dart; do
-            echo "::group::$target"
-            if ! flutter drive -d web-server --browser-name=chrome --headless \
-              --web-browser-flag=--enable-unsafe-swiftshader \
-              --driver=test_driver/integration_test.dart --target="$target"; then
-              failed+=("$target")
-            fi
-            echo "::endgroup::"
-          done
-          if (( ${#failed[@]} )); then
-            echo "failed: ${failed[*]}"
-            exit 1
-          fi
 
   native:
     name: C++ core tests

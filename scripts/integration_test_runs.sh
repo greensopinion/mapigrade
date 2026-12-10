@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # Runs the test harness's integration test files for the platform scripts
-# emulator_integration_tests.sh, macos_integration_tests.sh and
-# ios_simulator_integration_tests.sh (design D353 of the
+# emulator_integration_tests.sh, macos_integration_tests.sh,
+# ios_simulator_integration_tests.sh and web_integration_tests.sh (design D353 of the
 # ci-apple-integration-tests change, D360 to D364 of the faster-ci-runs
 # change). Source it from a platform script, which defines these functions and
 # then calls run_test_files with the test files as arguments:
