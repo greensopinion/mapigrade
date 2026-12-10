@@ -1,7 +1,7 @@
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 import 'package:mapigrade_demo/src/common/styles.dart';
 import 'package:mapigrade_demo/src/inspect/style_patch.dart';
 
@@ -204,7 +204,7 @@ void main() {
         final String json;
         try {
           json = (await fetchHighlightStyle(url)).json;
-        } on SocketException catch (e) {
+        } on http.ClientException catch (e) {
           markTestSkipped('no network connection: $e');
           return;
         }

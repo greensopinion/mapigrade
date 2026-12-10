@@ -1,5 +1,6 @@
 import 'dart:convert';
-import 'dart:io';
+
+import 'package:http/http.dart' as http;
 
 /// The color of the highlight; it differs from the flyover's magenta route
 /// and from the main colors of the demo's styles.
@@ -40,32 +41,25 @@ class HighlightStyle {
 /// Fetches the style at [url] and adds highlight layers to it. Throws a
 /// [StyleFetchException] when the response isn't a style.
 Future<HighlightStyle> fetchHighlightStyle(Uri url) async {
-  final client = HttpClient();
-  try {
-    final request = await client.getUrl(url);
-    final response = await request.close();
-    final body = await response.transform(utf8.decoder).join();
-    if (response.statusCode != HttpStatus.ok) {
-      throw StyleFetchException('$url: HTTP ${response.statusCode}');
-    }
-    final Object? style;
-    try {
-      style = jsonDecode(body);
-    } on FormatException catch (e) {
-      throw StyleFetchException('$url isn\'t JSON: ${e.message}');
-    }
-    if (style is! Map<String, Object?> ||
-        style['sources'] is! Map ||
-        style['layers'] is! List) {
-      throw StyleFetchException('$url isn\'t a MapLibre style');
-    }
-    return HighlightStyle(
-      jsonEncode(addHighlightLayers(style, url)),
-      featureLayerIds(style),
-    );
-  } finally {
-    client.close();
+  final response = await http.get(url);
+  if (response.statusCode != 200) {
+    throw StyleFetchException('$url: HTTP ${response.statusCode}');
   }
+  final Object? style;
+  try {
+    style = jsonDecode(utf8.decode(response.bodyBytes));
+  } on FormatException catch (e) {
+    throw StyleFetchException('$url isn\'t JSON: ${e.message}');
+  }
+  if (style is! Map<String, Object?> ||
+      style['sources'] is! Map ||
+      style['layers'] is! List) {
+    throw StyleFetchException('$url isn\'t a MapLibre style');
+  }
+  return HighlightStyle(
+    jsonEncode(addHighlightLayers(style, url)),
+    featureLayerIds(style),
+  );
 }
 
 class StyleFetchException implements Exception {

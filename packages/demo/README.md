@@ -1,6 +1,6 @@
 # mapigrade_demo
 
-An app for trying `flutter_mapigrade` on your devices. It opens at a gallery of showcases, each a screen with its own map. It runs on Android, iOS and macOS, and uses only the public libraries `package:flutter_mapigrade/flutter_mapigrade.dart` and `package:mapigrade/mapigrade.dart`, so its code shows what an application can use.
+An app for trying `flutter_mapigrade` on your devices. It opens at a gallery of showcases, each a screen with its own map. It runs on Android, iOS, macOS and in desktop browsers, and uses only the public libraries `package:flutter_mapigrade/flutter_mapigrade.dart` and `package:mapigrade/mapigrade.dart`, so its code shows what an application can use.
 
 The demo isn't published, and there are no built apps to download: build it from source.
 
@@ -32,6 +32,8 @@ flutter run -d <simulator id>            # iOS simulator (Apple silicon Macs onl
 flutter run -d <emulator id>             # Android emulator
 flutter run --release -d <device id>     # a device; `flutter devices` lists the ids
 ```
+
+To run it in Chrome, run `scripts/fetch_web_ffi.sh` at the repository root and then `flutter run -d chrome` here; the script fetches the browser modules only for a hosted pin, and without them the demo states that the map isn't supported.
 
 Frame rates are only meaningful in a release or profile build on a device. On a device with none of the ABIs `arm64-v8a`, `armeabi-v7a` and `x86_64` the demo states that the map isn't supported.
 
