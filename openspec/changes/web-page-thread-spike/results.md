@@ -1,6 +1,6 @@
 # Results
 
-The spike's code is on branch `experiment-web-page-thread-spike` (worktree `mapigrade-web-page-thread-spike`), in `web_spike/` and in `packages/mapigrade/example/lib/spike_reference.dart`. Screenshots aren't in git; the user keeps them locally in `docs-local/web-spikes/web-page-thread-spike/`.
+The spike's code was on branch `experiment-web-page-thread-spike`, in `web_spike/` and in `packages/mapigrade/example/lib/spike_reference.dart`. We never committed it and deleted the branch on 2026-12-10; the add-web-map change moved its benchmark and alignment scripts into `packages/test_harness/tool/web/`. Screenshots aren't in git; the user keeps them locally in `docs-local/web-spikes/web-page-thread-spike/`.
 
 ## Builds
 
