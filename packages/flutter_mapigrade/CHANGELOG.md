@@ -1,6 +1,8 @@
 ## Unreleased
 
 - Known limitation: `MapigradeLayer` doesn't support a style whose `projection` draws a globe, `globe` or `vertical-perspective`. The `flutter_map` camera and the layer's children use Mercator, so they don't line up with the globe that the map draws.
+- `MapigradeLayer` runs in desktop browsers: Chrome, Safari and Firefox, with WebGPU or WebGL2, with the camera, children, polylines, style overlays, feature queries, feature state, style properties and attribution as on the other platforms. See the section "Web" of the README.
+- **BREAKING:** on web, `MapigradeLayer.isSupported` is true when `mapigrade` contains the browser modules and the browser has WebGPU or WebGL2. It was always false on web before. If your app placed another layer on web because `isSupported` was false, check `kIsWeb` as well to keep that layer.
 
 ## 0.2.2-beta.3
 

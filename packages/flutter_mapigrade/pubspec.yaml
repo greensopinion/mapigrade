@@ -23,6 +23,7 @@ platforms:
   android:
   ios:
   macos:
+  web:
 
 environment:
   sdk: ^3.13.4
