@@ -175,6 +175,10 @@ String traceForTesting() {
   }
 }
 
+/// On web, whether the package has browser modules, in place of the pin's
+/// value, or null for the pin's value. Has no effect on the other platforms.
+void setBrowserModulesBundledForTesting(bool? bundled) {}
+
 /// On web, the backend of the maps that the page creates first: `webgpu`,
 /// `webgl`, or null for the browser's default. Has no effect on the other
 /// platforms.

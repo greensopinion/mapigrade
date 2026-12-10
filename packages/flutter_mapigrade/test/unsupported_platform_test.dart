@@ -9,10 +9,15 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_mapigrade/flutter_mapigrade.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:mapigrade/src/testing.dart';
 
 const _markerKey = Key('marker');
 
 void main() {
+  // On web, as in a package with a release pin, which has no browser modules.
+  setUpAll(() => setBrowserModulesBundledForTesting(false));
+  tearDownAll(() => setBrowserModulesBundledForTesting(null));
+
   test('isSupported is false', () {
     expect(MapigradeLayer.isSupported, isFalse);
   });

@@ -6,10 +6,14 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mapigrade/mapigrade.dart';
-import 'package:mapigrade/src/texture/map_texture_controller.dart';
 import 'package:mapigrade/src/texture/native_library.dart';
+import 'package:mapigrade/src/testing.dart';
 
 void main() {
+  // On web, as in a package with a release pin, which has no browser modules.
+  setUpAll(() => setBrowserModulesBundledForTesting(false));
+  tearDownAll(() => setBrowserModulesBundledForTesting(null));
+
   test('the native library is not available', () {
     expect(nativeLibraryAvailable, isFalse);
   });
