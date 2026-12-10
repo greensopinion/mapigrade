@@ -1,6 +1,6 @@
-// Shared setup of the Chrome tests of the web controller. test/web/modules
-// links to assets/web/, which scripts/fetch_web_ffi.sh fills, because the
-// test server serves only the test directory and the package's lib/.
+// Shared setup of the Chrome tests of the web controller.
+// scripts/fetch_web_ffi.sh links test/web/modules to assets/web/, because
+// the test server serves only the test directory and the package's lib/.
 //
 // The browser module works in real time, so the tests run its calls in
 // WidgetTester.runAsync and pump Flutter frames between them.

@@ -1,6 +1,10 @@
 include: ../../analysis_options.yaml
 
 analyzer:
+  errors:
+    # pubspec.yaml lists the browser modules' directories, which only
+    # scripts/fetch_web_ffi.sh creates.
+    asset_directory_does_not_exist: ignore
   exclude:
     - build/**
     - android/**

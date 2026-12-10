@@ -40,3 +40,5 @@ migrate_working_dir/
 .flutter-plugins-dependencies
 /build/
 /coverage/
+# A link to assets/web/ for the Chrome unit tests.
+/test/web/modules
