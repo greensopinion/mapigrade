@@ -81,6 +81,8 @@ Flutter web reports a trackpad's two-finger scroll as scroll events of kind trac
 
 On the Mac, a Ctrl-click is the browser's context-menu click. The adapter also listens to `contextmenu` on the window and prevents the menu where the map is hit, so that a right-button drag or a Ctrl-drag turns the map without a menu. Flutter's `BrowserContextMenu.disableContextMenu` would turn the menu off on the whole page.
 
+Firefox on macOS sends no `pointerdown` for a Ctrl-click: the press arrives as a `pointermove` with a button down, which Flutter web treats as a hover, and then as `mousedown`. Where the map is hit, the adapter dispatches the missing `pointerdown` from that `mousedown`, so that a Ctrl-drag turns the map in Firefox too.
+
 ## Risks / Trade-offs
 
 - [Flutter bundles `platforms: [web]` assets of a dependency into mobile builds after all] → A task builds the example for iOS and Android and checks that the app contains no wasm file.

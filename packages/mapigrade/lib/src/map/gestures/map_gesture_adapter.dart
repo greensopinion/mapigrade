@@ -278,7 +278,7 @@ class MapGestureAdapterState extends State<MapGestureAdapter>
         gestureStart: webKitStart,
         gestureChange: webKitChange,
         gestureEnd: webKitEnd,
-        hasContextMenu: (position) => !hitsMap(position),
+        hitsMap: hitsMap,
       );
     }
   }
@@ -515,8 +515,8 @@ class MapGestureAdapterState extends State<MapGestureAdapter>
   }
 
   /// Whether the map, or a widget above it within the map, is hit at
-  /// [position] in the Flutter view. The browser shows no context menu
-  /// there, so that a right click or a Ctrl-click can turn the map.
+  /// [position] in the Flutter view. There the browser shows no context
+  /// menu, so that a right click or a Ctrl-click can turn the map.
   @visibleForTesting
   bool hitsMap(Offset position) {
     final target = _listenerKey.currentContext?.findRenderObject();
