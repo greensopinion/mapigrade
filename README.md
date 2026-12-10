@@ -20,7 +20,7 @@ https://github.com/user-attachments/assets/8a97dd3e-6307-4aac-9a1c-eacadac929df
 
 ## Status
 
-Mapigrade runs on macOS and iOS (arm64), and on Android (API level 29 or later, in apps with a `minSdk` of 24 or later; `arm64-v8a`, `armeabi-v7a` and `x86_64`).
+Mapigrade runs on macOS and iOS (arm64), on Android (API level 29 or later, in apps with a `minSdk` of 24 or later; `arm64-v8a`, `armeabi-v7a` and `x86_64`), and on web in desktop Chrome, Safari and Firefox ([packages/mapigrade](packages/mapigrade/README.md#web)).
 
 Mapigrade is pre-1.0: the API can change between 0.x releases. It is used in production on tens of thousands of devices. See [docs/limitations.md](docs/limitations.md) for its limitations.
 
@@ -62,7 +62,7 @@ The full layout is in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Development requirements
 
-Apps that use the plugin don't build MapLibre Native FFI. The plugin uses the prebuilt libraries of the pinned FFI release, through Swift Package Manager on iOS and macOS and from Maven Central on Android. The demo app, the example and the test harness in this repository use the same release. A local FFI build is optional; it is for testing an FFI commit that has no release ([docs/ffi-builds.md](docs/ffi-builds.md#local-builds)).
+Apps that use the plugin don't build MapLibre Native FFI. The plugin uses the prebuilt libraries of the pinned FFI release, through Swift Package Manager on iOS and macOS and from Maven Central on Android. On web it uses the browser modules of the pinned FFI build, which the package contains; in this repository, `scripts/fetch_web_ffi.sh` downloads them. The demo app, the example and the test harness in this repository use the same release. A local FFI build is optional; it is for testing an FFI commit that has no release ([docs/ffi-builds.md](docs/ffi-builds.md#local-builds)).
 
 We develop and test on an Apple silicon Mac with macOS 14.3 or later, Xcode 26.6 and Flutter 3.47.5, and for Android, the Android SDK with NDK 30.0.16248370. These are the versions we test with, not minimum versions; other versions may work. The full list, including what an iPhone and an Android device need, and the pinned versions are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
@@ -77,6 +77,7 @@ flutter run -d macos
 flutter run -d <simulator id>             # iOS simulator (Apple silicon Macs only)
 flutter run --release -d <iPhone id>      # iPhone; `flutter devices` lists the ids
 flutter run --release -d <Android id>     # Android device or emulator, API level 29 or later
+flutter run -d chrome                     # after scripts/fetch_web_ffi.sh at the repository root
 ```
 
 To work on the plugin, run the test harness instead; see [CONTRIBUTING.md](CONTRIBUTING.md).

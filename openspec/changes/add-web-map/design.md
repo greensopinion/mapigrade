@@ -75,6 +75,10 @@ With skwasm on a Web Worker, which Flutter uses on a cross-origin isolated page,
 
 Unit tests of the web implementation run with `flutter test --platform chrome`. The test harness builds for web, and its integration tests run with `flutter drive -d chrome` on the Mac, as the other platforms' integration tests run. The frame-rate benchmark of the test harness runs in Chrome, Safari and Firefox with the spike's runner scripts moved into `packages/test_harness/tool/web/`. CI runs on web in change 3.
 
+### D467: take trackpad scroll and pinch from the browser's wheel events, and Safari's rotation from its gesture events
+
+Flutter web reports a trackpad's two-finger scroll as scroll events of kind trackpad and a trackpad pinch as scale events, not as the pan-zoom events of macOS, so a pinch has no rotation. On web, the gesture adapter sends a trackpad scroll as a continuous pan delta and a scale event as a continuous zoom delta. Safari reports a pinch's scale and rotation to the page as `gesturestart`, `gesturechange` and `gestureend` events, which Flutter doesn't read. The adapter listens to them on the window; when the map is hit at the gesture's position, it takes the gesture, keeps Safari from zooming the page, sends zoom and bearing deltas, and ignores scale events until the gesture ends. Chrome and Firefox report no rotation, so there a pinch doesn't turn the map.
+
 ## Risks / Trade-offs
 
 - [Flutter bundles `platforms: [web]` assets of a dependency into mobile builds after all] → A task builds the example for iOS and Android and checks that the app contains no wasm file.

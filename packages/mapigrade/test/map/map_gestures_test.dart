@@ -348,6 +348,97 @@ void main() {
       expect(delta.position, const Offset(200, 200));
     });
 
+    testWidgets('a pinch scale event zooms continuously around the pointer', (
+      tester,
+    ) async {
+      await pumpMap(
+        tester,
+        Align(alignment: Alignment.topLeft, child: mapWidget()),
+      );
+      final pointer = TestPointer(1, PointerDeviceKind.trackpad);
+      await tester.sendEventToBinding(pointer.hover(const Offset(100, 150)));
+      await tester.sendEventToBinding(pointer.scale(1.5));
+      await tester.pump();
+      final delta = map.inputs.single;
+      expect(delta.type, GestureInputType.delta);
+      expect(delta.discrete, isFalse);
+      expect(delta.zoom, closeTo(math.log(1.5) / math.ln2, 1e-9));
+      expect(delta.position, const Offset(100, 150));
+    });
+
+    testWidgets('a trackpad scroll pans on web and does nothing elsewhere', (
+      tester,
+    ) async {
+      await pumpMap(
+        tester,
+        Align(alignment: Alignment.topLeft, child: mapWidget()),
+      );
+      final pointer = TestPointer(1, PointerDeviceKind.trackpad);
+      await tester.sendEventToBinding(pointer.hover(const Offset(200, 200)));
+      await tester.sendEventToBinding(pointer.scroll(const Offset(4, 10)));
+      await tester.pump();
+      if (!kIsWeb) {
+        expect(map.inputs, isEmpty);
+        return;
+      }
+      final delta = map.inputs.single;
+      expect(delta.type, GestureInputType.delta);
+      expect(delta.discrete, isFalse);
+      expect(delta.pan, const Offset(-4, -10));
+      expect(delta.zoom, 0);
+    });
+
+    testWidgets('a Safari pinch over the map zooms and turns it, and ends with '
+        'a delta end', (tester) async {
+      await pumpMap(
+        tester,
+        Align(
+          alignment: Alignment.topLeft,
+          child: Padding(
+            padding: const EdgeInsets.only(left: 50),
+            child: mapWidget(),
+          ),
+        ),
+      );
+      final adapter = tester.state<MapGestureAdapterState>(
+        find.byType(MapGestureAdapter),
+      );
+      expect(adapter.webKitStart(const Offset(500, 100)), isFalse);
+      expect(adapter.webKitStart(const Offset(250, 100)), isTrue);
+      adapter.webKitChange(const Offset(250, 100), 2, 10);
+      adapter.webKitChange(const Offset(250, 100), 2, 10);
+      adapter.webKitChange(const Offset(250, 100), 4, 25);
+      adapter.webKitEnd();
+      expect(types(), [
+        GestureInputType.delta,
+        GestureInputType.delta,
+        GestureInputType.deltaEnd,
+      ]);
+      expect(map.inputs[0].zoom, closeTo(1, 1e-9));
+      expect(map.inputs[0].bearing, closeTo(-10, 1e-9));
+      expect(map.inputs[0].position, const Offset(200, 100));
+      expect(map.inputs[1].zoom, closeTo(1, 1e-9));
+      expect(map.inputs[1].bearing, closeTo(-15, 1e-9));
+    });
+
+    testWidgets('a pinch scale event during a Safari pinch is ignored', (
+      tester,
+    ) async {
+      await pumpMap(
+        tester,
+        Align(alignment: Alignment.topLeft, child: mapWidget()),
+      );
+      final adapter = tester.state<MapGestureAdapterState>(
+        find.byType(MapGestureAdapter),
+      );
+      expect(adapter.webKitStart(const Offset(200, 200)), isTrue);
+      final pointer = TestPointer(1, PointerDeviceKind.trackpad);
+      await tester.sendEventToBinding(pointer.hover(const Offset(200, 200)));
+      await tester.sendEventToBinding(pointer.scale(1.5));
+      adapter.webKitEnd();
+      expect(types(), [GestureInputType.deltaEnd]);
+    });
+
     testWidgets('the right button rotates and held keys select modes', (
       tester,
     ) async {
