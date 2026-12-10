@@ -7,6 +7,7 @@
 - `MapigradeMap` runs in desktop browsers: Chrome, Safari and Firefox, with WebGPU or WebGL2. The style, camera commands and limits, the camera controller and its streams, gestures with mouse, trackpad and touch, taps, markers and children, header rules, `asset://` URLs, metrics, the hidden state, polylines, `MapigradeStyleOverlay`, feature queries, feature state, style properties and attribution work as on the other platforms. See the README section "Web" for the download size, server and CORS requirements.
 - **BREAKING:** on web, `Mapigrade.isSupported` is true when the package contains the browser modules and the browser has WebGPU or WebGL2. It was always false on web before. If your app relied on it being false on web to leave out the map, check `kIsWeb` as well.
 - On web, `Mapigrade.maximumCacheSizeBytes` has no effect, and the map doesn't send `defaultUserAgent`.
+- On web, a two-finger scroll on a trackpad zooms the map, as a mouse wheel does, and a drag pans it. On macOS a two-finger scroll pans the map.
 - On web, the license registry lists the notices of the browser build of MapLibre Native FFI.
 - Known limitation: on a cross-origin isolated page, markers and children are one frame behind the map while the camera moves.
 - Known limitation: in Chrome and Firefox a trackpad pinch zooms the map but doesn't turn it, because these browsers don't report the rotation to the page. Safari does, and there a pinch also turns the map.

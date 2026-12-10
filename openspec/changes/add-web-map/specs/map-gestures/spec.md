@@ -19,7 +19,7 @@ With every part of the gesture options on, touch input SHALL pan the map with on
 ## ADDED Requirements
 
 ### Requirement: Browser input
-On web, `MapigradeMap` SHALL take the input that the browser reports to Flutter: touch as the requirement "Touch gestures" describes, a mouse drag with the left button SHALL pan the map, and the mouse wheel, the right-button drag, the Shift-drag box zoom, the Shift-double-click and the keyboard SHALL act as the requirement "Desktop input" describes for macOS. A mouse wheel SHALL NOT scroll the page while the pointer is over the map. A right click or a Ctrl-click over the map SHALL NOT open the browser's context menu. A two-finger scroll on a trackpad SHALL pan the map, and a trackpad pinch SHALL zoom it around the pinch in every browser. In Safari, which reports a pinch's rotation to the page, a trackpad pinch SHALL also turn the map; Chrome and Firefox don't report it, and there a pinch doesn't turn the map. Every input that moves the camera in Chrome or Firefox SHALL also move it in Safari.
+On web, `MapigradeMap` SHALL take the input that the browser reports to Flutter: touch as the requirement "Touch gestures" describes, a mouse drag with the left button SHALL pan the map, and the mouse wheel, the right-button drag, the Shift-drag box zoom, the Shift-double-click and the keyboard SHALL act as the requirement "Desktop input" describes for macOS. A mouse wheel SHALL NOT scroll the page while the pointer is over the map. A right click or a Ctrl-click over the map SHALL NOT open the browser's context menu. A two-finger scroll on a trackpad SHALL zoom the map as the mouse wheel does, because Flutter web can't reliably tell the two apart, and a trackpad pinch SHALL zoom it around the pinch in every browser. In Safari, which reports a pinch's rotation to the page, a trackpad pinch SHALL also turn the map; Chrome and Firefox don't report it, and there a pinch doesn't turn the map. Every input that moves the camera in Chrome or Firefox SHALL also move it in Safari.
 
 #### Scenario: Mouse drag in a browser
 - **WHEN** in Chrome, Safari or Firefox on the reference Mac the user drags the map with the left mouse button
@@ -38,8 +38,8 @@ On web, `MapigradeMap` SHALL take the input that the browser reports to Flutter:
 - **THEN** the map's bearing turns with the fingers
 
 #### Scenario: Trackpad scroll in a browser
-- **WHEN** in a browser the user scrolls with two fingers on the trackpad over the map
-- **THEN** the map pans and the zoom doesn't change
+- **WHEN** in Chrome, Safari or Firefox on the reference Mac the user scrolls up or down with two fingers on the trackpad over the map
+- **THEN** the map zooms around the pointer, and the page doesn't scroll
 
 #### Scenario: Keyboard in a browser
 - **WHEN** in a browser the user clicks the map and presses the right arrow key
