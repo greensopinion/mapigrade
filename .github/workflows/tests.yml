@@ -1,12 +1,35 @@
 # The analyzer, the Dart unit tests, the C++ core tests and their coverage, on
-# every pull request and every push to main (designs D256 to D260 of the
+# every pull request and every push to main that changes a file other than
+# documentation, OpenSpec files and images (designs D256 to D260 of the
 # ci-unit-and-core-tests change, and D310 of the extract-core-units change).
+# The notices in packages/mapigrade/notices/ are Markdown files that the unit
+# tests read, so the list doesn't ignore every Markdown file.
 name: Tests
 
 on:
   pull_request:
+    paths-ignore:
+      - '**/README.md'
+      - '**/CHANGELOG.md'
+      - CONTRIBUTING.md
+      - docs/**
+      - openspec/**
+      - .claude/**
+      - '**/*.svg'
+      - '**/*.png'
+      - '**/*.jpg'
   push:
     branches: [main]
+    paths-ignore:
+      - '**/README.md'
+      - '**/CHANGELOG.md'
+      - CONTRIBUTING.md
+      - docs/**
+      - openspec/**
+      - .claude/**
+      - '**/*.svg'
+      - '**/*.png'
+      - '**/*.jpg'
 
 permissions:
   contents: read
