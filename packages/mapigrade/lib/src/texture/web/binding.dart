@@ -105,6 +105,98 @@ extension type MapHandleJs._(JSObject _) implements JSObject {
   /// A projection of the `MapView` [view].
   external MapProjectionJs projectionCreate(JSObject view);
 
+
+  /// See `MapHandle.addStyleSourceJson`.
+  external JSPromise<CommandCompletionJs> addStyleSourceJson(
+    String sourceId,
+    JSAny? sourceJson,
+  );
+
+  /// See `MapHandle.addStyleLayerJson`.
+  external JSPromise<CommandCompletionJs> addStyleLayerJson(
+    JSAny? layerJson,
+    String beforeLayerId,
+  );
+
+  /// See `MapHandle.moveStyleLayer`.
+  external JSPromise<CommandCompletionJs> moveStyleLayer(
+    String layerId,
+    String beforeLayerId,
+  );
+
+  /// See `MapHandle.removeStyleLayer`.
+  external JSPromise<CommandCompletionJs> removeStyleLayer(String layerId);
+
+  /// See `MapHandle.removeStyleSource`.
+  external JSPromise<CommandCompletionJs> removeStyleSource(String sourceId);
+
+  /// See `MapHandle.removeStyleImage`.
+  external JSPromise<CommandCompletionJs> removeStyleImage(String imageId);
+
+  /// See `MapHandle.setStyleImage`.
+  external JSPromise<CommandCompletionJs> setStyleImage(
+    String imageId,
+    JSObject image,
+    JSObject options,
+  );
+
+  /// See `MapHandle.getStyleImage`.
+  external JSPromise<JSAny?> getStyleImage(String imageId);
+
+  /// See `MapHandle.setGeoJsonSourceData`.
+  external JSPromise<CommandCompletionJs> setGeoJsonSourceData(
+    String sourceId,
+    JSAny? data,
+  );
+
+  /// See `MapHandle.listStyleLayers`.
+  external JSPromise<JSArray<StyleLayerInfoJs>> listStyleLayers();
+
+  /// See `MapHandle.listStyleSources`.
+  external JSPromise<JSArray<StyleSourceInfoJs>> listStyleSources();
+
+  /// See `MapHandle.setFeatureState`.
+  external JSPromise<CommandCompletionJs> setFeatureState(
+    JSObject selector,
+    JSAny? state,
+  );
+
+  /// See `MapHandle.removeFeatureState`.
+  external JSPromise<CommandCompletionJs> removeFeatureState(
+    JSObject selector,
+  );
+
+  /// See `MapHandle.setStyleRootProperty`.
+  external JSPromise<CommandCompletionJs> setStyleRootProperty(
+    String propertyName,
+    JSAny? value,
+  );
+
+  /// See `MapHandle.setStyleLayerProperty`.
+  external JSPromise<CommandCompletionJs> setStyleLayerProperty(
+    String layerId,
+    String propertyName,
+    JSAny? value,
+  );
+
+  /// See `MapHandle.setGlobalStateProperty`.
+  external JSPromise<CommandCompletionJs> setGlobalStateProperty(
+    String propertyName,
+    JSAny? value,
+  );
+
+  /// See `MapHandle.getStyleRootProperty`.
+  external JSPromise<JSAny?> getStyleRootProperty(String propertyName);
+
+  /// See `MapHandle.getStyleLayerProperty`.
+  external JSPromise<JSAny?> getStyleLayerProperty(
+    String layerId,
+    String propertyName,
+  );
+
+  /// See `MapHandle.getGlobalState`.
+  external JSPromise<JSAny?> getGlobalState();
+
   /// Releases the map in any state.
   external void dispose();
 }
@@ -159,6 +251,12 @@ extension type RenderSessionJs._(JSObject _) implements JSObject {
 
   /// Why the session failed.
   external String getFailure();
+
+  /// See `RenderSessionHandle.queryRenderedFeatures`.
+  external JSPromise<JSArray<JSObject>> queryRenderedFeatures(
+    JSObject geometry,
+    JSObject options,
+  );
 
   /// Releases the session in any state.
   external void dispose();
@@ -413,3 +511,68 @@ int bigIntToInt(JSBigInt value) =>
 /// The bigint of [value].
 JSBigInt intToBigInt(int value) =>
     globalContext.callMethod<JSBigInt>('BigInt'.toJS, value.toJS);
+
+/// An entry of `MapHandle.listStyleLayers`.
+extension type StyleLayerInfoJs._(JSObject _) implements JSObject {
+  /// The layer's ID.
+  external String get id;
+
+  /// The layer's type.
+  external String get type;
+}
+
+/// An entry of `MapHandle.listStyleSources`.
+extension type StyleSourceInfoJs._(JSObject _) implements JSObject {
+  /// The source's ID.
+  external String get id;
+
+  /// The source's attribution, or empty.
+  external String get attribution;
+}
+
+/// A `MaplibreError` of the binding.
+extension type MaplibreErrorJs._(JSObject _) implements JSObject {
+  /// The `mln_status` of the failed call.
+  external int get status;
+
+  /// The diagnostic message, which may be empty.
+  external String get diagnostic;
+}
+
+@JS('JSON.parse')
+external JSAny? _jsonParse(String text);
+
+@JS('JSON.stringify')
+external String? _jsonStringify(JSAny? value);
+
+/// Parses the JSON [text] into a JavaScript value.
+JSAny? parseJson(String text) => _jsonParse(text);
+
+/// The JSON text of the JavaScript [value], or null for undefined.
+String? stringifyJson(JSAny? value) => _jsonStringify(value);
+
+extension on JSPromise<JSAny?> {
+  @JS('then')
+  external void _then(JSFunction onFulfilled, JSFunction onRejected);
+}
+
+/// Calls [onValue] with the value of [promise], or [onError] with the status
+/// and diagnostic of the `MaplibreError` it rejects with; another error has
+/// the status `nativeError` (-5) and its text.
+void settle<T extends JSAny?>(
+  JSPromise<T> promise,
+  void Function(T value) onValue,
+  void Function(int status, String message) onError,
+) {
+  (promise as JSPromise<JSAny?>)._then(
+    ((JSAny? value) => onValue(value as T)).toJS,
+    ((JSAny? error) {
+      if (error.isA<JSObject>() && (error as JSObject).has('status')) {
+        final maplibre = error as MaplibreErrorJs;
+        onError(maplibre.status, maplibre.diagnostic);
+      } else {
+        onError(-5, '$error');
+      }
+    }).toJS,
+  );
+}

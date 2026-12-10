@@ -406,7 +406,6 @@ On web, the map renders into a canvas element of its own, which `MapigradeMap` s
 - **`User-Agent`:** the map doesn't send `defaultUserAgent`, because the browser sets `User-Agent`. The browser can also replace a `User-Agent` that a header rule sets.
 - **Tile cache:** `Mapigrade.maximumCacheSizeBytes` has no effect. The browser's HTTP cache stores the map's downloads.
 - **WebGL2 maps:** a browser limits the number of WebGL contexts of a page, for example to 16 in Chrome. Each map with the WebGL2 backend uses one.
-- **Not yet on web:** polylines, `MapigradeStyleOverlay`, feature queries, feature state, style properties and attribution. Their methods throw `UnsupportedError`.
 - **Cross-origin isolated pages:** on such a page, Flutter's skwasm renderer draws on a Web Worker, and children and markers are one frame behind the map while the camera moves.
 
 ## Limitations
