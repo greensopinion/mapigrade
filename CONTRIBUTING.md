@@ -259,6 +259,10 @@ python3 -I tool/web/table.py chrome.txt safari.txt firefox.txt
 # Python with numpy.
 PYTHON=<python with numpy> tool/web/align.sh chrome align.txt 8080 \
   "backend=webgpu&scenario=pitch0" <work directory>
+# The same for MapigradeLayer in a FlutterMap, with a lead of 0 (none) or 1
+# (predict1) and the rings in a MarkerLayer after the layer.
+PYTHON=<python with numpy> tool/web/align.sh chrome align.txt 8080 \
+  "backend=webgpu&scenario=pitch0&layer=predict1" <work directory>
 ```
 
 Each page prints and reports one line starting with `WEB_BENCHMARK_RESULT`. The query parameters of a page are listed in `lib/web_benchmark.dart`.
