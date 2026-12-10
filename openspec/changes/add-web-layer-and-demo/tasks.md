@@ -12,8 +12,9 @@
 ## 2. Demo on web
 
 - [x] 2.1 Add the web target to `packages/demo` and skip platform features that web lacks (D463); verify that `flutter build web` and `flutter build web --wasm` succeed
-- [ ] 2.2 Open each showcase in Chrome, Safari and Firefox on the Mac, and record which pass the scenario "Demo in a browser"
+- [x] 2.2 Open each showcase in Chrome, Safari and Firefox on the Mac, and record which pass the scenario "Demo in a browser"
   - 2026-12-09, headless Chrome 158 on the Mac with WebGPU, demo built with `--wasm` and without: every showcase displayed its map and overlays (flyover with terrain, route and pins; inspect with a tap that highlighted a road; polylines below the buildings and a mouse drag; style overlay; pitch and markers with a tap; terrain). Safari and Firefox not checked.
+  - 2026-12-10, the user on the reference Mac in Chrome 158, Safari 27.2 and Firefox 162, on the public demo deployed from main (eacc946): Flyover, Inspect features, Polylines, Style overlay, Pitch and markers and Terrain pass in every browser. Globe failed in every browser: pins on the far side of the globe were drawn over it. Fixed on branch fix-web-globe-markers (64cc327): the web map didn't set the frame's globe flag or hide coordinates that the globe occludes. With the fix, the user checked Globe again on a local build in all three browsers: pins on the far side are hidden and appear as the globe turns.
 - [x] 2.3 Add one sentence on running the demo on web to `packages/demo/README.md`; verify that it states the command and the hosted-pin condition
 
 ## 3. CI

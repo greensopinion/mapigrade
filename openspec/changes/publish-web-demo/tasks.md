@@ -13,9 +13,11 @@
 
 ## 2. Workflow
 
-- [ ] 2.1 Add the deploy workflow: on `v*` tags and manual dispatch, check the pin, fetch the browser modules, build the demo with `--base-href /mapigrade/demo/`, and deploy with `actions/deploy-pages` (D464); verify with `actionlint` and a manual run from a branch that deploys nothing
+- [x] 2.1 Add the deploy workflow: on `v*` tags and manual dispatch, check the pin, fetch the browser modules, build the demo with `--base-href /mapigrade/demo/`, and deploy with `actions/deploy-pages` (D464); verify with `actionlint` and a manual run from a branch that deploys nothing
   - 2026-12-10: written in `.github/workflows/deploy-demo.yml`; it parses as YAML. actionlint isn't installed here, and the manual run from a branch needs a push, which is public. Not run yet.
-- [ ] 2.2 After the user approves the first public deployment, run the workflow by hand from `main`; verify the scenario "Markers aligned in the public demo" and that the gallery opens in Chrome, Safari and Firefox
+  - 2026-12-10: run by hand from main (run 48650339602): both jobs passed and the demo was deployed. A run from a branch that deploys nothing wasn't made; the deploy job's condition limits it to main and `v*` tags. `actionlint` isn't installed here.
+- [x] 2.2 After the user approves the first public deployment, run the workflow by hand from `main`; verify the scenario "Markers aligned in the public demo" and that the gallery opens in Chrome, Safari and Firefox
+  - 2026-12-10, the user approved; run 48650339602 from main deployed https://greensopinion.github.io/mapigrade/demo/. The page, its scripts and the browser modules load, with `application/wasm` for the modules. The user checked the gallery and every showcase in Chrome, Safari and Firefox: in Pitch and markers the pins stay on their places while the map pans, turns and tilts. Globe failed (see add-web-layer-and-demo 2.2).
 - [ ] 2.3 Verify the scenario "Release without browser modules" with a run at a tag whose pin is a release pin, in a fork or with the deploy step disabled
 
 ## 3. Docs

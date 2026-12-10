@@ -18,5 +18,6 @@
 
 - [x] 3.1 Run the test harness's integration tests for polylines, style overlays, feature queries, style properties and attribution with `flutter drive -d chrome`; verify that they pass
   - 2026-12-09, headless Chrome 158 with ChromeDriver 158 on the Mac (`flutter drive -d web-server --browser-name=chrome --headless`, one file per call): `polyline_layer_test`, `style_overlay_test`, `feature_query_test`, `style_properties_test` and `attribution_test` pass. Their tests that run an HTTP server in the app skip on web.
-- [ ] 3.2 Check polylines, overlays, a tap query and attribution by hand in Safari and Firefox on the Mac; record the result in this change
+- [x] 3.2 Check polylines, overlays, a tap query and attribution by hand in Safari and Firefox on the Mac; record the result in this change
+  - 2026-12-10, the user on the reference Mac in Chrome 158, Safari 27.2 and Firefox 162, on the public demo deployed from main (eacc946): in every browser the Polylines showcase draws the routes below the 3D buildings and labels and on top of them; the Style overlay showcase draws the park below the labels and the place icons, and the park toggle and the opacity and icon size sliders change them; a click in Inspect features highlights the feature and lists its properties; every showcase shows its attribution.
 - [x] 3.3 Remove "features not yet on web" from `packages/mapigrade/README.md` and add a CHANGELOG entry for the features on web; verify against the changelog rules
