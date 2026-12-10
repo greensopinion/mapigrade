@@ -10,7 +10,7 @@ It runs on Android, iOS and macOS, and [in desktop browsers](#web).
 
 ## What Mapigrade does
 
-- **The map is part of Flutter's scene.** Flutter draws it with a `Texture` widget, not a platform view. You can place widgets above it, clip it, capture it with `RepaintBoundary.toImage`, and apply effects such as `ColorFiltered` and `ShaderMask` to it.
+- **The map is part of Flutter's scene.** On Android, iOS and macOS, Flutter draws it with a `Texture` widget, not a platform view. You can place widgets above it, clip it, capture it with `RepaintBoundary.toImage`, and apply effects such as `ColorFiltered` and `ShaderMask` to it.
 - **Markers are Flutter widgets that stay on the map while the camera moves.** On a Mac and two iPhones, we measured markers within 0.03 logical pixels of their position in the displayed map frame, in every Flutter frame.
 - **It renders MapLibre styles in 3D:** vector tiles, pitch, terrain and 3D buildings. The map draws polylines among the style's layers, for example below the labels and the buildings.
 - **It renders at or near the display's refresh rate** on the devices we tested. See the [benchmarks](https://github.com/greensopinion/mapigrade/blob/main/docs/benchmarks.md).

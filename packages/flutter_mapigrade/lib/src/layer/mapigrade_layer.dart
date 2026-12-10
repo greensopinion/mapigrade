@@ -32,8 +32,8 @@ final class MapigradeLayer extends StatelessWidget {
   });
 
   /// Whether the layer can create a map in this process: false when the
-  /// package's native library isn't available, for example on web or on an
-  /// Android device with none of the ABIs `arm64-v8a`, `armeabi-v7a` and
+  /// package's native library isn't available, for example on web without
+  /// the browser modules of MapLibre Native FFI or on an Android device with none of the ABIs `arm64-v8a`, `armeabi-v7a` and
   /// `x86_64`. When it is false, place another layer, such as a `TileLayer`,
   /// in place of this one; this layer would report a
   /// [MapigradeCreateException] and draw nothing.

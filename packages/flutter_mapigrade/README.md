@@ -6,12 +6,12 @@
 
 `flutter_mapigrade` is a layer for [`flutter_map`](https://pub.dev/packages/flutter_map) that renders [MapLibre](https://maplibre.org) styles with the GPU into a Flutter `Texture`. It renders through [MapLibre Native FFI](https://github.com/maplibre/maplibre-native-ffi), which uses [mln-rs](https://github.com/maplibre/mln-rs), MapLibre's map renderer written in Rust.
 
-It runs on Android, iOS and macOS.
+It runs on Android, iOS and macOS, and [in desktop browsers](#web).
 
 ## What Mapigrade does
 
 - **It is a `flutter_map` layer.** The camera, the gestures and the other layers are `flutter_map`'s. An app that uses `flutter_map` replaces its `TileLayer` and keeps the rest.
-- **The map is part of Flutter's scene.** Flutter draws it with a `Texture` widget, not a platform view. You can place widgets above it, clip it, capture it with `RepaintBoundary.toImage`, and apply effects such as `ColorFiltered` and `ShaderMask` to it.
+- **The map is part of Flutter's scene.** On Android, iOS and macOS, Flutter draws it with a `Texture` widget, not a platform view. You can place widgets above it, clip it, capture it with `RepaintBoundary.toImage`, and apply effects such as `ColorFiltered` and `ShaderMask` to it.
 - **`flutter_map` layers stay on the map while the camera moves.** The layer draws its children at the camera of the map frame that it displays. On a Mac and two iPhones, we measured an error of 0 logical pixels in every Flutter frame.
 - **It renders MapLibre styles from vector tiles.** The map draws polylines among the style's layers, for example below the labels.
 - **It renders at or near the display's refresh rate** on the devices we tested. See the [benchmarks](https://github.com/greensopinion/mapigrade/blob/main/docs/benchmarks.md).
@@ -33,7 +33,7 @@ It runs on Android, iOS and macOS.
 - [Style properties](#change-style-properties) that change without a style load
 - [Attribution](#show-attribution) of the loaded style
 - [HTTP headers](#set-http-headers) for requests to tile servers
-- [Another layer](#use-another-layer-where-the-map-isnt-supported) where the map isn't supported, such as on web
+- [Another layer](#use-another-layer-where-the-map-isnt-supported) where the map isn't supported, such as on Linux
 - [A tile cache and metrics](#set-the-tile-cache-size-and-read-metrics)
 
 ## Getting started
@@ -349,7 +349,7 @@ FlutterMap(
 )
 ```
 
-- `MapigradeLayer.isSupported` is false on web, on Android below API level 29, and on an Android device with none of the supported ABIs, such as a 32-bit `x86` device.
+- `MapigradeLayer.isSupported` is false on web without the browser modules (see [Web](#web)), on Android below API level 29, and on an Android device with none of the supported ABIs, such as a 32-bit `x86` device.
 - An app for web builds with the package, compiled to JavaScript or to WebAssembly.
 - Where `isSupported` is false, a `MapigradeLayer` reports one `MapigradeCreateException` and draws nothing.
 
@@ -380,11 +380,15 @@ The app calls nothing for any of the following.
 - When a map wakes, it displays the frame from before the sleep, or no frame after the app was in the background, until it has rendered a frame with its tiles loaded, for at most 2 s.
 - A map releases its resources when its layer is removed from the tree. The controller has no `dispose`.
 
+## Web
+
+On web, the map renders into a canvas element of its own, which the layer shows with a platform view, and Flutter draws the layer's children and the layers after it above the map. The browsers, the browser modules of MapLibre Native FFI, the download size, the server and CORS requirements and the differences of header rules, `User-Agent` and the tile cache are those of the `mapigrade` package; see the section "Web" of its [README](https://pub.dev/packages/mapigrade#web). We tested the layer in Chrome on a Mac.
+
 ## Limitations
 
 - No pitch: the layer takes the center, the zoom and the rotation of the `flutter_map` camera. For a map with pitch and 3D terrain, use `MapigradeMap` of the [`mapigrade`](https://pub.dev/packages/mapigrade) package, without `flutter_map`.
 - The map and the layer's children follow a gesture about one Flutter frame behind the `flutter_map` camera.
-- No map on web, Linux or Windows: `MapigradeLayer.isSupported` is false there. We haven't built an app for Linux or Windows.
+- No map on Linux or Windows: `MapigradeLayer.isSupported` is false there. We haven't built an app for Linux or Windows.
 - Feature queries cover rendered features at a position or in a rectangle. The package has no query of a source's features.
 - While the camera moves, a feature query matches labels and icons where MapLibre placed them last, which can differ from where the displayed frame draws them.
 - In an add-to-app host on iOS or macOS that loads Flutter from a framework other than the main bundle's `App.framework`, `asset://` URLs fail.
