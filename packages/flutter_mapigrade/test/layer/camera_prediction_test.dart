@@ -225,4 +225,36 @@ void main() {
       expect(lon2, closeTo(lon, 1e-9));
     }
   });
+
+  group('RefreshIntervalEstimate', () {
+    Duration ms(double value) => Duration(microseconds: (value * 1000).round());
+
+    test('is null before five intervals', () {
+      final estimate = RefreshIntervalEstimate();
+      for (var i = 0; i < 5; ++i) {
+        expect(estimate.record(ms(i * 8.333)), isNull);
+      }
+      expect(estimate.record(ms(5 * 8.333)), closeTo(0.008333, 1e-6));
+    });
+
+    test('is the median interval, ignoring missed frames and pauses', () {
+      final estimate = RefreshIntervalEstimate();
+      var time = 0.0;
+      double? last;
+      for (var i = 0; i < 20; ++i) {
+        // Every fourth frame misses a refresh, and one pause of 2 s.
+        time += i == 10 ? 2000 : (i % 4 == 3 ? 16.667 : 8.333);
+        last = estimate.record(ms(time));
+      }
+      expect(last, closeTo(0.008333, 1e-6));
+    });
+
+    test('a second build in the same frame changes nothing', () {
+      final estimate = RefreshIntervalEstimate();
+      for (var i = 0; i < 6; ++i) {
+        estimate.record(ms(i * 16.667));
+      }
+      expect(estimate.record(ms(5 * 16.667)), closeTo(0.016667, 1e-6));
+    });
+  });
 }
