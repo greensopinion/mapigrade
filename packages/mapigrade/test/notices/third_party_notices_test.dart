@@ -128,7 +128,7 @@ void main() {
 
     expect(names.take(known.length), known);
     expect(known, [
-      for (final name in noticeNames.values)
+      for (final name in noticeNames.values.toSet())
         if (known.contains(name)) name,
     ]);
   });
@@ -168,14 +168,24 @@ void main() {
       expect(entry['pluginClass'], 'MapigradePlugin', reason: platform);
     }
 
+    final web = platforms['web'] as YamlMap;
+    expect(web['pluginClass'], 'MapigradeWebNotices');
+    expect(File(p.join('lib', web['fileName'] as String)).existsSync(), isTrue);
+
     final assets = [
       for (final asset in flutter['assets'] as YamlList)
         '${(asset as YamlMap)['path']} ${asset['platforms'] ?? 'all'}',
     ];
-    expect(assets, [
-      'notices/common/ all',
+    expect(assets.where((a) => a.startsWith('notices/')), [
+      'notices/common/ [android, ios, macos]',
       'notices/darwin/ [ios, macos]',
       'notices/android/ [android]',
     ]);
+    // Web builds list only the notices of the browser modules (design D456
+    // of the add-web-map change).
+    expect(
+      assets.where((a) => !a.startsWith('notices/')),
+      everyElement(allOf(startsWith('assets/web/'), endsWith(' [web]'))),
+    );
   });
 }

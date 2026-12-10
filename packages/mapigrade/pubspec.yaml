@@ -27,8 +27,11 @@ dependencies:
   ffi: ^2.1.4
   flutter:
     sdk: flutter
+  flutter_web_plugins:
+    sdk: flutter
   hooks: ^2.2.0
   latlong2: ^0.10.1
+  web: ^1.1.1
 
 dev_dependencies:
   analyzer: ^14.5.0
@@ -36,6 +39,7 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   path: ^1.9.1
+  stream_channel: ^2.1.4
   yaml: ^3.1.4
 
 flutter:
@@ -58,15 +62,21 @@ flutter:
         sharedDarwinSource: true
         dartPluginClass: MapigradeNotices
         dartFileName: src/notices/third_party_notices.dart
+      # Registers the notices of the browser modules (design D456 of the
+      # add-web-map change).
+      web:
+        pluginClass: MapigradeWebNotices
+        fileName: src/notices/web_notices.dart
 
   # Third-party notices of MapLibre Native FFI, copied by
   # scripts/copy_ffi_notices.sh (design D91 and D93, and D217 of the
   # update-ffi-0-202610-3 change, D227 of the port-ffi-gesture-recognizer
   # change). The darwin and android notices differ between the macOS and iOS
   # builds and the Android build, or are for libraries that only one of them
-  # links.
+  # links. Web builds list the notices of the browser modules in place of these.
   assets:
     - path: notices/common/
+      platforms: [android, ios, macos]
     - path: notices/darwin/
       platforms: [ios, macos]
     - path: notices/android/
@@ -75,18 +85,4 @@ flutter:
     # (design D452 of the add-web-map change). scripts/fetch_web_ffi.sh
     # unpacks them and writes these entries; git ignores the files.
     # BEGIN browser modules
-    - path: assets/web/licenses/
-      platforms: [web]
-    - path: assets/web/webgl/
-      platforms: [web]
-    - path: assets/web/webgl/snippets/maplibre-native-ffi-typescript-web-422a22e80b58369d/js/
-      platforms: [web]
-    - path: assets/web/webgl/snippets/mln-rs-engine-8b6fc1fbf023d084/
-      platforms: [web]
-    - path: assets/web/webgpu/
-      platforms: [web]
-    - path: assets/web/webgpu/snippets/maplibre-native-ffi-typescript-web-422a22e80b58369d/js/
-      platforms: [web]
-    - path: assets/web/webgpu/snippets/mln-rs-engine-8b6fc1fbf023d084/
-      platforms: [web]
     # END browser modules

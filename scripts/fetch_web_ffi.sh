@@ -27,7 +27,9 @@
 # asset directory's files without its subdirectories, so the script writes one
 # web-only asset entry per directory of assets/web/ between the BEGIN and END
 # browser modules lines of packages/mapigrade/pubspec.yaml, and an empty list
-# there when there are no browser modules. Commit pubspec.yaml with the pin.
+# there when there are no browser modules, and writes whether there are any
+# into packages/mapigrade/lib/src/texture/web/browser_modules.dart, which
+# Mapigrade.isSupported reads. Commit both files with the pin.
 #
 # Requires: curl and shasum.
 set -euo pipefail
@@ -51,6 +53,12 @@ pattern = re.compile(r"(    # BEGIN browser modules\n).*?(    # END browser modu
 if not pattern.search(text):
     sys.exit(f"{path} has no BEGIN and END browser modules lines")
 open(path, "w").write(pattern.sub(lambda m: m.group(1) + entries + m.group(2), text))
+dart = os.path.join(package, "lib", "src", "texture", "web", "browser_modules.dart")
+open(dart, "w").write(
+    "// Written by scripts/fetch_web_ffi.sh with the asset entries of pubspec.yaml;\n"
+    "// commit it with the pin.\n\n"
+    "/// Whether the package has the browser modules of its pin.\n"
+    f"const browserModulesBundled = {'true' if dirs else 'false'};\n")
 PY
 }
 

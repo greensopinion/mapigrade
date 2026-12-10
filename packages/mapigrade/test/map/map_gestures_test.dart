@@ -625,16 +625,19 @@ void main() {
     });
 
     test('each platform gets its momentum', () {
-      for (final (platform, model) in [
-        (TargetPlatform.iOS, 0),
-        (TargetPlatform.macOS, 0),
-        (TargetPlatform.android, 1),
+      for (final (platform, web, model) in [
+        (TargetPlatform.iOS, false, 0),
+        (TargetPlatform.macOS, false, 0),
+        (TargetPlatform.android, false, 1),
+        (TargetPlatform.android, true, 0),
+        (TargetPlatform.macOS, true, 0),
       ]) {
         final options = nativeGestureOptions(
           const MapigradeGestures(),
           platform,
+          web: web,
         );
-        expect(options.momentumModel, model, reason: '$platform');
+        expect(options.momentumModel, model, reason: '$platform web: $web');
         expect(options.halfLifeMs, 346);
       }
     });

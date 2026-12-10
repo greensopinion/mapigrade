@@ -18,6 +18,7 @@ const noticeNames = {
   'mln-rs.md': 'mln-rs',
   'rust.md': 'MapLibre Native FFI Rust crates',
   'rust-std.txt': 'Rust standard library',
+  'rust-std.html': 'Rust standard library',
 };
 
 /// The package name of the license entry of the notice file at [key].
@@ -28,12 +29,24 @@ String noticeName(String key) {
       (extension > 0 ? fileName.substring(0, extension) : fileName);
 }
 
+/// The asset key prefix of the notice files of the browser modules, which
+/// `scripts/fetch_web_ffi.sh` writes. `pubspec.yaml` puts them only in web
+/// builds.
+const webNoticeKeyPrefix = 'packages/mapigrade/assets/web/licenses/';
+
 /// The keys of the notice files in [bundle]'s asset manifest.
-Future<List<String>> noticeKeys(AssetBundle bundle) async {
+Future<List<String>> noticeKeys(AssetBundle bundle) =>
+    _assetKeys(bundle, noticeKeyPrefix);
+
+/// The keys of the browser modules' notice files in [bundle]'s asset manifest.
+Future<List<String>> webNoticeKeys(AssetBundle bundle) =>
+    _assetKeys(bundle, webNoticeKeyPrefix);
+
+Future<List<String>> _assetKeys(AssetBundle bundle, String prefix) async {
   final manifest = await AssetManifest.loadFromAssetBundle(bundle);
   return [
     for (final key in manifest.listAssets())
-      if (key.startsWith(noticeKeyPrefix)) key,
+      if (key.startsWith(prefix)) key,
   ];
 }
 
