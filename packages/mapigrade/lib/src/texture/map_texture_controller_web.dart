@@ -4,8 +4,9 @@
 // other platforms: it records each rendered frame with its camera and
 // sequence number, keeps the marker positions of the last frames, owns the
 // camera with its commands and events, and passes input to the gesture
-// recognizer. Polylines, style overlays, feature queries, feature state,
-// style properties and attribution aren't on web yet.
+// recognizer. It keeps the overlays and the feature state across style loads,
+// and answers queries with the last rendered frame (designs D458 to D460 of the
+// add-web-map-features change).
 import 'dart:async';
 import 'dart:convert';
 import 'dart:js_interop';
@@ -14,13 +15,18 @@ import 'dart:typed_data';
 import 'dart:ui';
 import 'dart:ui_web' as ui_web;
 
-import 'package:flutter/foundation.dart' show ValueListenable, ValueNotifier;
+import 'package:flutter/foundation.dart'
+    show ValueListenable, ValueNotifier, visibleForTesting;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart' show AppLifecycleListener, WidgetsBinding;
 import 'package:latlong2/latlong.dart';
 import 'package:web/web.dart' as web;
 
 import 'map_texture_controller.dart';
+import 'overlay/feature_state_store.dart';
+import 'overlay/overlay.dart';
+import 'overlay/overlay_state.dart';
+import 'pending_style_calls.dart';
 import 'web/binding.dart';
 import 'web/web_runtime.dart';
 
@@ -68,6 +74,12 @@ const _eventLoadingFailed = 128;
 const _eventIdle = 256;
 const _eventRenderError = 512;
 const _eventGlyphsError = 2097152;
+const _eventLoadingStarted = 32;
+const _eventTileAction = 32768;
+const _eventSourceChanged = 65536;
+const _eventSpriteRequested = 4194304;
+const _eventSpriteLoaded = 8388608;
+const _eventSpriteError = 16777216;
 const _eventCameraWillChange = 2;
 const _eventCameraDidChange = 8;
 const _mapEventMask =
@@ -75,7 +87,13 @@ const _mapEventMask =
     _eventLoadingFailed |
     _eventIdle |
     _eventRenderError |
-    _eventGlyphsError;
+    _eventGlyphsError |
+    _eventLoadingStarted |
+    _eventTileAction |
+    _eventSourceChanged |
+    _eventSpriteRequested |
+    _eventSpriteLoaded |
+    _eventSpriteError;
 
 // `RuntimeEventType` values.
 const _typeCameraWillChange = 1;
@@ -85,10 +103,26 @@ const _typeLoadingFailed = 7;
 const _typeIdle = 8;
 const _typeRenderError = 9;
 const _typeGlyphsError = 21;
+const _typeLoadingStarted = 5;
+const _typeTileAction = 15;
+const _typeSourceChanged = 16;
+const _typeSpriteRequested = 22;
+const _typeSpriteLoaded = 23;
+const _typeSpriteError = 24;
+
+// `TileOperation.error`.
+const _tileError = 6;
 
 // `RenderResult` values.
 const _resultRendered = 0;
 const _resultFailed = 4;
+
+// `Status` values.
+const _invalidArgument = -1;
+const _invalidState = -2;
+const _cancelled = -6;
+const _targetLost = -8;
+const _notFound = -10;
 
 // `RenderDriverKind.callerGraphicsThread`.
 const _callerGraphicsThread = 2;
@@ -194,6 +228,8 @@ class WebMapTextureController implements MapTextureController {
   final _kept = List<_Frame?>.filled(_keptFrames, null);
   _Frame? _displayed;
   FrameCamera? _newest;
+  // The newest rendered frame; selectNewest() doesn't clear it.
+  FrameCamera? _queryFrame;
   FrameCamera? _selectedFrame;
   FrameCamera? _displayedFrame;
   FrameCamera? _readyFrame;
@@ -383,7 +419,55 @@ class WebMapTextureController implements MapTextureController {
       final message = event.message;
       switch (event.type) {
         case _typeStyleLoaded:
+          // The overlays are installed in the new style before it renders.
+          _styleLoadEvents++;
+          _attributionDirty = true;
+          _signal();
           _events.add(const StyleLoaded());
+        case _typeSourceChanged:
+          // GeoJSON sources of overlays have no attribution, and each update
+          // of their data raises this event.
+          final payload = event.payload;
+          if (payload.kind == 'sourceChanged' &&
+              _overlaySourceKinds[(payload.value!['sourceId']! as JSString)
+                      .toDart] !=
+                  SourceKind.geoJson) {
+            _attributionDirty = true;
+            _signal();
+          }
+        case _typeLoadingStarted:
+          _spritesPending.clear();
+        case _typeSpriteRequested || _typeSpriteLoaded || _typeSpriteError:
+          final payload = event.payload;
+          if (payload.kind == 'sprite') {
+            final id = (payload.value!['id']! as JSString).toDart;
+            if (event.type == _typeSpriteRequested) {
+              _spritesPending.add(id);
+            } else {
+              _spritesPending.remove(id);
+            }
+            _signal();
+          }
+        case _typeTileAction:
+          // A failed tile of an overlay's source is a load failure. The event
+          // has no cause.
+          final payload = event.payload;
+          if (payload.kind != 'tileAction') break;
+          final action = payload.value!;
+          final source = (action['sourceId']! as JSString).toDart;
+          if ((action['operation']! as JSNumber).toDartInt != _tileError ||
+              !_overlaySourceKinds.containsKey(source)) {
+            break;
+          }
+          final tile = action['tileId']! as JSObject;
+          int coordinate(String name) => (tile[name]! as JSNumber).toDartInt;
+          _events.add(
+            LoadingFailed(
+              'Failed to load the tile ${coordinate('canonicalZ')}/'
+              '${coordinate('canonicalX')}/${coordinate('canonicalY')} of the '
+              'source "$source"',
+            ),
+          );
         case _typeLoadingFailed:
           _events.add(
             LoadingFailed(message.isEmpty ? 'map loading failed' : message),
@@ -485,6 +569,7 @@ class WebMapTextureController implements MapTextureController {
     if (_disposed || session == null || !_attached) return;
     _inFlutterFrame = true;
     try {
+      _sync();
       // A frame demanded before a camera's update has completed would render
       // the previous camera.
       if (_redraw && !_asleep && _camerasPending == 0) {
@@ -556,6 +641,8 @@ class WebMapTextureController implements MapTextureController {
     }
     final frame = _record(result);
     _newest = frame;
+    _queryFrame = frame;
+    if (_queries.isNotEmpty) _signal();
     _readyFrame = frame;
     _readyFrames.add(frame);
   }
@@ -879,6 +966,7 @@ class WebMapTextureController implements MapTextureController {
   // the message, so only a refused call is reported here, as the C++ core
   // reports it.
   void _submitStyle(String what, void Function() submit) {
+    _styleCommands++;
     try {
       submit();
     } on Object catch (e) {
@@ -1333,17 +1421,644 @@ class WebMapTextureController implements MapTextureController {
   }
 
   // ---------------------------------------------------------------------
-  // Not on web until the add-web-map-features change.
+  // Overlays, feature state, style calls, queries and attribution (designs
+  // D458 to D460 of the add-web-map-features change): ApplyCommands(),
+  // SyncOverlays(), SyncAttribution() and RunQueries() of the C++ core.
 
-  Never _unsupported(String what) =>
-      throw UnsupportedError('$what is not supported on web yet');
+  final _overlays = OverlayState();
+  final _featureStates = FeatureStateStore();
+  final _styleCalls = PendingStyleCalls();
+
+  // The overlay, feature-state and style calls, applied in call order (D460).
+  final _commands = <void Function()>[];
+  bool _syncScheduled = false;
+
+  // The style loads that the map reported, and the count that the overlays
+  // have seen; the style commands submitted.
+  int _styleLoadEvents = 0;
+  int _styleLoadsSeen = 0;
+  int _styleCommands = 0;
+  final _spritesPending = <String>{};
+  Map<String, SourceKind> _overlaySourceKinds = const {};
+
+  // The style's lists that the overlays' plan reads.
+  int _styleListsRequest = 0;
+  bool _styleListsPending = false;
+  int _styleListsStyleCommands = 0;
+  int _styleListsStyleLoads = 0;
+  List<StyleLayer>? _listedLayers;
+  Set<String>? _listedSources;
+  String? _styleListsError;
+
+  final _rejections = <_Rejection>[];
+  final _imageChecks = <({String id, bool inStyle, int styleLoads})>[];
+
+  bool _attributionDirty = false;
+  bool _attributionPending = false;
+  List<String>? _listedAttribution;
+  List<String> _emittedAttribution = const [];
+
+  // FeatureStateFence of the C++ core: a query waits until a rendered frame
+  // includes every feature-state call made before it.
+  int _stateQueued = 0;
+  int _stateQueuedBeforeQueries = 0;
+  int _stateApplied = 0;
+  int _stateSubmitted = 0;
+  int _stateCompleted = 0;
+  int _stateGeneration = 0;
+
+  final _queries = <_Query>[];
+  Future<void> _queryChain = Future.value();
+
+  /// The overlay sources that the map added to the style.
+  @visibleForTesting
+  int overlaySourceAddsForTesting = 0;
+
+  /// The IDs of the style's layers, from bottom to top.
+  @visibleForTesting
+  Future<List<String>> styleLayerIdsForTesting() async => [
+    for (final layer in (await _map.listStyleLayers().toDart).toDart) layer.id,
+  ];
+
+  void _enqueue(void Function() command) {
+    _commands.add(command);
+    _signal();
+  }
+
+  void _signal() {
+    if (_syncScheduled || _disposed) return;
+    _syncScheduled = true;
+    scheduleMicrotask(_sync);
+  }
+
+  void _sync() {
+    _syncScheduled = false;
+    if (_disposed) return;
+    while (_commands.isNotEmpty) {
+      final commands = [..._commands];
+      _commands.clear();
+      for (final command in commands) {
+        command();
+      }
+    }
+    _syncOverlays();
+    _syncAttribution();
+    _runQueries();
+  }
+
+  static String _statusMessage(String what, int status, String detail) =>
+      '$what failed with status $status${detail.isEmpty ? '' : ': $detail'}';
+
+  void _overlayCommand(List<OverlayOp> Function() apply) => _enqueue(() {
+    for (final op in apply()) {
+      _perform(op);
+    }
+    _overlaySourceKinds = _overlays.sourceKinds();
+  });
+
+  void _syncOverlays() {
+    if (_styleLoadEvents != _styleLoadsSeen) {
+      _styleLoadsSeen = _styleLoadEvents;
+      _overlays.styleLoaded();
+      // The style load removed every feature's state.
+      _restoreFeatureStates();
+    }
+    _overlays.setSpritesSettled(_spritesPending.isEmpty);
+    // Before the style's lists, which the map completed after the rejected
+    // operations.
+    final rejections = [..._rejections];
+    _rejections.clear();
+    for (final rejection in rejections) {
+      if (rejection.styleLoads != _styleLoadsSeen) continue;
+      if (!rejection.blocks ||
+          _overlays.rejected(
+            rejection.overlayId,
+            rejection.itemId,
+            rejection.version,
+          )) {
+        _overlayFailed(
+          OverlayFailure.rejected,
+          rejection.itemId,
+          rejection.message,
+        );
+      }
+    }
+    final checks = [..._imageChecks];
+    _imageChecks.clear();
+    for (final check in checks) {
+      if (check.styleLoads != _styleLoadsSeen) continue;
+      _overlays.imageChecked(check.id, check.inStyle);
+    }
+    final layers = _listedLayers;
+    final sources = _listedSources;
+    final error = _styleListsError;
+    if (_styleListsPending &&
+        (error != null || (layers != null && sources != null))) {
+      _styleListsPending = false;
+      if (_styleListsStyleCommands != _styleCommands ||
+          _styleListsStyleLoads != _styleLoadsSeen) {
+        _overlays.markDirty();
+      } else if (error != null) {
+        _report(error);
+      } else {
+        for (final op in _overlays.plan(StyleSnapshot(layers!, sources!)).ops) {
+          _perform(op);
+        }
+      }
+    }
+    for (final id in _overlays.takeImagesToCheck()) {
+      _requestImageCheck(id);
+    }
+    if (!_styleListsPending && _overlays.needsStyleLists) {
+      _overlays.styleListsRequested();
+      _requestStyleLists();
+    }
+  }
+
+  void _requestStyleLists() {
+    final request = ++_styleListsRequest;
+    _listedLayers = null;
+    _listedSources = null;
+    _styleListsError = null;
+    void failed(String what, int status, String message) {
+      if (request != _styleListsRequest) return;
+      _styleListsError = _statusMessage(what, status, message);
+      _signal();
+    }
+
+    final JSPromise<JSArray<StyleLayerInfoJs>> layers;
+    final JSPromise<JSArray<StyleSourceInfoJs>> sources;
+    try {
+      layers = _map.listStyleLayers();
+      sources = _map.listStyleSources();
+    } on Object catch (e) {
+      _report('mln_map_list_style_layers: $e');
+      return;
+    }
+    settle(layers, (list) {
+      if (request != _styleListsRequest) return;
+      _listedLayers = [
+        for (final layer in list.toDart) StyleLayer(layer.id, layer.type),
+      ];
+      _signal();
+    }, (status, message) => failed('mln_map_list_style_layers', status, message));
+    settle(sources, (list) {
+      if (request != _styleListsRequest) return;
+      _listedSources = {for (final source in list.toDart) source.id};
+      _signal();
+    }, (status, message) => failed('mln_map_list_style_sources', status, message));
+    _styleListsPending = true;
+    _styleListsStyleCommands = _styleCommands;
+    _styleListsStyleLoads = _styleLoadsSeen;
+  }
+
+  void _requestImageCheck(String id) {
+    final loads = _styleLoadsSeen;
+    void checked(bool inStyle) {
+      _imageChecks.add((id: id, inStyle: inStyle, styleLoads: loads));
+      _signal();
+    }
+
+    try {
+      // A lookup that fails, as while a style loads, finds no image: the
+      // style load that follows looks it up again.
+      settle(
+        _map.getStyleImage(id),
+        (image) => checked(image != null && !image.isUndefinedOrNull),
+        (_, _) => checked(false),
+      );
+    } on Object {
+      checked(false);
+    }
+  }
+
+  static String _failureMessage(OverlayFailure failure, String id) =>
+      switch (failure) {
+        OverlayFailure.idConflict =>
+          'the style has a source, layer or image "$id", which an overlay '
+              'also has',
+        OverlayFailure.sourceMissing =>
+          'a layer of an overlay names the source "$id", which neither the '
+              'style nor an overlay has',
+        OverlayFailure.anchorMissing =>
+          'the style has no layer "$id" to place an overlay below',
+        OverlayFailure.rejected => '',
+      };
+
+  void _overlayFailed(OverlayFailure failure, String id, String message) {
+    if (!_disposed) _events.add(OverlayFailed(failure.index, id, message));
+  }
+
+  // PerformOverlayOp() of the C++ core.
+  void _perform(OverlayOp op) {
+    final loads = _styleLoadsSeen;
+    // A call whose failure rejects the overlay.
+    void submit(
+      String what,
+      bool blocks,
+      JSPromise<CommandCompletionJs> Function() call,
+    ) {
+      // Data and properties of a source or layer that a style load removed
+      // complete with notFound.
+      final ignoreNotFound =
+          op.kind == OverlayOpKind.setSourceData ||
+          op.kind == OverlayOpKind.setLayerProperty;
+      void reject(String message) {
+        _rejections.add(
+          _Rejection(op.overlayId, op.id, op.version, loads, message, blocks),
+        );
+        _signal();
+      }
+
+      final JSPromise<CommandCompletionJs> promise;
+      try {
+        promise = call();
+      } on Object catch (e) {
+        reject(_statusMessage('$what (${op.id})', _invalidArgument, '$e'));
+        return;
+      }
+      settle(promise, (_) {}, (status, message) {
+        // A command that a later one replaced completes with cancelled, and
+        // one that runs while a style loads with invalidState; the overlays
+        // are installed in the style that loads.
+        if (status == _cancelled ||
+            status == _invalidState ||
+            (ignoreNotFound && status == _notFound)) {
+          return;
+        }
+        reject(_statusMessage('$what (${op.id})', status, message));
+      });
+    }
+
+    // A call whose failure is a render error.
+    void call(
+      String what,
+      bool ignoreNotFound,
+      JSPromise<CommandCompletionJs> Function() call,
+    ) {
+      final JSPromise<CommandCompletionJs> promise;
+      try {
+        promise = call();
+      } on Object catch (e) {
+        _report('$what (${op.id}): $e');
+        return;
+      }
+      settle(promise, (_) {}, (status, message) {
+        if (status == _cancelled || (ignoreNotFound && status == _notFound)) {
+          return;
+        }
+        _report(_statusMessage('$what (${op.id})', status, message));
+      });
+    }
+
+    switch (op.kind) {
+      case OverlayOpKind.removeLayer:
+        call(
+          'mln_map_remove_style_layer',
+          true,
+          () => _map.removeStyleLayer(op.id),
+        );
+      case OverlayOpKind.removeSource:
+        call(
+          'mln_map_remove_style_source',
+          true,
+          () => _map.removeStyleSource(op.id),
+        );
+        _attributionDirty = true;
+      case OverlayOpKind.removeImage:
+        call(
+          'mln_map_remove_style_image',
+          true,
+          () => _map.removeStyleImage(op.id),
+        );
+      case OverlayOpKind.report:
+        _overlayFailed(op.failure, op.id, _failureMessage(op.failure, op.id));
+      case OverlayOpKind.setImage:
+        final image = op.image!;
+        submit('mln_map_set_style_image', true, () {
+          final pixels = JSObject()
+            ..['width'] = image.width.toJS
+            ..['height'] = image.height.toJS
+            ..['stride'] = (image.width * 4).toJS
+            ..['pixels'] = image.pixels.toJS;
+          final options = JSObject()
+            ..['pixelRatio'] = image.pixelRatio.toJS
+            ..['sdf'] = image.sdf.toJS;
+          return _map.setStyleImage(op.id, pixels, options);
+        });
+      case OverlayOpKind.addSource:
+        overlaySourceAddsForTesting++;
+        submit(
+          'mln_map_add_style_source_json',
+          true,
+          () => _map.addStyleSourceJson(
+            op.id,
+            resolveStyleAssets(jsonDecode(op.json)).jsify(),
+          ),
+        );
+        _attributionDirty = true;
+      // The library prepares the data in the background, after the commands
+      // that follow.
+      case OverlayOpKind.setSourceData:
+        submit(
+          'mln_map_set_geo_json_source_data',
+          false,
+          () => _map.setGeoJsonSourceData(
+            op.id,
+            parseJson(utf8.decode(op.data!)),
+          ),
+        );
+      case OverlayOpKind.restoreFeatureState:
+        _restoreFeatureStates(op.id);
+      case OverlayOpKind.addLayer:
+        submit(
+          'mln_map_add_style_layer_json',
+          true,
+          () => _map.addStyleLayerJson(parseJson(op.json), op.before),
+        );
+      case OverlayOpKind.moveLayer:
+        call(
+          'mln_map_move_style_layer',
+          false,
+          () => _map.moveStyleLayer(op.id, op.before),
+        );
+      case OverlayOpKind.setLayerProperty:
+        submit(
+          'mln_map_set_style_layer_property',
+          true,
+          () => _map.setStyleLayerProperty(op.id, op.name, parseJson(op.json)),
+        );
+    }
+  }
+
+  void _syncAttribution() {
+    final listed = _listedAttribution;
+    if (listed != null) {
+      _listedAttribution = null;
+      if (!_sameStrings(listed, _emittedAttribution)) {
+        _emittedAttribution = listed;
+        _attribution.value = List.unmodifiable(listed);
+      }
+    }
+    if (_attributionPending || !_attributionDirty) return;
+    _attributionDirty = false;
+    final JSPromise<JSArray<StyleSourceInfoJs>> sources;
+    try {
+      sources = _map.listStyleSources();
+    } on Object {
+      return;
+    }
+    _attributionPending = true;
+    settle(
+      sources,
+      (list) {
+        _attributionPending = false;
+        _listedAttribution = [
+          for (final source in list.toDart)
+            if (source.attribution.isNotEmpty) source.attribution,
+        ];
+        _signal();
+      },
+      // A failed list, as while a style loads, changes nothing: the style
+      // load that follows lists again.
+      (_, _) {
+        _attributionPending = false;
+        _signal();
+      },
+    );
+  }
+
+  static bool _sameStrings(List<String> a, List<String> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; ++i) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
+  static JSObject _selector(
+    String sourceId,
+    String? sourceLayerId,
+    String? featureId,
+    String? key,
+  ) {
+    final selector = JSObject()..['sourceId'] = sourceId.toJS;
+    if (sourceLayerId != null) selector['sourceLayerId'] = sourceLayerId.toJS;
+    // The map compares feature IDs as text, so a string names a numeric ID
+    // too.
+    if (featureId != null) {
+      selector['featureId'] = JSObject()
+        ..['kind'] = 'stringValue'.toJS
+        ..['value'] = featureId.toJS;
+    }
+    if (key != null) selector['stateKey'] = key.toJS;
+    return selector;
+  }
+
+  // SubmitFeatureState() of the C++ core: sets [state], or removes the state
+  // that the selector selects when it is null. A restore ignores notFound.
+  bool _submitFeatureState(
+    FeatureKey feature, {
+    String? key,
+    String? state,
+    bool restore = false,
+    bool wholeSource = false,
+  }) {
+    final what = state != null
+        ? 'mln_map_set_feature_state'
+        : 'mln_map_remove_feature_state';
+    final selector = _selector(
+      feature.sourceId,
+      feature.sourceLayerId.isEmpty ? null : feature.sourceLayerId,
+      wholeSource ? null : feature.featureId,
+      key,
+    );
+    final JSPromise<CommandCompletionJs> promise;
+    try {
+      promise = state != null
+          ? _map.setFeatureState(selector, parseJson(state))
+          : _map.removeFeatureState(selector);
+    } on Object catch (e) {
+      _report('$what: $e');
+      return false;
+    }
+    _stateSubmitted++;
+    settle(
+      promise,
+      (completion) {
+        final generation = bigIntToInt(completion.renderUpdateGeneration);
+        if (generation > _stateGeneration) _stateGeneration = generation;
+        _stateCompleted++;
+        _signal();
+      },
+      (status, message) {
+        if (!restore || status != _notFound) {
+          _report(_statusMessage(what, status, message));
+        }
+        _stateCompleted++;
+        _signal();
+      },
+    );
+    return true;
+  }
+
+  void _restoreFeatureStates([String? sourceId]) {
+    for (final (feature, state) in _featureStates.entries()) {
+      if (sourceId != null && feature.sourceId != sourceId) continue;
+      _submitFeatureState(feature, state: state, restore: true);
+    }
+  }
+
+  // RunQueries() of the C++ core, with the matrix of the last rendered frame.
+  void _runQueries() {
+    if (_queries.isEmpty) return;
+    final session = _session;
+    // While the map sleeps, queries wait like renders.
+    if (session != null && _asleep) return;
+    final frame = _queryFrame;
+    if (session != null && frame != null) {
+      final mayRun =
+          _stateApplied >= _stateQueuedBeforeQueries &&
+          _stateCompleted >= _stateSubmitted &&
+          frame.view!.mapUpdateGeneration >= _stateGeneration;
+      if (!mayRun) return;
+    }
+    final queries = [..._queries];
+    _queries.clear();
+    if (session == null || frame == null) {
+      for (final query in queries) {
+        query.result.complete(const []);
+      }
+      return;
+    }
+    for (final query in queries) {
+      final layerIds = query.layerIds;
+      if (layerIds != null && layerIds.isEmpty) {
+        query.result.complete(const []);
+        continue;
+      }
+      final box = _screenBounds(frame, query.corners);
+      if (box == null) {
+        query.result.complete(const []);
+        continue;
+      }
+      final geometry = JSObject()
+        ..['kind'] = 'box'.toJS
+        ..['value'] = {
+          'min': {'x': box.left, 'y': box.top},
+          'max': {'x': box.right, 'y': box.bottom},
+        }.jsify();
+      final options = JSObject();
+      final JSPromise<JSArray<JSObject>> promise;
+      try {
+        if (layerIds != null) {
+          options['layerIds'] = [for (final id in layerIds) id.toJS].toJS;
+        }
+        if (query.filterJson case final filter?) {
+          options['filter'] = parseJson(filter);
+        }
+        promise = session.queryRenderedFeatures(geometry, options);
+      } on Object catch (e) {
+        query.result.completeError(MapTextureException('$e'));
+        continue;
+      }
+      settle(
+        promise,
+        (features) => query.result.complete(_queryResult(features)),
+        (status, message) {
+          if (status == _targetLost || status == _invalidState) {
+            query.result.complete(const []);
+          } else {
+            query.result.completeError(
+              MapTextureException(
+                message.isEmpty
+                    ? _statusMessage('the query', status, '')
+                    : message,
+              ),
+            );
+          }
+        },
+      );
+    }
+  }
+
+  // QueryResultJson() of the C++ core.
+  static List<Map<String, Object?>> _queryResult(JSArray<JSObject> features) {
+    final decoded = jsonDecode(stringifyJson(features) ?? '[]') as List;
+    return [
+      for (final feature in decoded.cast<Map<String, Object?>>())
+        {
+          'feature': feature['feature'],
+          'source': _nonEmpty(feature['sourceId']),
+          'sourceLayer': _nonEmpty(feature['sourceLayerId']),
+          'state': feature['state'] ?? const <String, Object?>{},
+        },
+    ];
+  }
+
+  static Object? _nonEmpty(Object? value) =>
+      value is String && value.isEmpty ? null : value;
+
+  // MatrixScreenBounds() of the C++ core: the logical box that contains the
+  // corners in the frame, or null when a corner is behind the camera.
+  static Rect? _screenBounds(FrameCamera frame, List<Offset> corners) {
+    final m = frame.view!.matrix;
+    final width = frame.physicalSize.width / frame.scaleFactor;
+    final height = frame.physicalSize.height / frame.scaleFactor;
+    final centerX = (frame.camera.longitude + 180) / 360;
+    Rect? box;
+    for (final corner in corners) {
+      var dx = corner.dx - centerX;
+      dx -= dx.roundToDouble();
+      final x = centerX + dx;
+      final clipX = m[0] * x + m[4] * corner.dy + m[12];
+      final clipY = m[1] * x + m[5] * corner.dy + m[13];
+      final clipW = m[3] * x + m[7] * corner.dy + m[15];
+      if (!(clipW > 0)) return null;
+      final p = Offset(
+        (clipX / clipW + 1) / 2 * width,
+        (1 - clipY / clipW) / 2 * height,
+      );
+      box = box == null
+          ? Rect.fromPoints(p, p)
+          : box.expandToInclude(Rect.fromPoints(p, p));
+    }
+    return box;
+  }
 
   @override
   Future<List<Map<String, Object?>>> queryRenderedFeatures(
     List<Offset> worldCorners, {
     List<String>? layerIds,
     String? filterJson,
-  }) => _unsupported('queryRenderedFeatures');
+  }) {
+    if (_disposed) return Future.error(const MapTextureDisposedException());
+    if (worldCorners.length != 4) {
+      throw ArgumentError.value(worldCorners, 'worldCorners', 'needs 4 points');
+    }
+    if (worldCorners.any((c) => !c.dx.isFinite || !c.dy.isFinite)) {
+      return Future.error(
+        const MapTextureException('native call failed with status -2'),
+      );
+    }
+    final query = _Query(List.of(worldCorners), layerIds, filterJson);
+    _queries.add(query);
+    _stateQueuedBeforeQueries = _stateQueued;
+    _signal();
+    // Queries complete in the order of the calls.
+    final result = Completer<List<Map<String, Object?>>>();
+    _queryChain = _queryChain.then(
+      (_) => query.result.future.then(
+        result.complete,
+        onError: result.completeError,
+      ),
+    );
+    return result.future;
+  }
+
+  static const _invalidArgumentStatus = MapTextureException(
+    'native call failed with status -2',
+  );
 
   @override
   void setFeatureState({
@@ -1351,7 +2066,17 @@ class WebMapTextureController implements MapTextureController {
     String? sourceLayerId,
     required String featureId,
     required String stateJson,
-  }) => _unsupported('setFeatureState');
+  }) {
+    _checkNotDisposed();
+    if (sourceId.isEmpty) throw _invalidArgumentStatus;
+    _stateQueued++;
+    _enqueue(() {
+      _stateApplied++;
+      final feature = FeatureKey(sourceId, sourceLayerId ?? '', featureId);
+      if (!_submitFeatureState(feature, state: stateJson)) return;
+      _featureStates.set(feature, stateJson);
+    });
+  }
 
   @override
   void removeFeatureState({
@@ -1359,7 +2084,25 @@ class WebMapTextureController implements MapTextureController {
     String? sourceLayerId,
     String? featureId,
     String? key,
-  }) => _unsupported('removeFeatureState');
+  }) {
+    _checkNotDisposed();
+    if (sourceId.isEmpty || (key != null && featureId == null)) {
+      throw _invalidArgumentStatus;
+    }
+    _stateQueued++;
+    _enqueue(() {
+      _stateApplied++;
+      final feature = FeatureKey(sourceId, sourceLayerId ?? '', featureId ?? '');
+      if (!_submitFeatureState(
+        feature,
+        key: key,
+        wholeSource: featureId == null,
+      )) {
+        return;
+      }
+      _featureStates.remove(sourceId, sourceLayerId, featureId, key);
+    });
+  }
 
   @override
   Future<void> setStyleProperty(
@@ -1367,14 +2110,74 @@ class WebMapTextureController implements MapTextureController {
     String? layerId,
     required String name,
     required String valueJson,
-  }) => _unsupported('setStyleProperty');
+  }) => _styleCall(target, layerId, name, valueJson);
 
   @override
   Future<Object?> styleProperty(
     StyleTarget target, {
     String? layerId,
     String? name,
-  }) => _unsupported('styleProperty');
+  }) => _styleCall(target, layerId, name, null);
+
+  // ApplyStyleCommand() of the C++ core: a set when [valueJson] isn't null.
+  Future<Object?> _styleCall(
+    StyleTarget target,
+    String? layerId,
+    String? name,
+    String? valueJson,
+  ) {
+    if (_disposed) return Future.error(const MapTextureDisposedException());
+    final valid = switch (target) {
+      StyleTarget.root => name != null,
+      StyleTarget.layer => layerId != null && name != null,
+      StyleTarget.globalState => valueJson == null || name != null,
+    };
+    if (!valid) return Future.error(_invalidArgumentStatus);
+    final (id, result) = _styleCalls.add();
+    final set = valueJson != null;
+    _enqueue(() {
+      final JSPromise<JSAny?> promise;
+      try {
+        final value = set ? parseJson(valueJson) : null;
+        promise = switch (target) {
+          StyleTarget.root =>
+            set
+                ? _map.setStyleRootProperty(name!, value)
+                : _map.getStyleRootProperty(name!),
+          StyleTarget.layer =>
+            set
+                ? _map.setStyleLayerProperty(layerId!, name!, value)
+                : _map.getStyleLayerProperty(layerId!, name!),
+          StyleTarget.globalState =>
+            set
+                ? _map.setGlobalStateProperty(name!, value)
+                : _map.getGlobalState(),
+        };
+      } on Object catch (e) {
+        _styleCalls.complete(id, _invalidArgument, '$e');
+        return;
+      }
+      settle(
+        promise,
+        (value) {
+          _styleCalls.complete(
+            id,
+            0,
+            set || value == null || value.isUndefinedOrNull
+                ? null
+                : stringifyJson(value),
+          );
+          if (set) _signal();
+        },
+        (status, message) => _styleCalls.complete(
+          id,
+          status,
+          message.isEmpty ? _statusMessage('the style call', status, '') : message,
+        ),
+      );
+    });
+    return result;
+  }
 
   @override
   void setOverlaySource(
@@ -1383,11 +2186,27 @@ class WebMapTextureController implements MapTextureController {
     required String sourceJson,
     required bool geoJson,
     Uint8List? data,
-  }) => _unsupported('setOverlaySource');
+  }) {
+    _checkNotDisposed();
+    final invalid = invalidOverlaySource(sourceId, geoJson, sourceJson, data);
+    if (invalid != null) throw MapTextureException(invalid);
+    final copy = data == null ? null : Uint8List.fromList(data);
+    _overlayCommand(
+      () => _overlays.setSource(
+        overlayId,
+        sourceId,
+        geoJson ? SourceKind.geoJson : SourceKind.json,
+        sourceJson,
+        copy,
+      ),
+    );
+  }
 
   @override
-  void removeOverlaySource(int overlayId, String sourceId) =>
-      _unsupported('removeOverlaySource');
+  void removeOverlaySource(int overlayId, String sourceId) {
+    _checkNotDisposed();
+    _overlayCommand(() => _overlays.removeSource(overlayId, sourceId));
+  }
 
   @override
   void setOverlayLayers(
@@ -1397,7 +2216,19 @@ class WebMapTextureController implements MapTextureController {
     String? belowLayerId,
     required int orderChild,
     required int orderSeq,
-  }) => _unsupported('setOverlayLayers');
+  }) {
+    _checkNotDisposed();
+    final parsed = overlayLayersOf(layersJson, placementKind, belowLayerId);
+    if (parsed == null) throw _invalidArgumentStatus;
+    _overlayCommand(
+      () => _overlays.setLayers(
+        overlayId,
+        parsed.layers,
+        parsed.placement,
+        OrderKey(orderChild, orderSeq),
+      ),
+    );
+  }
 
   @override
   void setOverlayLayerProperties(
@@ -1405,7 +2236,19 @@ class WebMapTextureController implements MapTextureController {
     String layerId, {
     required String layerJson,
     required String propertiesJson,
-  }) => _unsupported('setOverlayLayerProperties');
+  }) {
+    _checkNotDisposed();
+    final properties = overlayLayerPropertiesOf(propertiesJson);
+    if (properties == null) throw _invalidArgumentStatus;
+    _overlayCommand(
+      () => _overlays.setLayerProperties(
+        overlayId,
+        layerId,
+        layerJson,
+        properties,
+      ),
+    );
+  }
 
   @override
   void setOverlayImage(
@@ -1416,20 +2259,44 @@ class WebMapTextureController implements MapTextureController {
     required int height,
     required double pixelRatio,
     required bool sdf,
-  }) => _unsupported('setOverlayImage');
+  }) {
+    _checkNotDisposed();
+    if (imageId.isEmpty ||
+        !validOverlayImage(pixels, width, height, pixelRatio)) {
+      throw _invalidArgumentStatus;
+    }
+    final image = OverlayImage(
+      pixels: Uint8List.fromList(pixels),
+      width: width,
+      height: height,
+      pixelRatio: pixelRatio,
+      sdf: sdf,
+    );
+    _overlayCommand(() => _overlays.setImage(overlayId, imageId, image));
+  }
 
   @override
-  void removeOverlayImage(int overlayId, String imageId) =>
-      _unsupported('removeOverlayImage');
+  void removeOverlayImage(int overlayId, String imageId) {
+    _checkNotDisposed();
+    _overlayCommand(() => _overlays.removeImage(overlayId, imageId));
+  }
 
   @override
-  void removeOverlay(int overlayId) => _unsupported('removeOverlay');
+  void removeOverlay(int overlayId) {
+    _checkNotDisposed();
+    _overlayCommand(() => _overlays.remove(overlayId));
+  }
 
   @override
   void dispose() {
     if (_disposed) return;
     _disposed = true;
     _settleTimer?.cancel();
+    for (final query in _queries) {
+      query.result.completeError(StateError('the map was disposed'));
+    }
+    _queries.clear();
+    _styleCalls.failAll(StateError('the map was disposed'));
     _lifecycle?.dispose();
     try {
       _recognizer?.release();
@@ -1458,4 +2325,34 @@ class WebMapTextureController implements MapTextureController {
     _readyFrames.close();
     _attribution.dispose();
   }
+}
+
+// A rejection of an overlay operation (OverlayRejection of the C++ core).
+final class _Rejection {
+  _Rejection(
+    this.overlayId,
+    this.itemId,
+    this.version,
+    this.styleLoads,
+    this.message,
+    this.blocks,
+  );
+
+  final int overlayId;
+  final String itemId;
+  final int version;
+  final int styleLoads;
+  final String message;
+  // Whether the rejection keeps the overlay out of the style until it
+  // changes; a rejected GeoJSON update doesn't.
+  final bool blocks;
+}
+
+final class _Query {
+  _Query(this.corners, this.layerIds, this.filterJson);
+
+  final List<Offset> corners;
+  final List<String>? layerIds;
+  final String? filterJson;
+  final result = Completer<List<Map<String, Object?>>>();
 }
