@@ -4,9 +4,11 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 import 'map_texture_controller.dart';
+import 'platform_view.dart'
+    if (dart.library.js_interop) 'platform_view_web.dart';
 
 /// Displays the map of [controller] in a `Texture` widget that fills the
-/// available space.
+/// available space, or on web in a platform view of the map's canvas element.
 ///
 /// The widget sends its logical size and the device pixel ratio to the
 /// controller, so the map renders one pixel per physical pixel, and the
@@ -118,7 +120,8 @@ class _MapTextureViewState extends State<MapTextureView> {
         if (size.isFinite && !size.isEmpty && !controller.isDisposed) {
           controller.resize(size, pixelRatio);
         }
-        return Texture(textureId: controller.textureIds[slot]);
+        return platformMapView(controller) ??
+            Texture(textureId: controller.textureIds[slot]);
       },
     );
   }

@@ -46,13 +46,14 @@ const int gesturePointerAllowTapDrag = 2;
 const double wheelDetentPixels = 20;
 
 /// The recognizer's options for [gestures] on [platform] (design D240): on
-/// iOS and macOS friction with a half-life of 346 ms, as UIScrollView's
+/// iOS, macOS and [web] friction with a half-life of 346 ms, as UIScrollView's
 /// normal deceleration, and on Android the curve model with Android's fling
 /// defaults.
 NativeGestureOptions nativeGestureOptions(
   MapigradeGestures gestures,
-  TargetPlatform platform,
-) => NativeGestureOptions(
+  TargetPlatform platform, {
+  bool web = kIsWeb,
+}) => NativeGestureOptions(
   pan: gestures.pan,
   zoom: gestures.zoom,
   rotate: gestures.rotate,
@@ -61,7 +62,7 @@ NativeGestureOptions nativeGestureOptions(
   snapToNorth: gestures.snapToNorth,
   doubleTapZoom: gestures.doubleTapZoom && gestures.zoom ? 1 : 0,
   twoFingerTapZoom: gestures.twoFingerTapZoom && gestures.zoom ? -1 : 0,
-  momentumModel: platform == TargetPlatform.android ? 1 : 0,
+  momentumModel: platform == TargetPlatform.android && !web ? 1 : 0,
   halfLifeMs: 346,
 );
 

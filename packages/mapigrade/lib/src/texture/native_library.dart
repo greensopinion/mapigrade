@@ -9,6 +9,7 @@ bool? nativeLibraryAvailableOverride;
 /// bindings resolve. On Android the plugin loads and initializes the library
 /// from API level 29 when the APK has it for the device's ABIs; on macOS and
 /// iOS it is linked into the app.
-/// Always false on web.
+/// On web, whether the package has browser modules and the browser has WebGPU
+/// or WebGL2.
 bool get nativeLibraryAvailable =>
     nativeLibraryAvailableOverride ?? platform.nativeLibraryAvailable;
