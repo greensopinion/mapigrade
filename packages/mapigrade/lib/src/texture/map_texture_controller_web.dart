@@ -706,6 +706,7 @@ class WebMapTextureController implements MapTextureController {
         clipDepthRange: projection.clipDepthRange,
         cameraSource: NativeCameraSource.values[_cameraSource.clamp(0, 2)],
         mapUpdateGeneration: generation,
+        globe: projection.globe,
       ),
     );
     _lastView = view;
@@ -728,9 +729,11 @@ class WebMapTextureController implements MapTextureController {
             .pixelsForLatLngs([for (final c in coordinates) _latLngJs(c)].toJS)
             .toDart;
         final out = Float64List(3 * coordinates.length);
+        final globe = frame.camera.view!.globe;
         for (var i = 0; i < coordinates.length; ++i) {
-          out[3 * i] = points[i].x;
-          out[3 * i + 1] = points[i].y;
+          final hidden = globe && _occluded(projection, coordinates[i]);
+          out[3 * i] = hidden ? double.nan : points[i].x;
+          out[3 * i + 1] = hidden ? double.nan : points[i].y;
           out[3 * i + 2] = _elevation(projection, coordinates[i]);
         }
         frame.positions[list] = (points: out, version: value.version);
@@ -742,6 +745,10 @@ class WebMapTextureController implements MapTextureController {
 
   static JSObject _latLngJs(LatLng c) =>
       {'latitude': c.latitude, 'longitude': c.longitude}.jsify()! as JSObject;
+
+  // Design D434 of the globe-markers change.
+  static bool _occluded(MapProjectionJs projection, LatLng coordinate) =>
+      projection.isLocationOccluded(_latLngJs(coordinate));
 
   static double _elevation(MapProjectionJs projection, LatLng coordinate) {
     try {
@@ -1387,9 +1394,11 @@ class WebMapTextureController implements MapTextureController {
     if (projection == null) return null;
     try {
       final point = projection.pixelForLatLng(_latLngJs(coordinate));
+      final hidden =
+          frame!.camera.view!.globe && _occluded(projection, coordinate);
       return (
-        x: point.x,
-        y: point.y,
+        x: hidden ? double.nan : point.x,
+        y: hidden ? double.nan : point.y,
         elevation: _elevation(projection, coordinate),
       );
     } on Object {
@@ -1407,6 +1416,12 @@ class WebMapTextureController implements MapTextureController {
       final coordinate = projection.latLngForPixel(
         {'x': position.dx, 'y': position.dy}.jsify()! as JSObject,
       );
+      // Outside a globe, the projection gives a coordinate on its edge
+      // (design D436 of the globe-markers change).
+      if (frame!.camera.view!.globe) {
+        final back = projection.pixelForLatLng(coordinate);
+        if ((Offset(back.x, back.y) - position).distance > 1) return null;
+      }
       return LatLng(coordinate.latitude, coordinate.longitude);
     } on Object {
       return null;

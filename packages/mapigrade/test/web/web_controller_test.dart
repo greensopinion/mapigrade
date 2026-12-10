@@ -338,6 +338,41 @@ void main() {
     }
   });
 
+  testWidgets('on a globe, the globe hides a marker on its far side', (
+    tester,
+  ) async {
+    const front = LatLng(0, 0), back = LatLng(0, 180);
+    final (map, _) = await _loadedMap(
+      tester,
+      initialCamera: const NativeCamera(
+        fields: 1 | 2,
+        latitude: 0,
+        longitude: 0,
+        zoom: 1,
+      ),
+      style:
+          '{"version":8,"projection":{"type":"globe"},"sources":{},'
+          '"layers":[{"id":"background","type":"background"}]}',
+    );
+    map.setMarkers(1, [front, back]);
+    final frame = await pumpChosenFrame(
+      tester,
+      map,
+      where: (f) => map.markerPositions(f.frameId, 1, 2) != null,
+    );
+    expect(frame.view!.globe, isTrue);
+    final points = map.markerPositions(frame.frameId, 1, 2)!.points;
+    expect(points[0], closeTo(150, 1));
+    expect(points[1], closeTo(100, 1));
+    expect(points[3].isNaN && points[4].isNaN, isTrue);
+    expect(map.frameProject(frame.frameId, back)!.x.isNaN, isTrue);
+    final center = map.frameUnproject(frame.frameId, const Offset(150, 100))!;
+    expect(center.latitude, closeTo(0, 1e-3));
+    expect(center.longitude, closeTo(0, 1e-3));
+    expect(map.frameUnproject(frame.frameId, const Offset(2, 2)), isNull);
+    map.dispose();
+  });
+
   group('gestures (task 2.8)', () {
     testWidgets('a mouse drag keeps the coordinate under the pointer', (
       tester,
