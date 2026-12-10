@@ -37,6 +37,8 @@ dart pub global run pana packages/mapigrade
 
 pana resolves `flutter_mapigrade`'s dependency on `mapigrade` from pub.dev, so it can check `flutter_mapigrade` only after the new version of `mapigrade` is published (see Publish).
 
+With a hosted pin, the published archive contains the browser modules of `packages/mapigrade/assets/web/`, which git ignores. In the clean clone, run `scripts/fetch_web_ffi.sh` before `flutter pub publish --dry-run`, and check that the file list contains `assets/web/webgpu/` and `assets/web/webgl/`, and that `packages/mapigrade/lib/src/texture/web/browser_modules.dart` sets `browserModulesBundled` to true. State in the CHANGELOG entry that the version contains the browser modules: the README refers to it. With a release pin, the archive has no browser modules, and the CHANGELOG entry states that the version has no map on web.
+
 When the release changes code in `packages/mapigrade/darwin/` or `packages/mapigrade/src/`, also build the example for iOS in release mode in that clone (`flutter build ios --no-codesign` in `packages/mapigrade/example`): a macOS build doesn't find code that the iOS SDK can't compile, as in 0.2.0-beta.4.
 
 Run the [device tests](../CONTRIBUTING.md#device-tests) on the release branch, in the checkout that has the Terraform state: on a connected iPhone or iPad, and on the cloud devices of both lists. The cloud runs cost money.

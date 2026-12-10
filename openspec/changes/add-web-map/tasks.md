@@ -30,6 +30,7 @@
 ## 4. Test harness and measurements
 
 - [ ] 4.1 Build the test harness for web and run its integration tests with `flutter drive -d chrome` on the Mac (D457); verify that every integration test that covers a feature of this change passes, and that the others are skipped on web
+  - Blocked: needs a chromedriver for Chrome 158; installing one needs the user's approval.
 - [ ] 4.2 Move the spike's runner and alignment scripts into `packages/test_harness/tool/web/` and point them at the test harness's web release build; verify that one Chrome run writes a result
 - [ ] 4.3 Run the frame-rate benchmark in Chrome, Safari and Firefox on the reference Mac at pitch 0, pitch 60, terrain and globe with both backends, and record the results in this change; verify each configuration against the "Continuous pan in a browser" scenario
 - [ ] 4.4 Run the alignment measurement in Chrome, Safari and Firefox, with the page not cross-origin isolated, and in Chrome cross-origin isolated with skwasm; verify "Markers aligned in a browser" and record the skwasm result
@@ -37,6 +38,7 @@
 
 ## 5. Documentation
 
-- [ ] 5.1 Document web in `packages/mapigrade/README.md`: supported browsers, the hosted-pin condition, the download size, the `application/wasm` type, CORS for header rules and no redirects, no default `User-Agent`, no effect of the cache size, the WebGL context limit, the features not yet on web, and the one-frame lag of children and markers on a cross-origin isolated page; verify by reading it against the proposal's What Changes
-- [ ] 5.2 Add CHANGELOG entries for web support, with **BREAKING** for `Mapigrade.isSupported` on web and the migration; verify against the changelog rules
+- [x] 5.1 Document web in `packages/mapigrade/README.md`: supported browsers, the hosted-pin condition, the download size, the `application/wasm` type, CORS for header rules and no redirects, no default `User-Agent`, no effect of the cache size, the WebGL context limit, the features not yet on web, and the one-frame lag of children and markers on a cross-origin isolated page; verify by reading it against the proposal's What Changes
+- [x] 5.2 Add CHANGELOG entries for web support, with **BREAKING** for `Mapigrade.isSupported` on web and the migration; verify against the changelog rules
 - [ ] 5.3 Document `scripts/fetch_web_ffi.sh` and the browser archives in `CONTRIBUTING.md` and `docs/releasing.md`; verify that a fresh clone can pin, fetch and build for web by following them
+  - Written, also in `docs/ffi-builds.md`; the fresh-clone check needs the release of 1.2.

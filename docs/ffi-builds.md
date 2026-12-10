@@ -7,7 +7,7 @@ This document describes how to change the MapLibre Native FFI build that Mapigra
 `packages/mapigrade/maplibre_ffi.lock` pins the MapLibre Native FFI in one of two ways (design D269 of the hosted-ffi-builds change):
 
 - a *release pin* names an upstream FFI release; Android builds take the FFI's runtime AAR from Maven Central;
-- a *hosted pin* names a *hosted build*: the FFI built by us at one commit, with the artifacts that an upstream release at that commit has for Apple platforms and Android, uploaded as the assets of a GitHub prerelease `maplibre-native-ffi-<short commit>` of `greensopinion/mapigrade`. Android builds download its Android archives.
+- a *hosted pin* names a *hosted build*: the FFI built by us at one commit, with the artifacts that an upstream release at that commit has for Apple platforms and Android, uploaded as the assets of a GitHub prerelease `maplibre-native-ffi-<short commit>` of `greensopinion/mapigrade`. Android builds download its Android archives. A hosted build also has the browser archives `maplibre-native-ffi-web-webgpu.tar.gz` and `maplibre-native-ffi-web-webgl.tar.gz`, which upstream releases don't have, so only a hosted pin gives the package a map on web (see "Browser modules").
 
 Only a prerelease of the packages may have a hosted pin; `ffi_pins_test.dart` fails for a stable version with one. Never replace or delete a hosted asset once a commit or a published package references it: Swift Package Manager and Gradle check the checksums in the lock, so a new build of the same commit gets a new tag (`…-2`, `…-3`).
 
@@ -23,7 +23,7 @@ The script writes the lock from the release's `SHA256SUMS` (and, for a hosted bu
 1. Run the unit tests of both packages. On a branch with a stable version and a hosted pin, `the package can be released with its FFI pin` fails, as intended.
 2. Build the test harness for macOS, and for Android without `mapigrade.ffiDir`, so that the build uses the pinned artifacts.
 3. If you keep a local build ("Local builds"), run `scripts/build_maplibre_ffi.sh` to rebuild it at the new commit.
-4. Commit `packages/mapigrade/maplibre_ffi.lock`, `packages/mapigrade/darwin/mapigrade/Package.swift` and `packages/mapigrade/notices/` together.
+4. Commit `packages/mapigrade/maplibre_ffi.lock`, `packages/mapigrade/darwin/mapigrade/Package.swift`, `packages/mapigrade/notices/`, `packages/mapigrade/pubspec.yaml` and `packages/mapigrade/lib/src/texture/web/browser_modules.dart` together. The script writes the last two with `scripts/fetch_web_ffi.sh`.
 
 ## Notices
 
@@ -42,6 +42,27 @@ Commit `packages/mapigrade/notices/` with every change to `packages/mapigrade/ma
    ```
 
 4. Pin it, as in "Switch the pin".
+
+The script also builds the browser presets `web-wasm32-webgpu` and `web-wasm32-webgl`, bundles the FFI's TypeScript binding into `binding.js` with `deno bundle`, and writes one browser archive per backend with the wasm modules, the bundle and their notices. Apple's clang can't build the browser presets: install Homebrew's `llvm`, which the script uses unless `CC_wasm32_unknown_unknown` and `AR_wasm32_unknown_unknown` are set. To test the browser archives before the upload, run `scripts/fetch_web_ffi.sh --from third_party/maplibre-native-ffi-hosted/<tag>/assets`.
+
+## Browser modules
+
+On web, the package loads the browser modules of its pin from its Flutter assets in `packages/mapigrade/assets/web/` (design D452 of the add-web-map change). Git ignores that directory; `flutter pub publish` includes it. `scripts/fetch_web_ffi.sh`, which `scripts/pin_ffi.sh` runs, fills it:
+
+- with a hosted pin, it downloads the two browser archives into `third_party/maplibre-native-ffi-release/<tag>/`, checks them against `SHA256SUMS`, unpacks them into `assets/web/webgpu/` and `assets/web/webgl/`, and writes their notices into `assets/web/licenses/`, merged with `scripts/merge_notices.py` where the backends' versions differ;
+- with a release pin, or a hosted build without browser archives, it removes `assets/web/`, and `Mapigrade.isSupported` is false on web.
+
+It also writes the web-only asset entries between the `BEGIN browser modules` and `END browser modules` lines of `packages/mapigrade/pubspec.yaml`, and `browserModulesBundled` in `lib/src/texture/web/browser_modules.dart`. It fails, and leaves `assets/web/` unchanged, when an archive doesn't match `SHA256SUMS` or the backends' versions of a notice file don't merge.
+
+In a fresh clone, run it once before you build or test for web:
+
+```sh
+scripts/fetch_web_ffi.sh
+cd packages/mapigrade
+flutter test --platform chrome test/web test/map
+```
+
+The tests in `test/web/` load the modules through the link `test/web/modules`, which points to `assets/web/`.
 
 ## Local builds
 

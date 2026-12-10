@@ -4,6 +4,11 @@
 - `MapigradeFrame.globe` states whether the displayed frame draws the map as a globe. On such a frame, `MapigradeFrame.project` gives no position for a coordinate on the far side of the globe or for an `altitude` other than 0, and `unproject` gives no coordinate for a position outside the globe.
 - Known limitation: on a globe, markers with `pitchAlignment: MarkerAlignment.map` or an `altitude` other than 0 aren't drawn, and markers aren't scaled with perspective. With `rotationAlignment: MarkerAlignment.map`, a marker turns with the camera's bearing, which is north only at the map's center. With the projection `globe`, the map draws Mercator from zoom 12, and these markers are drawn again.
 - Known limitation: on a globe, `MapigradeController.queryRenderedFeatures` and `queryRenderedFeaturesInRect` query a different area than the one the map draws at the given position.
+- `MapigradeMap` runs in desktop browsers: Chrome, Safari and Firefox, with WebGPU or WebGL2. The style, camera commands and limits, the camera controller and its streams, gestures with mouse, trackpad and touch, taps, markers and children, header rules, `asset://` URLs, metrics and the hidden state work as on the other platforms. Polylines, `MapigradeStyleOverlay`, feature queries, feature state, style properties and attribution don't work on web yet, and their methods throw `UnsupportedError`. See the README section "Web" for the download size, server and CORS requirements.
+- **BREAKING:** on web, `Mapigrade.isSupported` is true when the package contains the browser modules and the browser has WebGPU or WebGL2. It was always false on web before. If your app relied on it being false on web to leave out the map, check `kIsWeb` as well.
+- On web, `Mapigrade.maximumCacheSizeBytes` has no effect, and the map doesn't send `defaultUserAgent`.
+- On web, the license registry lists the notices of the browser build of MapLibre Native FFI.
+- Known limitation: on a cross-origin isolated page, markers and children are one frame behind the map while the camera moves.
 
 ## 0.2.2-beta.3
 
