@@ -4,7 +4,7 @@ After `add-web-layer-and-demo`, a developer can run the demo app on web from a c
 
 ## What Changes
 
-- A GitHub Actions workflow builds the demo for web and deploys it to GitHub Pages of `greensopinion/mapigrade`, at `https://greensopinion.github.io/mapigrade/`, for each release tag whose pin is a hosted build, and on manual dispatch.
+- A GitHub Actions workflow builds the demo for web and deploys it to GitHub Pages of `greensopinion/mapigrade`, at `https://greensopinion.github.io/mapigrade/demo/`, for each release tag whose pin is a hosted build, and on manual dispatch.
 - The page isn't cross-origin isolated, so Flutter draws on the page thread and markers stay aligned with the map.
 - The README of each package and the demo's README link to the web demo, and state the browsers it supports.
 

@@ -11,7 +11,7 @@
 
 ## 2. Workflow
 
-- [ ] 2.1 Add the deploy workflow: on `v*` tags and manual dispatch, check the pin, fetch the browser modules, build the demo with `--base-href /mapigrade/`, and deploy with `actions/deploy-pages` (D464); verify with `actionlint` and a manual run from a branch that deploys nothing
+- [ ] 2.1 Add the deploy workflow: on `v*` tags and manual dispatch, check the pin, fetch the browser modules, build the demo with `--base-href /mapigrade/demo/`, and deploy with `actions/deploy-pages` (D464); verify with `actionlint` and a manual run from a branch that deploys nothing
   - 2026-12-10: written in `.github/workflows/deploy-demo.yml`; it parses as YAML. actionlint isn't installed here, and the manual run from a branch needs a push, which is public. Not run yet.
 - [ ] 2.2 After the user approves the first public deployment, run the workflow by hand from `main`; verify the scenario "Markers aligned in the public demo" and that the gallery opens in Chrome, Safari and Firefox
 - [ ] 2.3 Verify the scenario "Release without browser modules" with a run at a tag whose pin is a release pin, in a fork or with the deploy step disabled
