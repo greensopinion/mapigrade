@@ -2,6 +2,7 @@
 // ignore_for_file: public_member_api_docs
 
 import 'hide_for_testing.dart';
+import 'web/web_runtime.dart';
 
 Never _unsupported() =>
     throw UnsupportedError('the native test hooks are not available on web');
@@ -56,3 +57,6 @@ String traceForTesting() => _unsupported();
 ({int shared, int private})? memoryCensusForTesting() => _unsupported();
 
 ({int shared, int private})? backgroundCensusForTesting() => _unsupported();
+
+void setWebBackendForTesting(String? backend) => backendOverride =
+    backend == null ? null : WebBackend.values.byName(backend);
