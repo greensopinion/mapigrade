@@ -29,6 +29,12 @@ Frame rate and `MapigradeLayer`:
 - With the overlays as children of the layer, the drawn error was 0 logical pixels in every Flutter frame on the Mac and both iPhones. The map and the children together lag behind the live `flutter_map` camera. With the default alignment (prediction with a lead of 1), during a pan at 1,000 logical pixels per second, the median lag was 0 logical pixels on the Mac, 8.34 on the iPhone 15 Pro Max and 0.05 to 0.06 on the iPhone 13. 8.33 logical pixels is the camera movement in one Flutter frame at 120 Hz.
 - The Mac results and the Pixel's 30 s pan are from the mln-rs-based FFI that Mapigrade uses now. The 5-minute pans and the other iPhone results are from earlier FFI builds; we haven't run those benchmarks with the mln-rs-based FFI.
 
+On web (2026-12-10, the Mac at 120 Hz, Chrome 158, Safari 27.2 and Firefox 162, both backends):
+
+- During a 30 s pan, the map rendered 120 frames per second in Chrome and Firefox, and 60 in Safari, which runs at 60 Hz. At pitch 60 it rendered 104 to 118 in Chrome and 115 to 117 in Firefox.
+- Markers were within 0.35 px of the map in every frame. On a cross-origin isolated page with skwasm, markers were one frame behind the map.
+- With `MapigradeLayer` and the default lead of 1, the median offset between the map and `flutter_map` markers was 0.28 to 0.48 px at p50.
+
 Checks of the frame path:
 
 - The frame path has no CPU readback: the plugin's sources contain no readback call, and Metal System Traces on the Mac and the iPhone 15 Pro Max recorded none.
@@ -188,6 +194,46 @@ iPhones, measured 2026-10-22, FFI 0.202610.2, conditions as for the iPhone frame
 | `reverse` | 8.86–9.31 ms | 8.34 px | 15.72–15.74 ms | 16.71–16.72 px |
 
 In pans, the lag is a whole multiple of the camera movement in one Flutter frame (speed / refresh rate, 8.33 px at 1,000 px/s and 120 Hz), so a p50 is either about 0 or a multiple of that movement.
+
+## `MapigradeMap` in a browser
+
+`packages/test_harness/lib/web_benchmark.dart` (the `WEB_BENCHMARK` page, run by the scripts in `packages/test_harness/tool/web/`) shows `MapigradeMap` with 100 markers and moves the camera east over central London and Essex by 500 px per second, one jump per Flutter frame, for 30 s after a warm-up pan over the same path. It runs at pitch 0, at pitch 60, at pitch 60 with terrain, and with the globe projection, with MapLibre's WebGPU and WebGL2 backends.
+
+Measured 2026-12-10 on the Mac with commit `7df0fcd`, Flutter 3.47.9, the hosted FFI build `maplibre-native-ffi-6d1a5ed-2`, macOS 26.7.3, Chrome 158, Safari 27.2 and Firefox 162. The browser window was 1512x917 logical pixels at pixel ratio 2, on the built-in display at 120 Hz. Each browser ran the CanvasKit build, the skwasm build, and the skwasm build on a cross-origin isolated page. Flutter's loader enables skwasm only in Chromium-based browsers by default, so Safari and Firefox loaded the CanvasKit build on all three. The ranges are over those builds and both backends, one run each.
+
+| | Chrome 158 | Safari 27.2 | Firefox 162 |
+| --- | --- | --- | --- |
+| Flutter frames per second | 103.9–120.0 | 59.6–60.1 | 115.5–120.0 |
+| Map frames per second, pitch 0, terrain and globe | 120.0 | 59.8–60.0 | 119.8–119.9 |
+| Map frames per second, pitch 60 | 103.9–117.9 | 59.4–60.0 | 115.2–116.9 |
+| Map render, average, pitch 0, terrain and globe | 0.4–0.5 ms | 0.4–0.5 ms | 0.3–0.5 ms |
+| Map render, average, pitch 60 | 1.4–2.0 ms | 1.2–1.3 ms | 1.2–1.5 ms |
+
+The map renders on the page thread between Flutter frames. Safari runs `requestAnimationFrame` at 60 Hz on the 120 Hz display. At pitch 60, Chrome rendered fewer frames with WebGL2 (104–106) than with WebGPU (115–118).
+
+### Alignment
+
+`tool/web/align.sh` pans at pitch 0 with WebGPU for 10 s and records the display. The map draws a dot and Flutter a ring at each of 100 coordinates, and `align.py` measures, in each recorded frame, the median distance between a dot and its ring. At 500 px/s, one frame is 4.2 px at 120 Hz and 8.3 px at 60 Hz.
+
+| Browser, page | Median offset per frame, p50 / p95 / max | Frames over 1 px |
+| --- | --- | --- |
+| Chrome, CanvasKit | 0.22 / 0.27 / 0.34 px | 0 of 510 |
+| Chrome, skwasm | 0.22 / 0.27 / 0.32 px | 0 of 520 |
+| Chrome, skwasm, cross-origin isolated | 3.85 / 4.32 / 4.47 px | 519 of 519 |
+| Safari, CanvasKit | 0.23 / 0.31 / 0.33 px | 0 of 511 |
+| Firefox, CanvasKit | 0.21 / 0.28 / 0.33 px | 0 of 518 |
+
+On a cross-origin isolated page, skwasm draws on a Web Worker, and the markers are one frame behind the map.
+
+With `MapigradeLayer` in a `FlutterMap`, the rings in a `MarkerLayer` after the layer, and the camera moved through `MapController`, the offset is between the map and the live `flutter_map` camera:
+
+| Browser | Lead 0 | Lead 1 (the default) |
+| --- | --- | --- |
+| Chrome | 3.85 / 4.23 / 4.38 px, 517 of 517 over 1 px | 0.30 / 0.92 / 1.25 px, 14 of 519 over 1 px |
+| Safari | 9.41 / 9.71 / 10.02 px, 521 of 521 | 0.48 / 1.04 / 1.52 px, 35 of 522 |
+| Firefox | 3.84 / 4.11 / 4.42 px, 517 of 517 | 0.28 / 0.93 / 3.82 px, 13 of 513 |
+
+On web the layer takes the refresh interval from the intervals between Flutter frames, because Flutter web reports 60 Hz for every display.
 
 ## Memory on Android
 

@@ -21,8 +21,8 @@ def browser(agent):
 
 def renderer(result):
     name = result["renderer"]
-    if name == "skwasm" and result["crossOriginIsolated"]:
-        return "skwasm (isolated)"
+    if result["crossOriginIsolated"]:
+        return f"{name} (isolated)"
     return name
 
 
