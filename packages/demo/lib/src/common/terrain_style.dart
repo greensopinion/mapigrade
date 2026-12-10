@@ -1,5 +1,6 @@
 import 'dart:convert';
-import 'dart:io';
+
+import 'package:http/http.dart' as http;
 
 import 'styles.dart';
 
@@ -19,21 +20,15 @@ Future<String> fetchTerrainStyle(
   DemoStyle style, {
   required double exaggeration,
 }) async {
-  final client = HttpClient();
-  try {
-    final request = await client.getUrl(Uri.parse(style.url));
-    final response = await request.close();
-    if (response.statusCode != HttpStatus.ok) {
-      throw HttpException('HTTP ${response.statusCode}', uri: request.uri);
-    }
-    final json = jsonDecode(
-      await response.transform(utf8.decoder).join(),
-    ) as Map<String, dynamic>;
-    withTerrain(json, exaggeration: exaggeration);
-    return jsonEncode(json);
-  } finally {
-    client.close();
+  final url = Uri.parse(style.url);
+  final response = await http.get(url);
+  if (response.statusCode != 200) {
+    throw http.ClientException('HTTP ${response.statusCode}', url);
   }
+  final json = jsonDecode(utf8.decode(response.bodyBytes))
+      as Map<String, dynamic>;
+  withTerrain(json, exaggeration: exaggeration);
+  return jsonEncode(json);
 }
 
 /// Adds to the style JSON [style] Mapterhorn's terrain with [exaggeration],

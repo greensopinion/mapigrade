@@ -1,10 +1,9 @@
 import 'dart:async';
-import 'dart:convert';
-import 'dart:io';
 
 import 'package:mapigrade/mapigrade.dart';
 
 import '../common/map_rest.dart';
+import '../common/process.dart';
 
 /// The recording mode, in which `tool/record_readme.sh` records the README
 /// video (designs D144 to D147 of the readme-demo-recording change).
@@ -15,8 +14,7 @@ class Recording {
   /// macOS, otherwise null. Exits for a value that isn't a whole number
   /// greater than 0.
   static Recording? fromEnvironment() {
-    if (!Platform.isMacOS) return null;
-    final value = Platform.environment[_variable];
+    final value = macOSEnvironment(_variable);
     if (value == null) return null;
     final seconds = int.tryParse(value);
     if (seconds == null || seconds <= 0) {
@@ -40,7 +38,7 @@ class Recording {
   Duration get warmUp => Duration(seconds: seconds + 1);
 
   /// Writes [line] to standard output for the capture helper.
-  void log(String line) => stdout.writeln(line);
+  void log(String line) => writeOut(line);
 
   /// Waits until [metrics] reports no rendered frame for 1 s, writes `ready`,
   /// and returns when `go` arrives on standard input. Exits on the timeouts
@@ -52,12 +50,10 @@ class Recording {
         'warm-up pass',
       );
     }
-    stdout.writeln('ready');
-    await stdout.flush();
+    writeOut('ready');
+    await flushOut();
     try {
-      await stdin
-          .transform(utf8.decoder)
-          .transform(const LineSplitter())
+      await inputLines()
           .firstWhere((line) => line == 'go')
           .timeout(_timeout);
     } on TimeoutException {
@@ -69,7 +65,7 @@ class Recording {
 
   /// Writes [reason] to standard error and exits with status 1.
   static Never fail(String reason) {
-    stderr.writeln('mapigrade_demo: $reason');
-    exit(1);
+    writeError('mapigrade_demo: $reason');
+    exitProcess(1);
   }
 }

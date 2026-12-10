@@ -1,4 +1,3 @@
-import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -7,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_mapigrade/flutter_mapigrade.dart';
 
 import '../common/map_rest.dart';
+import '../common/process.dart';
 
 /// A scene of the screenshot mode, with the name that selects it.
 enum Scene {
@@ -56,8 +56,7 @@ class Screenshot {
   /// otherwise null. Exits for a value that names no scene, and when the
   /// recording mode is selected too.
   static Screenshot? fromEnvironment() {
-    if (!Platform.isMacOS) return null;
-    final value = Platform.environment[_variable];
+    final value = macOSEnvironment(_variable);
     if (value == null) return null;
     final scene = Scene.named(value);
     if (scene == null) {
@@ -66,7 +65,7 @@ class Screenshot {
         '${Scene.values.map((scene) => scene.name).join(', ')}',
       );
     }
-    if (Platform.environment.containsKey(_recordingVariable)) {
+    if (macOSEnvironment(_recordingVariable) != null) {
       fail('$_variable and $_recordingVariable are both set; set one');
     }
     return Screenshot._(scene);
@@ -104,11 +103,13 @@ class Screenshot {
     final boundary =
         boundaryKey.currentContext!.findRenderObject()!
             as RenderRepaintBoundary;
-    final file = File('${Directory.systemTemp.path}/${scene.name}.png');
-    await file.writeAsBytes(await pngOf(boundary), flush: true);
-    stdout.writeln('screenshot ${file.path}');
-    await stdout.flush();
-    exit(0);
+    final path = await writeTemporaryFile(
+      '${scene.name}.png',
+      await pngOf(boundary),
+    );
+    writeOut('screenshot $path');
+    await flushOut();
+    exitProcess(0);
   }
 
   Future<void> _waitForRest() async {
@@ -119,7 +120,7 @@ class Screenshot {
 
   /// Writes [reason] to standard error and exits with status 1.
   static Never fail(String reason) {
-    stderr.writeln('mapigrade_demo: $reason');
-    exit(1);
+    writeError('mapigrade_demo: $reason');
+    exitProcess(1);
   }
 }
