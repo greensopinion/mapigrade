@@ -1,6 +1,6 @@
 # Results
 
-The spike's code is on branch `experiment-web-page-thread-spike` (worktree `mapigrade-web-page-thread-spike`), in `web_spike/`. It uses the FFI and Flutter builds of the page-thread spike (`web-page-thread-spike`, results.md). Raw result lines are in `results/`. Screenshots aren't in git; the user keeps them locally in `docs-local/web-spikes/web-canvas-element-spike/`.
+The spike's code was on branch `experiment-web-page-thread-spike`, in `web_spike/`. We never committed it and deleted the branch on 2026-12-10; the add-web-map change moved its benchmark and alignment scripts into `packages/test_harness/tool/web/`. It uses the FFI and Flutter builds of the page-thread spike (`web-page-thread-spike`, results.md). Raw result lines are in `results/`. Screenshots aren't in git; the user keeps them locally in `docs-local/web-spikes/web-canvas-element-spike/`.
 
 ## Canvas element path (tasks 1.1 and 1.2)
 
