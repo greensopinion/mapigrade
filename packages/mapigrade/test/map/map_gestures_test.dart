@@ -366,7 +366,7 @@ void main() {
       expect(delta.position, const Offset(100, 150));
     });
 
-    testWidgets('a trackpad scroll pans on web and does nothing elsewhere', (
+    testWidgets('a trackpad scroll zooms on web and does nothing elsewhere', (
       tester,
     ) async {
       await pumpMap(
@@ -383,9 +383,9 @@ void main() {
       }
       final delta = map.inputs.single;
       expect(delta.type, GestureInputType.delta);
-      expect(delta.discrete, isFalse);
-      expect(delta.pan, const Offset(-4, -10));
-      expect(delta.zoom, 0);
+      expect(delta.discrete, isTrue);
+      expect(delta.pan, Offset.zero);
+      expect(delta.zoom, -10 / wheelDetentPixels / 3);
     });
 
     testWidgets('a Safari pinch over the map zooms and turns it, and ends with '

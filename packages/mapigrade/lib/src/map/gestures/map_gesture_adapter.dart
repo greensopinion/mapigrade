@@ -465,17 +465,11 @@ class MapGestureAdapterState extends State<MapGestureAdapter>
     final g = widget.gestures;
     final GestureInput input;
     switch (event) {
-      // On macOS and iOS Flutter reports a trackpad's scroll as a pan-zoom,
-      // and on web as scroll events.
-      case PointerScrollEvent(kind: PointerDeviceKind.trackpad)
-          when kIsWeb && g.pan:
-        input = GestureInput(
-          type: GestureInputType.delta,
-          position: event.localPosition,
-          pan: -event.scrollDelta,
-        );
+      // On macOS and iOS Flutter reports a trackpad's scroll as a pan-zoom.
+      // On web every scroll zooms: Flutter tells a trackpad from a wheel
+      // only by guessing, and in Firefox not at all.
       case PointerScrollEvent()
-          when event.kind != PointerDeviceKind.trackpad && g.zoom:
+          when (kIsWeb || event.kind != PointerDeviceKind.trackpad) && g.zoom:
         input = GestureInput(
           type: GestureInputType.delta,
           position: event.localPosition,
