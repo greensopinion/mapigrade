@@ -51,6 +51,56 @@ jobs:
               printf "Line coverage of flutter_mapigrade: %.1f%% (%d of %d lines)\n", 100 * hit / found, hit, found
             }' packages/flutter_mapigrade/coverage/lcov.info | tee -a "$GITHUB_STEP_SUMMARY"
 
+  web:
+    # Design D462 of the add-web-layer-and-demo change: Chrome on Linux, whose
+    # maps use WebGL2 through SwiftShader unless Chrome gives a WebGPU adapter.
+    # Frame rates aren't checked.
+    name: Web tests in Chrome
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.47.5
+          channel: stable
+      - id: chrome
+        uses: browser-actions/setup-chrome@v2
+        with:
+          install-chromedriver: true
+      # Chrome renders WebGL with SwiftShader only when the flag allows it.
+      - name: Wrap Chrome with its flags
+        run: |
+          wrapper="$RUNNER_TEMP/chrome"
+          printf '#!/usr/bin/env bash\nexec %q --enable-unsafe-swiftshader "$@"\n' \
+            "${{ steps.chrome.outputs.chrome-path }}" > "$wrapper"
+          chmod +x "$wrapper"
+          echo "CHROME_EXECUTABLE=$wrapper" >> "$GITHUB_ENV"
+      - name: Fetch the browser modules
+        run: scripts/fetch_web_ffi.sh
+      - name: Run the unit tests in Chrome
+        run: |
+          (cd packages/mapigrade && flutter test --platform chrome test/web test/map test/texture)
+          (cd packages/flutter_mapigrade && flutter test --platform chrome test/web)
+      - name: Run the test harness's integration tests in Chrome
+        working-directory: packages/test_harness
+        run: |
+          "${{ steps.chrome.outputs.chromedriver-path }}" --port=4444 >"$RUNNER_TEMP/chromedriver.log" 2>&1 &
+          failed=()
+          for target in integration_test/*_test.dart; do
+            echo "::group::$target"
+            if ! flutter drive -d web-server --browser-name=chrome --headless \
+              --web-browser-flag=--enable-unsafe-swiftshader \
+              --driver=test_driver/integration_test.dart --target="$target"; then
+              failed+=("$target")
+            fi
+            echo "::endgroup::"
+          done
+          if (( ${#failed[@]} )); then
+            echo "failed: ${failed[*]}"
+            exit 1
+          fi
+
   native:
     name: C++ core tests
     runs-on: macos-26

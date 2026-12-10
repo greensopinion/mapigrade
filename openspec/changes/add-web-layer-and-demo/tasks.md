@@ -19,4 +19,5 @@
 ## 3. CI
 
 - [ ] 3.1 Add the web job on `ubuntu-latest`: fetch the browser modules, run both packages' unit tests with `flutter test --platform chrome`, build the test harness for web, and run its web integration tests with ChromeDriver (D462); verify that the job passes on a pull request
+  - 2026-12-10: written as the job `web` of `.github/workflows/tests.yml`: Chrome and ChromeDriver from `browser-actions/setup-chrome`, wrapped with `--enable-unsafe-swiftshader`, then the unit tests of both packages and each integration test file of the test harness. The WebGPU backend test skips without a WebGPU adapter. D462 says WebGPU off, but `--disable-features=WebGPU` in a wrapper had no effect under `flutter test` on the Mac, so the job takes what Chrome gives. Not run: it needs a push, which is public.
 - [ ] 3.2 Verify the scenario "Change that breaks the map on web" with a commit on a draft pull request that breaks the style load on web, and drop the commit afterwards

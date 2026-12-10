@@ -15,6 +15,11 @@ void main() {
   testWidgets('Chrome with WebGPU, and a second map on the page', (
     tester,
   ) async {
+    // Chrome on CI's Linux runners has no WebGPU adapter.
+    if ((await tester.runAsync(chooseBackend)) != WebBackend.webgpu) {
+      markTestSkipped('the browser gives no WebGPU adapter');
+      return;
+    }
     final first = await createMap(tester);
     first.loadStyleJson(backgroundStyle());
     await pumpChosenFrame(tester, first);
