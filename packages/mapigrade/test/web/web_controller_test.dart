@@ -145,6 +145,7 @@ void main() {
           ),
           throwsA(isA<MapTextureDisposedException>()),
         );
+        expect(map.stats, throwsA(isA<MapTextureDisposedException>()));
       }
       await pumpFor(tester, const Duration(seconds: 1));
       expect(errors, isEmpty);
