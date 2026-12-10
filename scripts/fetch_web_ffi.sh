@@ -159,4 +159,7 @@ mv "$stage" "$web_dir"
 trap - EXIT
 chmod 755 "$web_dir"
 write_asset_entries
+# The Chrome unit tests serve the modules from the test directory. Git ignores
+# the link, so that flutter pub publish doesn't follow it into the archive.
+ln -sfn ../../assets/web "$repo_root/packages/mapigrade/test/web/modules"
 echo "Unpacked the browser modules into $web_dir"
