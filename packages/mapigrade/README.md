@@ -6,7 +6,7 @@
 
 `mapigrade` is a Flutter map widget that renders [MapLibre](https://maplibre.org) styles with the GPU into a Flutter `Texture`. It renders through [MapLibre Native FFI](https://github.com/maplibre/maplibre-native-ffi), which uses [mln-rs](https://github.com/maplibre/mln-rs), MapLibre's map renderer written in Rust.
 
-It runs on Android, iOS and macOS.
+It runs on Android, iOS and macOS, and [in desktop browsers](#web).
 
 ## What Mapigrade does
 
@@ -49,6 +49,7 @@ Flutter 3.47.0 or later.
 | Android | API level 29 (apps build from API level 24) | `arm64-v8a`, `armeabi-v7a`, `x86_64` |
 | iOS | 15.0 | arm64 (devices, and the simulator on Apple silicon Macs) |
 | macOS | 14.3 | arm64 |
+| Web | Chrome, Safari and Firefox on the desktop, with WebGPU or WebGL2 | |
 
 We test on physical Android devices with Adreno, Mali, PowerVR and Xclipse GPUs, from Android 10 to 16, and on iPhones and an iPad, the oldest with an A9 processor.
 
@@ -370,7 +371,7 @@ MapigradeMap(
 - `onError` receives a `MapigradeLoadException` when the style or a resource that the style needs fails to load, a `MapigradeRenderException` when rendering fails, a `MapigradeOverlayException` when the map can't add a polyline layer or a style overlay to the style as given, and a `MapigradeCreateException` when the map can't be created. Without `onError`, the map reports these failures through `FlutterError.reportError`.
 - A style call or a query that fails completes its `Future` with a `MapigradeStyleException` or a `MapigradeQueryException`.
 - A call on a controller whose map isn't in the tree fails with a `StateError`.
-- `Mapigrade.isSupported` is false where the package can't draw a map, for example on web. There the map reports one `MapigradeCreateException`, draws nothing, and builds its children.
+- `Mapigrade.isSupported` is false where the package can't draw a map, for example on Linux, or on web without the browser modules. There the map reports one `MapigradeCreateException`, draws nothing, and builds its children.
 
 ## Set the tile cache size and read metrics
 
@@ -394,9 +395,23 @@ The app calls nothing for any of the following.
 - A camera command sent while the map sleeps takes effect, and the map shows the new camera after it wakes.
 - A map releases its resources when its widget is removed from the tree. The controllers have no `dispose`.
 
+## Web
+
+On web, the map renders into a canvas element of its own, which `MapigradeMap` shows with a platform view, and Flutter draws the map's children and markers above it. The map uses WebGPU where the browser has a WebGPU adapter, except in Safari, and WebGL2 otherwise. We tested in Chrome on a Mac.
+
+- **Browser modules:** the package contains the browser build of MapLibre Native FFI only in versions whose CHANGELOG says so. Without it, `Mapigrade.isSupported` is false on web, and an app for web still builds.
+- **Download size:** when the app creates its first map, the browser downloads the modules of one backend: about 7.7 MB, or about 3 MB with gzip compression.
+- **Server:** serve `.wasm` files with the content type `application/wasm`. With another content type, the browser compiles the modules more slowly.
+- **Header rules:** the map sends the headers of `HttpHeaderRule`s with each matching request. A server of another origin must allow the headers in its CORS preflight response, and a request with such headers fails when the server redirects it.
+- **`User-Agent`:** the map doesn't send `defaultUserAgent`, because the browser sets `User-Agent`. The browser can also replace a `User-Agent` that a header rule sets.
+- **Tile cache:** `Mapigrade.maximumCacheSizeBytes` has no effect. The browser's HTTP cache stores the map's downloads.
+- **WebGL2 maps:** a browser limits the number of WebGL contexts of a page, for example to 16 in Chrome. Each map with the WebGL2 backend uses one.
+- **Not yet on web:** polylines, `MapigradeStyleOverlay`, feature queries, feature state, style properties and attribution. Their methods throw `UnsupportedError`.
+- **Cross-origin isolated pages:** on such a page, Flutter's skwasm renderer draws on a Web Worker, and children and markers are one frame behind the map while the camera moves.
+
 ## Limitations
 
-- No map on web, Linux or Windows: `Mapigrade.isSupported` is false there. An app for web builds with the package. We haven't built one for Linux or Windows.
+- No map on Linux or Windows: `Mapigrade.isSupported` is false there. We haven't built an app for Linux or Windows.
 - Feature queries cover rendered features at a position or in a rectangle. The package has no query of a source's features.
 - We haven't tested styles with the globe projection.
 - Markers aren't hidden behind terrain or buildings.
@@ -411,6 +426,8 @@ The package contains no native libraries of MapLibre Native FFI. The first build
 - **iOS and macOS:** `MaplibreNativeC.xcframework.zip`, 63 MB, from a GitHub release of this repository. Swift Package Manager checks it against the checksum that the package states.
 
 Gradle and Swift Package Manager cache the downloads for later builds.
+
+On web, the package contains the browser modules of MapLibre Native FFI as Flutter assets, which only web builds bundle. See [Web](#web).
 
 ## Licences and third-party notices
 
