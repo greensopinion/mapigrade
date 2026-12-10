@@ -1,18 +1,38 @@
 # The test harness's integration tests on macOS and on the iOS simulator, on
-# every pull request and every push to main that changes a file that is
-# neither a Markdown file, an SVG, PNG or JPEG image, nor a file of the device
-# tests (designs D352 to D357 of the ci-apple-integration-tests change, D365 to
-# D368 of the ci-ios-simulator-integration-tests change, D428 of the
-# ci-device-tests change). The Android emulator integration tests run in
+# every pull request and every push to main that changes a file other than
+# documentation, OpenSpec files, images and the device tests' files (designs
+# D352 to D357 of the ci-apple-integration-tests change, D365 to D368 of the
+# ci-ios-simulator-integration-tests change, D428 of the ci-device-tests
+# change). The Android emulator integration tests run in
 # consumer-build.yml.
 name: Integration tests
 
 on:
   pull_request:
-    paths-ignore: ['**/*.md', '**/*.svg', '**/*.png', '**/*.jpg', 'packages/device_tests/**']
+    paths-ignore:
+      - '**/README.md'
+      - '**/CHANGELOG.md'
+      - CONTRIBUTING.md
+      - docs/**
+      - openspec/**
+      - .claude/**
+      - '**/*.svg'
+      - '**/*.png'
+      - '**/*.jpg'
+      - packages/device_tests/**
   push:
     branches: [main]
-    paths-ignore: ['**/*.md', '**/*.svg', '**/*.png', '**/*.jpg', 'packages/device_tests/**']
+    paths-ignore:
+      - '**/README.md'
+      - '**/CHANGELOG.md'
+      - CONTRIBUTING.md
+      - docs/**
+      - openspec/**
+      - .claude/**
+      - '**/*.svg'
+      - '**/*.png'
+      - '**/*.jpg'
+      - packages/device_tests/**
 
 permissions:
   contents: read
