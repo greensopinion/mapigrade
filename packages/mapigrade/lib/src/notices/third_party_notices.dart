@@ -18,7 +18,6 @@ const noticeNames = {
   'mln-rs.md': 'mln-rs',
   'rust.md': 'MapLibre Native FFI Rust crates',
   'rust-std.txt': 'Rust standard library',
-  'rust-std.html': 'Rust standard library',
 };
 
 /// The package name of the license entry of the notice file at [key].

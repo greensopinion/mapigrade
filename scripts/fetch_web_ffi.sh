@@ -18,8 +18,10 @@
 # The notice files of the browser modules go into assets/web/licenses/: a
 # notice file that only one backend has, or that both have with the same bytes,
 # as it is, and one whose versions differ, such as rust.md, whose crates Cargo
-# resolves per backend, as their merge by scripts/merge_notices.py. A web build
-# of an application contains both backends.
+# resolves per backend, as their merge by scripts/merge_notices.py. An HTML
+# notice, such as rust-std.html, goes in as its text in a .txt file, which
+# scripts/html_notice_to_text.py writes. A web build of an application contains
+# both backends.
 #
 # The script fails, and leaves assets/web/ unchanged, when an archive doesn't
 # match SHA256SUMS or when the versions of a notice file don't merge.
@@ -144,6 +146,12 @@ while read -r name; do
   fi
 done < <( (cd "$stage/webgpu/licenses" && ls; cd "$stage/webgl/licenses" && ls) | sort -u)
 rm -rf "$stage/webgpu/licenses" "$stage/webgl/licenses"
+# The license page shows an HTML notice as its text (design D248).
+for html in "$stage/licenses"/*.html; do
+  [[ -e "$html" ]] || continue
+  python3 -I "$repo_root/scripts/html_notice_to_text.py" "$html" > "${html%.html}.txt"
+  rm "$html"
+done
 
 rm -rf "$web_dir"
 mkdir -p "$(dirname "$web_dir")"
