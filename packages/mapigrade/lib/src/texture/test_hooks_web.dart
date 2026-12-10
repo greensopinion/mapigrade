@@ -58,5 +58,8 @@ String traceForTesting() => _unsupported();
 
 ({int shared, int private})? backgroundCensusForTesting() => _unsupported();
 
+void setBrowserModulesBundledForTesting(bool? bundled) =>
+    browserModulesBundledOverride = bundled;
+
 void setWebBackendForTesting(String? backend) => backendOverride =
     backend == null ? null : WebBackend.values.byName(backend);
