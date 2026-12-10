@@ -37,10 +37,10 @@
   - The runs found defects that we fixed: on web `stats()` didn't throw after `dispose`, a disposed map left a Flutter frame callback scheduled, frames that replaced an unselected frame weren't counted as render-ahead frames, and the license page showed the HTML notice `rust-std.html` with its markup.
 - [x] 4.2 Move the spike's runner and alignment scripts into `packages/test_harness/tool/web/` and point them at the test harness's web release build; verify that one Chrome run writes a result
   - 2026-12-10: the spike's benchmark became the test harness's `WEB_BENCHMARK` page (`lib/web_benchmark.dart`) with `MapigradeMap`, and its scripts are in `tool/web/` with the servers started by the scripts. The test hook `setWebBackendForTesting` chooses the backend. A Chrome run at pitch 0 with WebGPU wrote a result, and one alignment run in Chrome wrote an `ALIGN_RESULT` line. The spike's worktree isn't removed yet.
-- [ ] 4.3 Run the frame-rate benchmark in Chrome, Safari and Firefox on the reference Mac at pitch 0, pitch 60, terrain and globe with both backends, and record the results in this change; verify each configuration against the "Continuous pan in a browser" scenario
-  - 2026-12-10: Chrome done, every configuration passes; the table is in `results.md`. Safari and Firefox are open.
-- [ ] 4.4 Run the alignment measurement in Chrome, Safari and Firefox, with the page not cross-origin isolated, and in Chrome cross-origin isolated with skwasm; verify "Markers aligned in a browser" and record the skwasm result
-  - 2026-12-10: Chrome done (CanvasKit, skwasm, and skwasm cross-origin isolated); the results are in `results.md`. Safari and Firefox are open.
+- [x] 4.3 Run the frame-rate benchmark in Chrome, Safari and Firefox on the reference Mac at pitch 0, pitch 60, terrain and globe with both backends, and record the results in this change; verify each configuration against the "Continuous pan in a browser" scenario
+  - 2026-12-10: Chrome 158, Safari 27.2 and Firefox 162; every configuration passes; the tables are in `results.md`. Safari runs at 60 fps on the 120 Hz display. Safari and Firefox load the CanvasKit build on the skwasm ports, because Flutter's loader enables skwasm only in Blink browsers by default.
+- [x] 4.4 Run the alignment measurement in Chrome, Safari and Firefox, with the page not cross-origin isolated, and in Chrome cross-origin isolated with skwasm; verify "Markers aligned in a browser" and record the skwasm result
+  - 2026-12-10: Chrome (CanvasKit, skwasm, and skwasm cross-origin isolated), Safari and Firefox (CanvasKit); the results are in `results.md`. Without cross-origin isolation, the median offset per frame is at most 0.35 logical pixels in every browser; cross-origin isolated, skwasm is one frame behind (3.85 logical pixels at p50).
 - [ ] 4.5 Check mouse drag, wheel zoom, trackpad, box zoom, keyboard and taps by hand in Chrome, Safari and Firefox against the "Browser input" and "Desktop input" scenarios, and record the result
 
 ## 5. Documentation
@@ -49,3 +49,4 @@
 - [x] 5.2 Add CHANGELOG entries for web support, with **BREAKING** for `Mapigrade.isSupported` on web and the migration; verify against the changelog rules
 - [x] 5.3 Document `scripts/fetch_web_ffi.sh` and the browser archives in `CONTRIBUTING.md` and `docs/releasing.md`; verify that a fresh clone can pin, fetch and build for web by following them
   - Written, also in `docs/ffi-builds.md`. 2026-12-09: a fresh clone of the branch ran `flutter pub get` and `scripts/fetch_web_ffi.sh`, which downloaded the browser archives from the release of 1.2, and built the demo with `flutter build web`.
+- [x] 5.4 Add the web frame-rate and alignment results of 4.3, 4.4 and add-web-layer-and-demo 1.2 to `docs/benchmarks.md`; verify each value against `results.md`
