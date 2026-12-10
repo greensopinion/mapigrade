@@ -1,13 +1,15 @@
 ## 1. Preconditions
 
-- [ ] 1.1 Read the usage terms of OpenFreeMap, VersaTiles, Mapterhorn and ESA WorldCover for a public demo, and check their CORS responses for the origin `https://greensopinion.github.io` (D466); record the result in this change, and ask the user how to handle a host that doesn't allow it
+- [x] 1.1 Read the usage terms of OpenFreeMap, VersaTiles, Mapterhorn and ESA WorldCover for a public demo, and check their CORS responses for the origin `https://greensopinion.github.io` (D466); record the result in this change, and ask the user how to handle a host that doesn't allow it
   - 2026-12-10, terms read (the CORS check is open: it sends the Pages origin to the hosts and waits for the user's approval):
     - OpenFreeMap (https://openfreemap.org/, /tos/): the public instance is free with no limit on map views, commercial use allowed, attribution required, which MapLibre adds. The terms require the integrator to be 18 or older and give no uptime guarantee.
     - VersaTiles (https://versatiles.org/terms/): free, also commercially; credit OpenStreetMap contributors and the tilesets' credits, respect `429` and `Retry-After`, no CDN or proxy in front, no bulk prefetching. A donation is asked for, not required. Best effort, and tilesets can change without notice.
     - Mapterhorn (https://mapterhorn.com/faq): the tile endpoint may be used commercially and non-commercially under the source licenses, with no rate limit at present; attribute the sources, for example with a link to https://mapterhorn.com/attribution.
     - ESA WorldCover (https://esa-worldcover.org/en/data-access): CC BY 4.0, with the attribution text "© ESA WorldCover project <year> / Contains modified Copernicus Sentinel data (<year>) processed by ESA WorldCover consortium". The VITO terms of the Terrascope services weren't read.
     - No host's terms exclude a low-traffic public demo.
-- [ ] 1.2 Ask the user to enable GitHub Pages with the source "GitHub Actions"; verify in the repository settings
+  - 2026-12-10, CORS (the user approved the check): with `Origin: https://greensopinion.github.io`, every request the demo's styles make answered with `Access-Control-Allow-Origin: *`: OpenFreeMap's Liberty, Bright and Positron styles, sprites, glyphs, Natural Earth raster and planet vector tiles; VersaTiles' Colorful style, sprite, glyphs, OpenStreetMap vector tiles and ESA WorldCover land-cover tiles; Mapterhorn's TileJSON and terrain tiles; and the MapLibre demo tiles' style, glyphs, TileJSON and tiles. Every host allows the demo's origin.
+- [x] 1.2 Ask the user to enable GitHub Pages with the source "GitHub Actions"; verify in the repository settings
+  - 2026-12-10: the user set the source to GitHub Actions (`gh api repos/greensopinion/mapigrade/pages` reports `build_type: workflow`). The environment `github-pages` accepts deployments only from the branches and tags its rules name; it has the branch rule `main` and the tag rule `v*`, so that main and release tags can deploy.
 
 ## 2. Workflow
 
