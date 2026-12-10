@@ -64,9 +64,16 @@ jobs:
         with:
           flutter-version: 3.47.5
           channel: stable
+      # flutter drive -d web-server lets ChromeDriver start the runner's
+      # preinstalled Chrome, so ChromeDriver and the unit tests' Chrome take
+      # its major version.
+      - id: preinstalled
+        name: Find the major version of the preinstalled Chrome
+        run: echo "version=$(/opt/google/chrome/chrome --version | grep -oE '[0-9]+' | head -1)" >> "$GITHUB_OUTPUT"
       - id: chrome
         uses: browser-actions/setup-chrome@v2
         with:
+          chrome-version: ${{ steps.preinstalled.outputs.version }}
           install-chromedriver: true
       # Chrome renders WebGL with SwiftShader only when the flag allows it.
       - name: Wrap Chrome with its flags
