@@ -42,5 +42,5 @@
 
 - [x] 5.1 Document web in `packages/mapigrade/README.md`: supported browsers, the hosted-pin condition, the download size, the `application/wasm` type, CORS for header rules and no redirects, no default `User-Agent`, no effect of the cache size, the WebGL context limit, the features not yet on web, and the one-frame lag of children and markers on a cross-origin isolated page; verify by reading it against the proposal's What Changes
 - [x] 5.2 Add CHANGELOG entries for web support, with **BREAKING** for `Mapigrade.isSupported` on web and the migration; verify against the changelog rules
-- [ ] 5.3 Document `scripts/fetch_web_ffi.sh` and the browser archives in `CONTRIBUTING.md` and `docs/releasing.md`; verify that a fresh clone can pin, fetch and build for web by following them
-  - Written, also in `docs/ffi-builds.md`; the fresh-clone check needs the release of 1.2.
+- [x] 5.3 Document `scripts/fetch_web_ffi.sh` and the browser archives in `CONTRIBUTING.md` and `docs/releasing.md`; verify that a fresh clone can pin, fetch and build for web by following them
+  - Written, also in `docs/ffi-builds.md`. 2026-12-09: a fresh clone of the branch ran `flutter pub get` and `scripts/fetch_web_ffi.sh`, which downloaded the browser archives from the release of 1.2, and built the demo with `flutter build web`.
