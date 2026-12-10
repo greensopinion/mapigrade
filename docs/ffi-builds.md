@@ -49,7 +49,7 @@ The script also builds the browser presets `web-wasm32-webgpu` and `web-wasm32-w
 
 On web, the package loads the browser modules of its pin from its Flutter assets in `packages/mapigrade/assets/web/` (design D452 of the add-web-map change). Git ignores that directory; `flutter pub publish` includes it. `scripts/fetch_web_ffi.sh`, which `scripts/pin_ffi.sh` runs, fills it:
 
-- with a hosted pin, it downloads the two browser archives into `third_party/maplibre-native-ffi-release/<tag>/`, checks them against `SHA256SUMS`, unpacks them into `assets/web/webgpu/` and `assets/web/webgl/`, and writes their notices into `assets/web/licenses/`, merged with `scripts/merge_notices.py` where the backends' versions differ;
+- with a hosted pin, it downloads the two browser archives into `third_party/maplibre-native-ffi-release/<tag>/`, checks them against `SHA256SUMS`, unpacks them into `assets/web/webgpu/` and `assets/web/webgl/`, and writes their notices into `assets/web/licenses/`, merged with `scripts/merge_notices.py` where the backends' versions differ, and an HTML notice as its text, as `scripts/copy_ffi_notices.sh` writes it;
 - with a release pin, or a hosted build without browser archives, it removes `assets/web/`, and `Mapigrade.isSupported` is false on web.
 
 It also writes the web-only asset entries between the `BEGIN browser modules` and `END browser modules` lines of `packages/mapigrade/pubspec.yaml`, and `browserModulesBundled` in `lib/src/texture/web/browser_modules.dart`. It fails, and leaves `assets/web/` unchanged, when an archive doesn't match `SHA256SUMS` or the backends' versions of a notice file don't merge.
