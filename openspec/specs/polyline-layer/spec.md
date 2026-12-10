@@ -164,3 +164,14 @@ The requirements of this capability that name `MapigradeLayer`, its `children`, 
 #### Scenario: Missing placement layer in a MapigradeMap
 - **WHEN** a polyline layer in a `MapigradeMap` has the placement `OverlayPlacement.belowLayer('road-label')` and the style has no layer with that ID
 - **THEN** the polylines are drawn above all style layers, and the map's failure callback receives one `MapigradeOverlayException` with the failure `anchorMissing` and the `id` `road-label`
+
+### Requirement: Polylines on web
+On web, a `MapigradePolylineLayer` in the children of a `MapigradeMap` SHALL meet the requirements "Polyline model", "How a polyline is drawn", "Draw order of polylines", "Placement among the style's layers", "Order of several polyline layers", "Polylines across style loads", "Polyline updates" and "Polylines in MapigradeMap" as on the other platforms.
+
+#### Scenario: Route below the labels on web
+- **WHEN** in Chrome an application places a `MapigradePolylineLayer` with one polyline in the children of a `MapigradeMap`, with the default placement
+- **THEN** the map draws the polyline below the style's first symbol layer
+
+#### Scenario: Polyline kept across a style load on web
+- **WHEN** in Chrome the application changes the style of a `MapigradeMap` that has a polyline layer
+- **THEN** the polyline is drawn in the new style once it has loaded
