@@ -22,6 +22,7 @@ import 'package:integration_test/integration_test.dart';
 import 'package:latlong2/latlong.dart';
 
 import 'view_size.dart';
+import 'web_skips.dart';
 
 /// Captures are taken at this many image pixels per logical pixel.
 const capturePixelRatio = 2.0;
@@ -140,6 +141,7 @@ void main() {
     for (final c in cases) {
       final variant = children ? ' with children' : '';
       testWidgets('alignment at rest$variant: ${c.name}', (tester) async {
+        if (skipOnWeb(mapPixels)) return;
         final size = fitView(c.size);
         final finalSize = fitView(c.finalSize);
         final camera = fm.MapCamera(

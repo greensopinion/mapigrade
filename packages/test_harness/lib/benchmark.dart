@@ -29,22 +29,23 @@
 // the thermal state for each 30 s interval.
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 import 'dart:ui';
 
 import 'package:flutter/scheduler.dart';
 import 'package:mapigrade/src/testing.dart';
+
+import 'process.dart';
 
 const benchmarkEnabled = bool.fromEnvironment('BENCHMARK');
 
 /// Writes one line of output. Android discards the process's stdout, so there
 /// the line goes to logcat (tag `flutter`) instead.
 void writeLine(String line) {
-  if (Platform.isAndroid) {
+  if (isAndroid) {
     // ignore: avoid_print
     print(line);
   } else {
-    stdout.writeln(line);
+    writeOut(line);
   }
 }
 
@@ -144,8 +145,8 @@ class Benchmark {
           if (result.containsKey(key)) key: result[key],
       })}',
     );
-    await stdout.flush();
-    exit(0);
+    await flushOut();
+    exitProcess(0);
   }
 
   /// Pans back and forth over the warm-up path for [sustainedDuration] and
@@ -188,8 +189,8 @@ class Benchmark {
       'skipped_renders': after.skippedRenders - before.skippedRenders,
     };
     writeLine('BENCHMARK_SUSTAINED_RESULT ${jsonEncode(result)}');
-    await stdout.flush();
-    exit(0);
+    await flushOut();
+    exitProcess(0);
   }
 
   static double _avgMs(Duration total, int count) =>

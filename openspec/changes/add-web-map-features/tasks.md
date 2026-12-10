@@ -16,7 +16,7 @@
 
 ## 3. Integration and docs
 
-- [ ] 3.1 Run the test harness's integration tests for polylines, style overlays, feature queries, style properties and attribution with `flutter drive -d chrome`; verify that they pass
-  - Blocked: `flutter drive -d chrome` needs chromedriver, and the download of chromedriver was refused in the session of 2026-12-09. The Chrome tests of group 2 cover the scenarios at the controller and at `MapigradeMap`.
+- [x] 3.1 Run the test harness's integration tests for polylines, style overlays, feature queries, style properties and attribution with `flutter drive -d chrome`; verify that they pass
+  - 2026-12-09, headless Chrome 158 with ChromeDriver 158 on the Mac (`flutter drive -d web-server --browser-name=chrome --headless`, one file per call): `polyline_layer_test`, `style_overlay_test`, `feature_query_test`, `style_properties_test` and `attribution_test` pass. Their tests that run an HTTP server in the app skip on web.
 - [ ] 3.2 Check polylines, overlays, a tap query and attribution by hand in Safari and Firefox on the Mac; record the result in this change
 - [x] 3.3 Remove "features not yet on web" from `packages/mapigrade/README.md` and add a CHANGELOG entry for the features on web; verify against the changelog rules

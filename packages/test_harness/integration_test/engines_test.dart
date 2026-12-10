@@ -9,11 +9,14 @@
 //
 // On macOS the second engine's entry point has to be in the root library,
 // which under `flutter test` is a generated file.
+//
+// Web has one engine per page, so the tests skip on web.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:mapigrade/src/testing.dart';
@@ -152,7 +155,7 @@ void main() {
     await displayed;
     expect(await centerColor(0), red);
     expect(await centerColor(1), blue);
-  });
+  }, skip: kIsWeb);
 
   testWidgets('a second engine is destroyed', (tester) async {
     final first = await createMap(tester, '#ff0000');
@@ -176,7 +179,7 @@ void main() {
     );
     first.setCamera(const MapCamera(latitude: 0, longitude: 0, zoom: 3));
     await frame;
-  });
+  }, skip: kIsWeb);
 
   testWidgets('maps of a destroyed engine are released', (tester) async {
     if (Platform.isMacOS) {
@@ -219,7 +222,7 @@ void main() {
     first.setCamera(const MapCamera(latitude: 0, longitude: 0, zoom: 3));
     await frame;
     expect(await centerColor(0), red);
-  });
+  }, skip: kIsWeb);
 
   testWidgets('engine destroyed right after Dart disposes a map', (
     tester,
@@ -256,5 +259,5 @@ void main() {
     );
     first.setCamera(const MapCamera(latitude: 0, longitude: 0, zoom: 4));
     await frame;
-  });
+  }, skip: kIsWeb);
 }

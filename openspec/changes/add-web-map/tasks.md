@@ -30,8 +30,9 @@
 
 ## 4. Test harness and measurements
 
-- [ ] 4.1 Build the test harness for web and run its integration tests with `flutter drive -d chrome` on the Mac (D457); verify that every integration test that covers a feature of this change passes, and that the others are skipped on web
-  - Blocked: needs a chromedriver for Chrome 158; installing one needs the user's approval.
+- [x] 4.1 Build the test harness for web and run its integration tests with `flutter drive -d chrome` on the Mac (D457); verify that every integration test that covers a feature of this change passes, and that the others are skipped on web
+  - 2026-12-09, headless Chrome 158 with ChromeDriver 158 on the Mac (`flutter drive -d web-server --browser-name=chrome --headless`, one file per call): all 14 integration test files pass. Tests skip on web when they use the native test hooks, run an HTTP server in the app, or read the map's pixels from a capture of the widget tree (`integration_test/web_skips.dart`), and so do the second-engine tests. Header rules and `asset://` URLs are covered by the Chrome unit tests of `mapigrade` instead.
+  - The runs found defects that we fixed: on web `stats()` didn't throw after `dispose`, a disposed map left a Flutter frame callback scheduled, frames that replaced an unselected frame weren't counted as render-ahead frames, and the license page showed the HTML notice `rust-std.html` with its markup.
 - [ ] 4.2 Move the spike's runner and alignment scripts into `packages/test_harness/tool/web/` and point them at the test harness's web release build; verify that one Chrome run writes a result
 - [ ] 4.3 Run the frame-rate benchmark in Chrome, Safari and Firefox on the reference Mac at pitch 0, pitch 60, terrain and globe with both backends, and record the results in this change; verify each configuration against the "Continuous pan in a browser" scenario
 - [ ] 4.4 Run the alignment measurement in Chrome, Safari and Firefox, with the page not cross-origin isolated, and in Chrome cross-origin isolated with skwasm; verify "Markers aligned in a browser" and record the skwasm result

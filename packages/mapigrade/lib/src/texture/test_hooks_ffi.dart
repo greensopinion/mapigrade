@@ -3,6 +3,7 @@ import 'dart:ffi';
 import 'package:ffi/ffi.dart';
 
 import 'bindings.dart';
+import 'hide_for_testing.dart';
 
 /// The number of threads in this process, for lifecycle tests.
 int processThreadCount() => mapTextureProcessThreadCount();
@@ -35,18 +36,6 @@ void setRenderingPausedForTesting(bool paused) =>
 /// application is hidden or shown again.
 void setAsleepForTesting(bool asleep) =>
     mapTextureSetAsleepForTesting(asleep ? 1 : 0);
-
-/// How [hideForTesting] hides the application on macOS.
-enum HideForTesting {
-  /// Restores the windows and shows the application.
-  none,
-
-  /// Minimizes the window of every engine that registered the plugin.
-  minimizeWindows,
-
-  /// Hides the application.
-  hideApplication,
-}
 
 /// On macOS, minimizes the window of every engine that registered the plugin
 /// or hides the application, or with [HideForTesting.none] restores the

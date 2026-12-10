@@ -1,12 +1,12 @@
 ## 1. MapigradeLayer on web
 
-- [ ] 1.1 Make `MapigradeLayer` use the web map controller with `setCamera`, the newest rendered frame and the canvas element view on web; verify the scenario "Layer in a browser" with a Chrome integration test
-  - Implemented. Chrome tests in `packages/flutter_mapigrade/test/web/layer_test.dart` (`flutter test --platform chrome`) cover the camera, markers within 1 logical pixel of the displayed frame at rest (as a layer after the map and as a child), queries and taps. Open: the integration test with `flutter drive`, which needs chromedriver; its download was refused in the session of 2026-12-09. Safari and Firefox not checked.
+- [x] 1.1 Make `MapigradeLayer` use the web map controller with `setCamera`, the newest rendered frame and the canvas element view on web; verify the scenario "Layer in a browser" with a Chrome integration test
+  - Implemented. Chrome tests in `packages/flutter_mapigrade/test/web/layer_test.dart` (`flutter test --platform chrome`) cover the camera, markers within 1 logical pixel of the displayed frame at rest (as a layer after the map and as a child), queries and taps. `map_layer_test` passes with `flutter drive` in headless Chrome (2026-12-09); its pixel and native-hook tests skip on web. Safari and Firefox not checked.
   - In Chrome, `flutter_map` received no taps over the map until the map's platform view was wrapped in `IgnorePointer`. The Chrome widget test doesn't reproduce it, because its pointer events don't go through the page; we checked the fix in the demo.
 - [ ] 1.2 Run the alignment measurement in Chrome, Safari and Firefox with leads of 0 and 1, record the results in this change, and set the default lead on web (D461); verify the scenario "Alignment measured on web"
   - Not run. The layer uses the default lead 1 on web until the measurement chooses.
-- [ ] 1.3 Run the layer's integration tests for polylines, style overlays, queries, the hidden state and failure reporting with `flutter drive -d chrome`; verify that they pass
-  - Blocked on chromedriver, as 1.1.
+- [x] 1.3 Run the layer's integration tests for polylines, style overlays, queries, the hidden state and failure reporting with `flutter drive -d chrome`; verify that they pass
+  - 2026-12-09, headless Chrome 158 with ChromeDriver 158 on the Mac (`flutter drive -d web-server --browser-name=chrome --headless`, one file per call): `map_layer_test`, `polyline_layer_test`, `style_overlay_test` and `feature_query_test` pass. The hidden-state test of the layer uses the native test hooks and skips on web; the Chrome unit tests of `mapigrade` cover the hidden state.
 - [x] 1.4 Update the layer's documentation of `isSupported` and the CHANGELOG with the **BREAKING** entry and its migration; verify against the changelog rules
 
 ## 2. Demo on web

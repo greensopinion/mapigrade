@@ -67,7 +67,16 @@ The `Tests` workflow (`.github/workflows/tests.yml`) runs on every pull request 
 # Unit tests of the web implementation, in Chrome. They need the browser
 # modules of a hosted pin; see "Browser modules" in docs/ffi-builds.md.
 scripts/fetch_web_ffi.sh
-(cd packages/mapigrade && flutter test --platform chrome test/web test/map)
+(cd packages/mapigrade && flutter test --platform chrome test/web test/map test/texture)
+(cd packages/flutter_mapigrade && flutter test --platform chrome test/web)
+
+# Integration tests of the test harness in headless Chrome, one file per
+# call, with a ChromeDriver of Chrome's version listening on port 4444.
+# Tests that use the native test hooks, an HTTP server in the app or the
+# map's pixels skip on web (integration_test/web_skips.dart).
+(cd packages/test_harness && flutter drive -d web-server --browser-name=chrome \
+  --headless --driver=test_driver/integration_test.dart \
+  --target=integration_test/mapigrade_map_test.dart)
 
 # C++ unit tests for the core, on the real FFI with headless Metal targets.
 # They link a local FFI build if there is one, or else the pinned release's

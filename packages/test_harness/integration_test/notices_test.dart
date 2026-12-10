@@ -25,6 +25,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
 const noticePrefix = 'packages/mapigrade/notices/';
+const webNoticePrefix = 'packages/mapigrade/assets/web/licenses/';
 
 /// The text of [entry] as the license page shows it.
 String textOf(LicenseEntry entry) =>
@@ -37,14 +38,28 @@ void main() {
     tester,
   ) async {
     final manifest = await AssetManifest.loadFromAssetBundle(rootBundle);
-    final keys = [
+    final nativeKeys = [
       for (final key in manifest.listAssets())
         if (key.startsWith(noticePrefix)) key,
     ];
-    final androidKeys = keys.where((key) => key.contains('/notices/android/'));
-    final darwinKeys = keys.where((key) => key.contains('/notices/darwin/'));
-    expect(keys.where((key) => key.contains('/notices/common/')), isNotEmpty);
-    expect(Platform.isAndroid ? darwinKeys : androidKeys, isEmpty);
+    final List<String> keys;
+    if (kIsWeb) {
+      // A web build has the notices of the browser modules instead.
+      expect(nativeKeys, isEmpty);
+      keys = [
+        for (final key in manifest.listAssets())
+          if (key.startsWith(webNoticePrefix)) key,
+      ];
+      expect(keys, isNotEmpty);
+    } else {
+      keys = nativeKeys;
+      final androidKeys = keys.where(
+        (key) => key.contains('/notices/android/'),
+      );
+      final darwinKeys = keys.where((key) => key.contains('/notices/darwin/'));
+      expect(keys.where((key) => key.contains('/notices/common/')), isNotEmpty);
+      expect(Platform.isAndroid ? darwinKeys : androidKeys, isEmpty);
+    }
 
     final entries = await LicenseRegistry.licenses.toList();
     for (final key in keys) {

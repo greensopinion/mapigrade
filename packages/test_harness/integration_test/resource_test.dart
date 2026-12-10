@@ -24,6 +24,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:mapigrade/mapigrade.dart' show MapigradeCamera, MapigradeMap;
 
 import 'view_size.dart';
+import 'web_skips.dart';
 
 const center = LatLng(51.5, -0.12);
 
@@ -159,6 +160,7 @@ void main() {
   );
 
   testWidgets('a style from a loopback HTTP server loads', (tester) async {
+    if (skipOnWeb(appServer)) return;
     final server = await LoopbackServer.start({
       '/style.json': json({'version': 8, 'sources': {}, 'layers': []}),
     });
@@ -206,6 +208,7 @@ void main() {
     testWidgets('are sent to a matching prefix and not to another prefix', (
       tester,
     ) async {
+      if (skipOnWeb(appServer)) return;
       await placeLayer(
         tester,
         ['/a/', '/b/'],
@@ -228,6 +231,7 @@ void main() {
     });
 
     testWidgets('come from the first matching rule', (tester) async {
+      if (skipOnWeb(appServer)) return;
       await placeLayer(
         tester,
         ['/a/v2/', '/a/v1/'],
@@ -285,6 +289,7 @@ void main() {
         server.requests.where((r) => r.path == '/style.json');
 
     testWidgets('the default is sent on every request', (tester) async {
+      if (skipOnWeb(appServer)) return;
       await placeLayer(tester, ['/a/'], defaultUserAgent: appAgent);
       expect(styleRequests(), isNotEmpty);
       for (final request in server.requests) {
@@ -295,6 +300,7 @@ void main() {
     testWidgets('a MapigradeMap sends the default on every request', (
       tester,
     ) async {
+      if (skipOnWeb(appServer)) return;
       final routes = <String, (ContentType, List<int>)>{};
       server = await LoopbackServer.start(routes);
       addTearDown(server.close);
@@ -323,6 +329,7 @@ void main() {
     testWidgets('without a default, MapLibre\'s default is sent', (
       tester,
     ) async {
+      if (skipOnWeb(appServer)) return;
       await placeLayer(tester, ['/a/']);
       expect(styleRequests(), isNotEmpty);
       for (final request in server.requests) {
@@ -335,6 +342,7 @@ void main() {
     testWidgets('a rule without a User-Agent keeps the default', (
       tester,
     ) async {
+      if (skipOnWeb(appServer)) return;
       await placeLayer(
         tester,
         ['/a/'],
@@ -354,6 +362,7 @@ void main() {
 
     testWidgets('a rule\'s User-Agent replaces the default for the requests '
         'it matches', (tester) async {
+      if (skipOnWeb(appServer)) return;
       await placeLayer(
         tester,
         ['/a/', '/b/'],
@@ -379,6 +388,7 @@ void main() {
     testWidgets('a rule\'s User-Agent replaces MapLibre\'s default', (
       tester,
     ) async {
+      if (skipOnWeb(appServer)) return;
       await placeLayer(
         tester,
         ['/a/', '/b/'],
@@ -404,6 +414,7 @@ void main() {
 
     testWidgets('a request after a redirect to another origin has the '
         'default', (tester) async {
+      if (skipOnWeb(appServer)) return;
       // Another port, and therefore another origin.
       final storage = await LoopbackServer.start({});
       addTearDown(storage.close);
@@ -487,6 +498,7 @@ void main() {
     }
 
     testWidgets('a style from an asset renders', (tester) async {
+      if (skipOnWeb(mapPixels)) return;
       // A corner of the 400x300 map, outside the square of area.pmtiles.
       await expectColor(
         tester,
@@ -498,6 +510,7 @@ void main() {
     });
 
     testWidgets('PMTiles from an asset render', (tester) async {
+      if (skipOnWeb(mapPixels)) return;
       // The center of the map is the center of the square.
       await expectColor(
         tester,
@@ -511,6 +524,7 @@ void main() {
     testWidgets('glyphs that fail to load report a load failure', (
       tester,
     ) async {
+      if (skipOnWeb(appServer)) return;
       // Answers every glyph request with 404.
       final server = await LoopbackServer.start({});
       addTearDown(server.close);
@@ -611,7 +625,7 @@ void main() {
         expect(exception.message, isNotEmpty);
         expect(server.requests, isEmpty);
       },
-      skip: !Platform.isAndroid,
+      skip: !onAndroid,
     );
   });
 }

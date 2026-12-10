@@ -20,6 +20,7 @@ import 'package:latlong2/latlong.dart';
 
 import 'threads.dart';
 import 'view_size.dart';
+import 'web_skips.dart';
 
 final redStyle = jsonEncode({
   'version': 8,
@@ -120,6 +121,7 @@ void main() {
   testWidgets('the layer fills the FlutterMap below the markers', (
     tester,
   ) async {
+    if (skipOnWeb(mapPixels)) return;
     final boundaryKey = GlobalKey();
     MapTextureController? controller;
     await tester.pumpWidget(
@@ -157,6 +159,7 @@ void main() {
   // light-sleep-when-covered change).
   testWidgets('an opaque page sleeps the layer\'s map, and after the pop the '
       'kept frame and the children are displayed', (tester) async {
+    if (skipOnWeb(nativeHooks)) return;
     // In CI, the capture sometimes shows no map. The failure's message includes
     // the trace, to find the cause.
     setTraceForTesting(true);
@@ -412,6 +415,7 @@ void main() {
   testWidgets('50 layer insert/remove cycles keep threads and memory stable', (
     tester,
   ) async {
+    if (skipOnWeb(nativeHooks)) return;
     final boundaryKey = GlobalKey();
     Future<void> cycle() async {
       MapTextureController? controller;
@@ -658,6 +662,12 @@ void main() {
         ),
       ),
     );
+    // The layer creates its map asynchronously; on web after the browser
+    // module has loaded.
+    final deadline = DateTime.now().add(const Duration(seconds: 20));
+    while (controller == null && DateTime.now().isBefore(deadline)) {
+      await tester.pump(const Duration(milliseconds: 10));
+    }
     expect(controller, isNotNull);
     await idle.future.timeout(const Duration(seconds: 20));
     // On macOS and iOS, Flutter can take the last rendered frame for display
