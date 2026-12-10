@@ -35,4 +35,4 @@ Before the first deployment, we read the usage terms of OpenFreeMap, VersaTiles,
 
 ## Migration Plan
 
-The user enables GitHub Pages with the source "GitHub Actions" in the repository settings before the first run. Rollback: run the workflow by hand at the previous tag.
+The user enables GitHub Pages with the source "GitHub Actions" in the repository settings before the first run. The environment `github-pages`, which GitHub creates then, accepts deployments only from the default branch until the user adds a tag rule `v*` to its deployment branches and tags. Rollback: run the workflow by hand at the previous tag.
