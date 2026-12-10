@@ -33,3 +33,7 @@ migrate_working_dir/
 .flutter-plugins-dependencies
 /build/
 /coverage/
+
+# A link to mapigrade's assets/web/ for the Chrome unit tests
+# (scripts/fetch_web_ffi.sh).
+/test/web/modules

@@ -1,6 +1,6 @@
 // The scenario "Layer in a browser" of the map-layer spec in Chrome (task
-// 1.1 of the add-web-layer-and-demo change). test/web/modules links to
-// mapigrade's assets/web/, which scripts/fetch_web_ffi.sh fills.
+// 1.1 of the add-web-layer-and-demo change). scripts/fetch_web_ffi.sh links
+// test/web/modules to mapigrade's assets/web/.
 //
 // A capture of the widget tree doesn't contain the map's canvas element, so
 // the test compares the position at which the displayed map frame draws a
