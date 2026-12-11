@@ -60,15 +60,19 @@ void SetEngineAsleep(int64_t engine, bool asleep) {
 
 void ReduceAllMemoryUse() { Registry().ReduceAllMemoryUse(); }
 
+constexpr int64_t kDisposeEngineMapsTimeoutMs = 1'000;
+
 void DisposeEngineMaps(int64_t engine) {
   std::vector<std::shared_ptr<MapTexture>> textures =
       Registry().RemoveEngine(engine);
   // Outside the lock, as in map_texture_dispose().
   for (auto& texture : textures) texture->Dispose();
   // The textures are unregistered while the engine is attached, including
-  // those of maps that Dart disposed before.
+  // those of maps that Dart disposed before, unless a map thread doesn't stop
+  // in time (design D477 of the limit-session-waits change).
   FinishReleases(
-      [engine](const MapTexture& texture) { return texture.engine() == engine; });
+      [engine](const MapTexture& texture) { return texture.engine() == engine; },
+      kDisposeEngineMapsTimeoutMs);
 }
 
 }  // namespace map_texture
