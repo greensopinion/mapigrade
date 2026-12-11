@@ -413,7 +413,9 @@ final class OverlayImage {
     if (id is! String || id.isEmpty) return null;
     if (layer.containsKey('source') && source is! String) return null;
     if (layers.any((other) => other.id == id)) return null;
-    layers.add(OverlayLayerSpec(id, source as String? ?? '', jsonEncode(layer)));
+    layers.add(
+      OverlayLayerSpec(id, source as String? ?? '', jsonEncode(layer)),
+    );
   }
   return (
     layers: layers,

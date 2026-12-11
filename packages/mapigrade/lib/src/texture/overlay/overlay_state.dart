@@ -412,7 +412,8 @@ final class OverlayState {
     var current = overlay.sources[itemId]?.version == version;
     current = current || overlay.images[itemId]?.version == version;
     for (final layer in overlay.layers) {
-      current = current || (layer.spec.id == itemId && layer.version == version);
+      current =
+          current || (layer.spec.id == itemId && layer.version == version);
     }
     if (!current || overlay.rejected == overlay.change) return false;
     overlay.rejected = overlay.change;
@@ -509,7 +510,9 @@ final class OverlayState {
         wantLayers[layer.spec.id] = (id, layer);
         layerIds.add(layer.spec.id);
       }
-      layouts.add(OverlayLayout(id, overlay.order, overlay.placement, layerIds));
+      layouts.add(
+        OverlayLayout(id, overlay.order, overlay.placement, layerIds),
+      );
     }
 
     // Layers first: a source with a layer can't be removed. A layer leaves
