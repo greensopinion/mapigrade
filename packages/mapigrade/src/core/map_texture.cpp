@@ -1363,7 +1363,8 @@ void MapTexture::ReportTransitionEnded(int64_t request_id, int32_t outcome) {
           });
 }
 
-void MapTexture::ServiceUntil(const std::function<bool()>& done) {
+void MapTexture::ServiceUntil(const std::function<bool()>& done,
+                              AfterDispose after_dispose) {
   int64_t timeout_ms = service_wait_timeout_ms.load();
   if (timeout_ms < 0) timeout_ms = kServiceWaitTimeoutMs;
   // Not NowNs(): a test clock doesn't advance on its own.
@@ -1383,6 +1384,7 @@ void MapTexture::ServiceUntil(const std::function<bool()>& done) {
       if (status != MLN_STATUS_OK && status != MLN_STATUS_BUSY) break;
     }
     if (done() || std::chrono::steady_clock::now() >= deadline) break;
+    if (after_dispose == AfterDispose::kEnd && disposed_.load()) break;
     WaitForWake(1);
   }
 }
@@ -1402,7 +1404,9 @@ void MapTexture::DetachSession() {
     AbandonSession();
     return;
   }
-  ServiceUntil([&] { return detached->Done(); });
+  // A detach that ends early abandons the session, which keeps the target's
+  // OpenGL objects on Android, so a dispose doesn't end this wait.
+  ServiceUntil([&] { return detached->Done(); }, AfterDispose::kContinue);
   if (!detached->Done()) {
     Emit(MAP_TEXTURE_EVENT_RENDER_ERROR, "detach didn't complete");
     AbandonSession();

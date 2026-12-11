@@ -15,7 +15,7 @@ Paths are relative to `packages/mapigrade/`, except `docs/`, `scripts/` and `ope
 
 ## 3. End of the waits of a disposed map (design D476)
 
-- [ ] 3.1 Give `ServiceUntil` a parameter that says whether `disposed_` ends the wait; `DetachSession` passes false and every other caller true. Add a test with the default limit of 5 s: `map_texture_dispose` on a map whose replacement never completes, then `map_texture_wait_for_releases_for_testing(2000)` returns 1, `FakeSurfaceTarget::unregistered` is set, and no event of the map is recorded after the dispose. Commit and pass the core checks.
+- [x] 3.1 Give `ServiceUntil` a parameter that says whether `disposed_` ends the wait; `DetachSession` passes false and every other caller true. Add a test with the default limit of 5 s: `map_texture_dispose` on a map whose replacement never completes, then `map_texture_wait_for_releases_for_testing(2000)` returns 1, `FakeSurfaceTarget::unregistered` is set, and no event of the map is recorded after the dispose. Commit and pass the core checks.
 
 ## 4. Limit of `DisposeEngineMaps` (design D477)
 
