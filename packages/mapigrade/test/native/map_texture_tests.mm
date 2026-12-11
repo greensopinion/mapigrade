@@ -1964,6 +1964,34 @@ void TargetReplacementThatNeverCompletesEndsSession() {
   map_texture_dispose(handle);
 }
 
+// Design D476 of the limit-session-waits change: a dispose ends the wait for
+// a pending replacement, so the map thread stops well within the limit of
+// 5 s.
+void DisposeEndsWaitForPendingReplacement() {
+  int64_t handle = CreateMap();
+  FakeSurfaceTarget* target = last_target;
+  FakeSurfaceTarget::unregistered = false;
+  {
+    SurfaceDart dart(handle);
+    map_texture_resize(handle, 100, 100, 2.0);
+    REQUIRE(Settled(handle, 1));
+    int set_targets = target->set_targets;
+    target->drop_set_target_completion = true;
+    map_texture_resize(handle, 120, 100, 2.0);
+    REQUIRE(WaitFor([&] { return target->set_targets > set_targets; }));
+  }
+  size_t events_at_dispose;
+  {
+    std::lock_guard lock(events_mutex);
+    events_at_dispose = events.size();
+  }
+  map_texture_dispose(handle);
+  CHECK(map_texture_wait_for_releases_for_testing(2'000) == 1);
+  CHECK(FakeSurfaceTarget::unregistered);
+  std::lock_guard lock(events_mutex);
+  CHECK(events.size() == events_at_dispose);
+}
+
 // Design D475 of the limit-session-waits change: an attach whose completion
 // never runs fails and abandons the session, and the map attaches again at
 // the next resize.
@@ -5370,6 +5398,8 @@ int main(int argc, char** argv) {
       {"TargetReplacementThatNeverCompletesEndsSession",
        TargetReplacementThatNeverCompletesEndsSession},
       {"AttachThatNeverCompletesFails", AttachThatNeverCompletesFails},
+      {"DisposeEndsWaitForPendingReplacement",
+       DisposeEndsWaitForPendingReplacement},
       {"SurfaceResetSlotsReleasesImages", SurfaceResetSlotsReleasesImages},
       {"IdleMapRendersNothing", IdleMapRendersNothing},
       {"NoRenderWhilePaused", NoRenderWhilePaused},
