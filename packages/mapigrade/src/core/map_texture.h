@@ -801,6 +801,11 @@ void SetRenderAheadModeForTesting(RenderAheadMode mode);
 // D306 of the full-frame-after-wake change).
 void SetWakeFullFrameTimeoutForTesting(int64_t timeout_ms);
 
+// For tests: how long the map thread waits at most for a render session
+// operation to complete, in milliseconds, or a negative value for the default
+// of 5 s (design D474 of the limit-session-waits change).
+void SetServiceWaitTimeoutForTesting(int64_t timeout_ms);
+
 // For tests: the clock the map thread paces renders by and records render
 // starts with, in nanoseconds, or null for the steady clock.
 void SetClockForTesting(int64_t (*now_ns)());
