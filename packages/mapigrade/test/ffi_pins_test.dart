@@ -4,7 +4,7 @@
 // publish-readiness change). scripts/update_ffi_pins.sh writes them from the
 // lock file. Also checks that the lock's pin can be published with the
 // package's version and platforms (design D274 of the hosted-ffi-builds
-// change).
+// change, and D468 of the release-1-0-0 change for its one exception).
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -32,10 +32,15 @@ List<String> packageValues(String package, String label) => [
 const _hostedPrefix =
     'https://github.com/greensopinion/mapigrade/releases/download/';
 
+/// The only stable version that may have a hosted pin, and its hosted build.
+const _stableHostedVersion = '1.0.0';
+const _stableHostedTag = 'maplibre-native-ffi-6d1a5ed-2';
+
 /// Why [lock] and [pubspec] can't be published together.
 ///
 /// A release pin names a release and no hosted build. A hosted pin needs a
-/// prerelease version, assets among the release assets of
+/// prerelease version, or version [_stableHostedVersion] with the hosted
+/// build [_stableHostedTag], assets among the release assets of
 /// greensopinion/mapigrade under its tag, one Android checksum for each
 /// Android preset, and the android plugin platform if and only if it has
 /// Android checksums.
@@ -74,7 +79,8 @@ List<String> releaseProblems(String lock, String pubspec) {
       };
       final hasAndroid = checksums.isNotEmpty;
       return [
-        if (!RegExp(r'^\d+\.\d+\.\d+-').hasMatch(version))
+        if (!RegExp(r'^\d+\.\d+\.\d+-').hasMatch(version) &&
+            (version != _stableHostedVersion || tag != _stableHostedTag))
           'the stable version $version needs a release pin, '
               'but maplibre_ffi.lock pins the hosted build $tag',
         if (tag.isEmpty) 'the hosted pin names no hosted build tag',
@@ -121,14 +127,15 @@ void main() {
         'MAPLIBRE_FFI_ANDROID_CHECKSUMS=""\n'
         'MAPLIBRE_FFI_PINNED_PRESETS="ios-arm64 android-arm64 android-x64"\n';
     String hostedLock({
-      String tagInUrls = tag,
+      String hostedTag = tag,
+      String? tagInUrls,
       String checksums = 'android-arm64:aa android-x64:bb',
     }) =>
         'MAPLIBRE_FFI_PIN=hosted\n'
         'MAPLIBRE_FFI_VERSION=\n'
-        'MAPLIBRE_FFI_HOSTED_TAG=$tag\n'
-        'MAPLIBRE_FFI_ASSETS_URL=$_hostedPrefix$tagInUrls\n'
-        'MAPLIBRE_FFI_XCFRAMEWORK_URL=$_hostedPrefix$tagInUrls/MaplibreNativeC.xcframework.zip\n'
+        'MAPLIBRE_FFI_HOSTED_TAG=$hostedTag\n'
+        'MAPLIBRE_FFI_ASSETS_URL=$_hostedPrefix${tagInUrls ?? hostedTag}\n'
+        'MAPLIBRE_FFI_XCFRAMEWORK_URL=$_hostedPrefix${tagInUrls ?? hostedTag}/MaplibreNativeC.xcframework.zip\n'
         'MAPLIBRE_FFI_ANDROID_CHECKSUMS="$checksums"\n'
         'MAPLIBRE_FFI_PINNED_PRESETS="ios-arm64 android-arm64 android-x64"\n';
     String pubspec(String version, {bool android = true}) =>
@@ -148,6 +155,42 @@ void main() {
       expect(releaseProblems(hostedLock(), pubspec('0.2.0')), [
         contains('stable version 0.2.0'),
       ]);
+    });
+
+    test('1.0.0 with its hosted build passes', () {
+      expect(
+        releaseProblems(
+          hostedLock(hostedTag: 'maplibre-native-ffi-6d1a5ed-2'),
+          pubspec('1.0.0'),
+        ),
+        isEmpty,
+      );
+    });
+
+    test('1.0.0 with another hosted build fails', () {
+      expect(releaseProblems(hostedLock(), pubspec('1.0.0')), [
+        contains('stable version 1.0.0'),
+      ]);
+    });
+
+    test('1.0.1 with the hosted build of 1.0.0 fails', () {
+      expect(
+        releaseProblems(
+          hostedLock(hostedTag: 'maplibre-native-ffi-6d1a5ed-2'),
+          pubspec('1.0.1'),
+        ),
+        [contains('stable version 1.0.1')],
+      );
+    });
+
+    test('1.0.0 with its hosted build and without android fails', () {
+      expect(
+        releaseProblems(
+          hostedLock(hostedTag: 'maplibre-native-ffi-6d1a5ed-2'),
+          pubspec('1.0.0', android: false),
+        ),
+        [contains('doesn\'t declare the android plugin platform')],
+      );
     });
 
     test('a hosted pin with Android archives and without android fails', () {
