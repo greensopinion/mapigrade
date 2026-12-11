@@ -15,7 +15,7 @@ It runs on Android, iOS and macOS, and [in desktop browsers](#web).
 - **`flutter_map` layers stay on the map while the camera moves.** The layer draws its children at the camera of the map frame that it displays. On a Mac and two iPhones, we measured an error of 0 logical pixels in every Flutter frame.
 - **It renders MapLibre styles from vector tiles.** The map draws polylines among the style's layers, for example below the labels.
 - **It renders at or near the display's refresh rate** on the devices we tested. See the [benchmarks](https://github.com/greensopinion/mapigrade/blob/main/docs/benchmarks.md).
-- **One Dart API and one renderer** on Android, iOS and macOS.
+- **One Dart API and one renderer** on Android, iOS, macOS and web.
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/greensopinion/mapigrade/main/packages/flutter_mapigrade/screenshots/flyover.jpg" alt="Nice with the route of a stage of the Tour de France Femmes and its pins above the map" width="30%">
@@ -49,6 +49,7 @@ Flutter 3.47.0 or later, and `flutter_map` 8.3.2 or later.
 | Android | API level 29 (apps build from API level 24) | `arm64-v8a`, `armeabi-v7a`, `x86_64` |
 | iOS | 15.0 | arm64 (devices, and the simulator on Apple silicon Macs) |
 | macOS | 14.3 | arm64 |
+| Web | Chrome, Safari and Firefox on the desktop, with WebGPU or WebGL2 | |
 
 We test on physical Android devices with Adreno, Mali, PowerVR and Xclipse GPUs, from Android 10 to 16, and on iPhones and an iPad, the oldest with an A9 processor.
 
@@ -272,7 +273,7 @@ MapigradeLayer(
 - `controller.style` sets and reads layer properties, root properties such as `sky`, and global-state properties, without a style load.
 - Each style load discards the properties that the app set. Set them again from `onStyleLoaded`.
 - A call fails with a `MapigradeStyleException` while no style is loaded, and when MapLibre rejects the name or the value. The failure completes the call's `Future`; `onError` isn't called.
-- The package has no API that adds sources or layers to the loaded style.
+- `controller.style` doesn't add sources or layers to the loaded style. Use a [style overlay](#add-sources-and-layers-to-the-style) for that.
 
 ## Show attribution
 
@@ -389,6 +390,7 @@ On web, the map renders into a canvas element of its own, which the layer shows 
 ## Limitations
 
 - No pitch: the layer takes the center, the zoom and the rotation of the `flutter_map` camera. For a map with pitch and 3D terrain, use `MapigradeMap` of the [`mapigrade`](https://pub.dev/packages/mapigrade) package, without `flutter_map`.
+- No globe: with a style whose `projection` is `globe` or `vertical-perspective`, the map draws a globe, but `flutter_map` and the layer's children use a flat map, so they don't line up with it. Use `MapigradeMap` of the `mapigrade` package for a globe.
 - The map and the layer's children follow a gesture about one Flutter frame behind the `flutter_map` camera.
 - No map on Linux or Windows: `MapigradeLayer.isSupported` is false there. We haven't built an app for Linux or Windows.
 - Feature queries cover rendered features at a position or in a rectangle. The package has no query of a source's features.

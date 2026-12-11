@@ -20,7 +20,7 @@ Some of what the inspect screen shows comes from the data, not from the demo: Op
 
 ## Run it
 
-The first build downloads the pinned MapLibre Native FFI release, as for the other apps of the repository. The prerequisites and pinned versions are in [CONTRIBUTING.md](../../CONTRIBUTING.md).
+The first build downloads the pinned MapLibre Native FFI build, as for the other apps of the repository. The prerequisites and pinned versions are in [CONTRIBUTING.md](../../CONTRIBUTING.md).
 
 ```sh
 # At the repository root
