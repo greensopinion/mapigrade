@@ -1,3 +1,9 @@
+## 1.0.1
+
+- Fixed in 0.2.0 to 1.0.0:
+  - A map could stop rendering for good after a resize. It now reports a `MapigradeRenderException` to `onError` after 5 s and renders again.
+  - On Android, when such a map existed, the app stopped responding while its activity was destroyed, and Android reported an ANR.
+
 ## 1.0.0
 
 - Web support: this version contains the browser modules, and `MapigradeMap` draws maps in browsers with WebGPU or WebGL2. See the README section "Web" for the requirements and the differences from the other platforms.

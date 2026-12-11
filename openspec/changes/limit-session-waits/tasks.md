@@ -25,5 +25,5 @@ Paths are relative to `packages/mapigrade/`, except `docs/`, `scripts/` and `ope
 ## 5. Finish
 
 - [x] 5.1 Update `docs/architecture.md`, "Android", where it says that the main thread waits for the map thread when an engine detaches the plugin, for the 1 s limit; search `docs/` and code comments for statements that `ServiceUntil` or the detach of an engine waits without a limit, and for D322's unlimited wait, and verify that no stale statement remains. Commit.
-- [ ] 5.2 Add a 1.0.1 entry to `CHANGELOG.md`, following `~/.claude/rules/changelog-entries.md`: fixed, an Android app could stop responding while its activity was destroyed, and a map could stop rendering after a resize, in 1.0.0 and earlier versions (check with `git log -S` which version first had each unlimited wait, and name it). Commit.
+- [x] 5.2 Add a 1.0.1 entry to `CHANGELOG.md`, following `~/.claude/rules/changelog-entries.md`: fixed, an Android app could stop responding while its activity was destroyed, and a map could stop rendering after a resize, in 1.0.0 and earlier versions (check with `git log -S` which version first had each unlimited wait, and name it). Commit.
 - [ ] 5.3 Run the emulator checks and the macOS checks on the final commit, and `openspec validate limit-session-waits --strict`; verify that all pass.
