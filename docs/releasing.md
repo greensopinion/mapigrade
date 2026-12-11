@@ -8,13 +8,13 @@ Both packages always have the same version, and `flutter_mapigrade` depends on `
 
 Check that `main` can be released:
 
-- `packages/mapigrade/maplibre_ffi.lock` has a release pin of a MapLibre Native FFI release, not `unstable-native-snapshot` or a hosted build; `packages/mapigrade/test/ffi_pins_test.dart` fails for a stable version with a hosted pin. With a hosted pin, only a prerelease can be published; see "Publish a prerelease with a hosted pin". To update the pin, follow "Switch the pin" in [ffi-builds.md](ffi-builds.md#switch-the-pin).
+- `packages/mapigrade/maplibre_ffi.lock` has a release pin of a MapLibre Native FFI release, not `unstable-native-snapshot` or a hosted build; `packages/mapigrade/test/ffi_pins_test.dart` fails for a stable version with a hosted pin. With a hosted pin, only a prerelease can be published; see "Publish a prerelease with a hosted pin". The one exception is 1.0.0, which we published with the hosted build `maplibre-native-ffi-6d1a5ed-2` so that it has a map on web (design D468 of the release-1-0-0 change); the test accepts only that pair. To update the pin, follow "Switch the pin" in [ffi-builds.md](ffi-builds.md#switch-the-pin).
 - Neither `packages/mapigrade/pubspec.yaml` nor `packages/flutter_mapigrade/pubspec.yaml` has `publish_to: none`.
 - The last pull request that changed `mapigrade`'s native code passed the `consumer-build` workflow. That workflow builds an application from the published archives of both packages.
 
 ## Prepare the release
 
-1. Choose the version. While the version is below 1.0.0, increase the minor version for a change that breaks the API of either package and the patch version for everything else.
+1. Choose the version. Within 1.x, increase the minor version for a change that breaks the API of either package and the patch version for everything else (design D471 of the release-1-0-0 change). Mark each breaking change **BREAKING** in the CHANGELOG with its migration.
 2. Make a branch `release/<version>` from `main`.
 3. Run `scripts/set_version.sh <version>` at the repository root. It sets the `version` in both `pubspec.yaml` files and `flutter_mapigrade`'s constraint on `mapigrade` to the range from that version.
 4. In `packages/mapigrade/CHANGELOG.md` and `packages/flutter_mapigrade/CHANGELOG.md`, rename `## Unreleased` to the version, and replace `<release>` with the FFI release that the lock pins. Keep only what a user of the package needs to know: changes to the API, to its behavior, to supported platforms and versions, and to the FFI version. Leave out internal changes, and details that the API documentation states. When a package has no such change, give it the entry "No changes; released with `<other package>` <version>."
