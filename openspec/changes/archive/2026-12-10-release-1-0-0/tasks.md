@@ -1,6 +1,6 @@
 ## 1. Branch
 
-- [ ] 1.1 Make the branch `release/1.0.0` from `origin/main`; verify that `maplibre_ffi.lock` pins `maplibre-native-ffi-6d1a5ed-2`.
+- [x] 1.1 Make the branch `release/1.0.0` from `origin/main`; verify that `maplibre_ffi.lock` pins `maplibre-native-ffi-6d1a5ed-2`.
 
 ## 2. Pin rule
 
@@ -25,18 +25,18 @@
 ## 5. Version
 
 - [x] 5.1 Run `scripts/set_version.sh 1.0.0`; verify that both pubspecs have `version: 1.0.0`, that `flutter_mapigrade` depends on `mapigrade: '>=1.0.0 <1.0.1'`, and that `version_test.dart` and `ffi_pins_test.dart` pass.
-- [ ] 5.2 Run the analyzer and the unit tests of both packages in the devcontainer; verify that they pass with no issues.
+- [x] 5.2 Run the analyzer and the unit tests of both packages in the devcontainer; verify that they pass with no issues.
 
 ## 6. Release checks
 
-- [ ] 6.1 Commit, with the release commit `release 1.0.0` last, after the user confirms each commit message; after the user approves, push `release/1.0.0` and open a pull request to `main`.
-- [ ] 6.2 From a clean clone of `release/1.0.0`, run `scripts/fetch_web_ffi.sh`, pana on `mapigrade` and `flutter pub publish --dry-run` in `packages/mapigrade`; verify 160/160, no warnings, `assets/web/webgpu/` and `assets/web/webgl/` in the file list, and `browserModulesBundled` true.
-- [ ] 6.3 From the same clone, build `packages/mapigrade/example` for iOS in release mode without code signing; verify that the build succeeds.
-- [ ] 6.4 Run the device tests on the release branch: `./run.sh local` on the iPhone 13, and, after the user approves each cloud run, `./run.sh cloud -f devices.txt` and `./run.sh cloud -f devices-extended.txt`; verify that every test passes, including "display buffers replaced by resizes are freed afterwards" on the iPhone 13.
-- [ ] 6.5 Verify that `Tests` and `consumer-build` pass on the pull request.
+- [x] 6.1 Commit, with the release commit `release 1.0.0` last, after the user confirms each commit message; after the user approves, push `release/1.0.0` and open a pull request to `main`.
+- [x] 6.2 From a clean clone of `release/1.0.0`, run `scripts/fetch_web_ffi.sh`, pana on `mapigrade` and `flutter pub publish --dry-run` in `packages/mapigrade`; verify 160/160, no warnings, `assets/web/webgpu/` and `assets/web/webgl/` in the file list, and `browserModulesBundled` true.
+- [x] 6.3 From the same clone, build `packages/mapigrade/example` for iOS in release mode without code signing; verify that the build succeeds.
+- [x] 6.4 Run the device tests on the release branch: `./run.sh local` on the iPhone 13, and, after the user approves each cloud run, `./run.sh cloud -f devices.txt` and `./run.sh cloud -f devices-extended.txt`; verify that every test passes, including "display buffers replaced by resizes are freed afterwards" on the iPhone 13.
+- [x] 6.5 Verify that `Tests` and `consumer-build` pass on the pull request.
 
 ## 7. Publish
 
-- [ ] 7.1 After the pull request is merged, the user publishes `mapigrade` 1.0.0, runs pana on `flutter_mapigrade`, and publishes `flutter_mapigrade` 1.0.0 from a clean clone of `main`, following `docs/releasing.md`; verify on pub.dev that both are listed as 1.0.0 with Android, iOS and macOS.
-- [ ] 7.2 After the user approves, tag the published commit `v1.0.0` and push the tag; verify with `git ls-remote --tags origin v1.0.0`.
-- [ ] 7.3 When the `Deploy the web demo` workflow started by the tag has finished, open https://greensopinion.github.io/mapigrade/demo/ in Chrome, open a showcase, and verify that the map shows and moves when dragged.
+- [x] 7.1 After the pull request is merged, the user publishes `mapigrade` 1.0.0, runs pana on `flutter_mapigrade`, and publishes `flutter_mapigrade` 1.0.0 from a clean clone of `main`, following `docs/releasing.md`; verify on pub.dev that both are listed as 1.0.0 with Android, iOS and macOS.
+- [x] 7.2 After the user approves, tag the published commit `v1.0.0` and push the tag; verify with `git ls-remote --tags origin v1.0.0`.
+- [x] 7.3 When the `Deploy the web demo` workflow started by the tag has finished, open https://greensopinion.github.io/mapigrade/demo/ in Chrome, open a showcase, and verify that the map shows and moves when dragged.
