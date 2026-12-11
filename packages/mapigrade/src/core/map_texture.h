@@ -269,7 +269,9 @@ class MapTexture : public std::enable_shared_from_this<MapTexture> {
   // Parks the map thread until Signal() or `timeout_ms` passes.
   void WaitForWake(int64_t timeout_ms);
   // Services the session's driver work until `done` returns true, for the
-  // completions of attach, detach and target replacement.
+  // completions of attach, detach and target replacement. Returns earlier
+  // when a service call fails or after 5 s (design D474 of the
+  // limit-session-waits change); the caller checks `done` again.
   void ServiceUntil(const std::function<bool()>& done);
   void ApplyReduceMemoryUse();
   // Map thread: submits the set or remove of a kSetFeatureState or

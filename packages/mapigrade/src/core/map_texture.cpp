@@ -27,6 +27,8 @@ std::atomic<int64_t (*)()> test_clock{nullptr};
 // reference devices (design D306 of the full-frame-after-wake change).
 constexpr int64_t kWakeFullFrameTimeoutMs = 2'000;
 std::atomic<int64_t> wake_full_frame_timeout_ms{-1};
+// Design D474 of the limit-session-waits change.
+constexpr int64_t kServiceWaitTimeoutMs = 5'000;
 std::atomic<int64_t> service_wait_timeout_ms{-1};
 }  // namespace
 
@@ -1362,6 +1364,11 @@ void MapTexture::ReportTransitionEnded(int64_t request_id, int32_t outcome) {
 }
 
 void MapTexture::ServiceUntil(const std::function<bool()>& done) {
+  int64_t timeout_ms = service_wait_timeout_ms.load();
+  if (timeout_ms < 0) timeout_ms = kServiceWaitTimeoutMs;
+  // Not NowNs(): a test clock doesn't advance on its own.
+  auto deadline = std::chrono::steady_clock::now() +
+                  std::chrono::milliseconds(timeout_ms);
   while (!done()) {
     if (session_ != MLN_HANDLE_NULL) {
       // Any service call can render the armed demand's frame, for example
@@ -1375,7 +1382,7 @@ void MapTexture::ServiceUntil(const std::function<bool()>& done) {
           mln_render_session_service_driver_work(session_, nullptr);
       if (status != MLN_STATUS_OK && status != MLN_STATUS_BUSY) break;
     }
-    if (done()) break;
+    if (done() || std::chrono::steady_clock::now() >= deadline) break;
     WaitForWake(1);
   }
 }
@@ -2280,6 +2287,12 @@ bool MapTexture::AttachSession() {
   // A caller-graphics-thread session completes its attachment in driver
   // work that the map thread services.
   ServiceUntil([&] { return attached->Done(); });
+  if (!attached->Done()) {
+    // The pending attach may use the target's graphics objects.
+    Emit(MAP_TEXTURE_EVENT_RENDER_ERROR, "attach didn't complete");
+    AbandonSession();
+    return false;
+  }
   if (attached->status != MLN_STATUS_OK) {
     Emit(MAP_TEXTURE_EVENT_RENDER_ERROR,
          ("attach failed: " + attached->diagnostic).c_str());
