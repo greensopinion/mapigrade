@@ -2668,6 +2668,37 @@ void DisposeReturnsWhileMapThreadIsBlocked() {
   CHECK(events.size() == events_before);
 }
 
+// Design D477 of the limit-session-waits change: an engine's detach waits at
+// most 1 s for a map thread that doesn't stop, and the release thread
+// finishes that map's release afterwards.
+void DisposeEngineMapsReturnsWhileMapThreadIsBlocked() {
+  CreateMap();
+  CHECK(WaitFor([] { return !EventsOfType(MAP_TEXTURE_EVENT_STYLE_LOADED).empty(); }));
+  auto blocked = std::make_shared<std::atomic<bool>>(true);
+  auto entered = std::make_shared<std::atomic<bool>>(false);
+  last_owner.lock()->RunTargetTask(
+      [blocked, entered](mln_render_session, const TargetSize&) {
+        entered->store(true);
+        auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+        while (blocked->load() && std::chrono::steady_clock::now() < deadline) {
+          std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+      },
+      /*wait=*/false);
+  CHECK(WaitFor([entered] { return entered->load(); }));
+  FakeSurfaceTarget::unregister_calls = 0;
+  auto start = std::chrono::steady_clock::now();
+  map_texture::DisposeEngineMaps(kEngine);
+  auto elapsed = std::chrono::steady_clock::now() - start;
+  CHECK(elapsed < std::chrono::milliseconds(1'500));
+  CHECK(FakeSurfaceTarget::unregister_calls == 0);
+  *blocked = false;
+  CHECK(WaitFor([] {
+    RunPlatformTasks();
+    return FakeSurfaceTarget::unregister_calls == 1;
+  }));
+}
+
 void ReleaseThreadStartsAgainAfterExit() {
   for (int i = 0; i < 3; ++i) {
     int64_t handle = CreateMap(/*style=*/false);
@@ -5503,6 +5534,8 @@ int main(int argc, char** argv) {
        DisposeEngineMapsFinishesEarlierDispose},
       {"DisposeReturnsWhileMapThreadIsBlocked",
        DisposeReturnsWhileMapThreadIsBlocked},
+      {"DisposeEngineMapsReturnsWhileMapThreadIsBlocked",
+       DisposeEngineMapsReturnsWhileMapThreadIsBlocked},
       {"ReleaseThreadStartsAgainAfterExit", ReleaseThreadStartsAgainAfterExit},
       {"UnknownEngineFailsCreate", UnknownEngineFailsCreate},
       {"LoadedMapIsAtRest", LoadedMapIsAtRest},

@@ -778,9 +778,10 @@ void ReduceAllMemoryUse();
 // Disposes every live map with the engine token `engine`, as
 // map_texture_dispose() does; later calls with their handles return
 // MAP_TEXTURE_ERROR_DISPOSED. Returns after the textures of every map of the
-// engine are unregistered, including maps disposed before. The platform calls
-// this on the platform thread when the engine detaches the plugin. Defined in
-// map_texture_api.cpp.
+// engine are unregistered, including maps disposed before, or after 1 s; the
+// textures of a map whose thread hasn't stopped by then are unregistered
+// later, as for map_texture_dispose(). The platform calls this on the platform
+// thread when the engine detaches the plugin. Defined in map_texture_api.cpp.
 void DisposeEngineMaps(int64_t engine);
 
 // The platform thread: finishes the release of the disposed maps for which

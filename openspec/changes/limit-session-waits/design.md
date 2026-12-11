@@ -71,7 +71,7 @@ Alternative: rely on D474 alone. The dispose of a map with a stuck replacement w
 
 A map's teardown normally takes tens of milliseconds, so the limit is reached only when a map thread is blocked. It bounds the platform thread's wait also when `Teardown`'s waits for the map and runtime releases take long, which D474 and D476 don't limit.
 
-On Android, the late `UnregisterOnce` runs `MapSurface.release()` after the engine has detached from its JNI. `MapSurface.release()` closes the readers and images before `entry.release()`; if Flutter's `unregisterTexture` throws because the engine is detached, `CheckException` logs and clears the exception. The implementation verifies this against Flutter's `FlutterJNI` and records the result here.
+On Android, the late `UnregisterOnce` runs `MapSurface.release()` after the engine has detached from its JNI. `MapSurface.release()` closes the readers and images before `entry.release()`; if Flutter's `unregisterTexture` throws because the engine is detached, `CheckException` logs and clears the exception. In Flutter 3.47.9, `ImageTextureRegistryEntry.release()` closes its image and calls `FlutterJNI.unregisterTexture`, which throws `RuntimeException` ("Cannot execute operation because FlutterJNI is not attached to native") once the engine has detached; nothing else happens. `entry.release()` is the last call of `MapSurface.release()`, so `Unregister` then deletes the images' and `MapSurface`'s global references as usual, and logcat shows the exception once per such map.
 
 Alternatives:
 - Keep the unlimited wait and rely on D474 and D476. `Teardown`'s two release waits of up to 30 s each would remain on the platform thread.
