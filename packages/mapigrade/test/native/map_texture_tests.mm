@@ -1919,6 +1919,81 @@ void ResizeWithFailedTargetReplacementAttachesNewSession() {
   map_texture_dispose(handle);
 }
 
+// Sets the limit of the map thread's waits for render session operations
+// while it lives (design D474 of the limit-session-waits change).
+class ServiceWaitTimeout {
+ public:
+  explicit ServiceWaitTimeout(int64_t timeout_ms) {
+    map_texture::SetServiceWaitTimeoutForTesting(timeout_ms);
+  }
+  ~ServiceWaitTimeout() { map_texture::SetServiceWaitTimeoutForTesting(-1); }
+};
+
+// Design D474 of the limit-session-waits change: a replacement whose
+// completion never runs ends the session after the limit, as one whose
+// service call fails does.
+void TargetReplacementThatNeverCompletesEndsSession() {
+  ServiceWaitTimeout timeout(200);
+  int64_t handle = CreateMap();
+  FakeSurfaceTarget* target = last_target;
+  auto owner = last_owner.lock();
+  MapTexture* texture = owner.get();
+  {
+    SurfaceDart dart(handle);
+    map_texture_resize(handle, 100, 100, 2.0);
+    REQUIRE(Settled(handle, 1));
+    size_t style_loads = StyleLoads();
+    int64_t frames = Stats(handle).rendered_frames;
+    auto outcome = map_texture::TargetReplacement::kCompleted;
+    target->drop_set_target_completion = true;
+    owner->RunTargetTask(
+        [&](mln_render_session, const TargetSize&) {
+          outcome = texture->ReplaceSessionTarget();
+        },
+        /*wait=*/true);
+    target->drop_set_target_completion = false;
+    CHECK(outcome == map_texture::TargetReplacement::kSessionEnded);
+    auto errors = EventsOfType(MAP_TEXTURE_EVENT_RENDER_ERROR);
+    REQUIRE(errors.size() == 1);
+    CHECK(errors[0].message == "set_target didn't complete");
+    CHECK(RendersThroughNewSession(handle, 2, frames));
+    CHECK(StyleLoads() == style_loads);
+    CHECK(EventsOfType(MAP_TEXTURE_EVENT_RENDER_ERROR).size() == 1);
+  }
+  owner.reset();
+  map_texture_dispose(handle);
+}
+
+// Design D475 of the limit-session-waits change: an attach whose completion
+// never runs fails and abandons the session, and the map attaches again at
+// the next resize.
+void AttachThatNeverCompletesFails() {
+  ServiceWaitTimeout timeout(200);
+  int64_t handle = CreateMap();
+  FakeSurfaceTarget* target = last_target;
+  {
+    SurfaceDart dart(handle);
+    target->drop_attach_completion = true;
+    map_texture_resize(handle, 100, 100, 2.0);
+    CHECK(WaitFor(
+        [] { return !EventsOfType(MAP_TEXTURE_EVENT_RENDER_ERROR).empty(); }));
+    target->drop_attach_completion = false;
+    auto errors = EventsOfType(MAP_TEXTURE_EVENT_RENDER_ERROR);
+    REQUIRE(errors.size() == 1);
+    CHECK(errors[0].message == "attach didn't complete");
+    auto ends = ffi_wrappers::SessionEndCalls();
+    CHECK(std::find(ends.begin(), ends.end(), "abandon") != ends.end());
+    Sleep(500);
+    CHECK(Stats(handle).session_attachments == 0);
+    CHECK(Stats(handle).rendered_frames == 0);
+
+    map_texture_resize(handle, 120, 100, 2.0);
+    CHECK(RendersThroughNewSession(handle, 1, 0));
+    CHECK(EventsOfType(MAP_TEXTURE_EVENT_RENDER_ERROR).size() == 1);
+  }
+  map_texture_dispose(handle);
+}
+
 // Design D139: a frame replaced by rendering ahead after Dart learned of it
 // isn't chosen; Dart gets the newer frame, and the frame Dart chose before
 // stays displayed until Flutter presents the newer one.
@@ -5292,6 +5367,9 @@ int main(int argc, char** argv) {
        FailedTargetReplacementEndsSession},
       {"ResizeWithFailedTargetReplacementAttachesNewSession",
        ResizeWithFailedTargetReplacementAttachesNewSession},
+      {"TargetReplacementThatNeverCompletesEndsSession",
+       TargetReplacementThatNeverCompletesEndsSession},
+      {"AttachThatNeverCompletesFails", AttachThatNeverCompletesFails},
       {"SurfaceResetSlotsReleasesImages", SurfaceResetSlotsReleasesImages},
       {"IdleMapRendersNothing", IdleMapRendersNothing},
       {"NoRenderWhilePaused", NoRenderWhilePaused},

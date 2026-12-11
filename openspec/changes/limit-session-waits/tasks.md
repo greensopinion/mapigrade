@@ -10,8 +10,8 @@ Paths are relative to `packages/mapigrade/`, except `docs/`, `scripts/` and `ope
 
 ## 2. Limit of every `ServiceUntil` wait (designs D474, D475)
 
-- [ ] 2.1 Make `ServiceUntil` in `src/core/map_texture.cpp` end 5 s after the call when its completion hasn't run, or after the limit that `SetServiceWaitTimeoutForTesting` sets; update its comment in `map_texture.h`. Make `AttachSession` treat an attach whose completion hasn't run as failed: emit "attach didn't complete", call `AbandonSession` and return false (design D475).
-- [ ] 2.2 Add tests with a limit of 200 ms: a replacement that never completes gives one "set_target didn't complete" render error, and a frame rendered afterwards through a new session (`session_attachments` increases by one) without a second style load; an attach that never completes gives one "attach didn't complete" render error, an abandon in `ffi_wrappers::session_end_calls`, and no frame until the next resize, after which the map renders. Commit tasks 2.1 and 2.2 together and pass the core checks and the macOS checks.
+- [x] 2.1 Make `ServiceUntil` in `src/core/map_texture.cpp` end 5 s after the call when its completion hasn't run, or after the limit that `SetServiceWaitTimeoutForTesting` sets; update its comment in `map_texture.h`. Make `AttachSession` treat an attach whose completion hasn't run as failed: emit "attach didn't complete", call `AbandonSession` and return false (design D475).
+- [x] 2.2 Add tests with a limit of 200 ms: a replacement that never completes gives one "set_target didn't complete" render error, and a frame rendered afterwards through a new session (`session_attachments` increases by one) without a second style load; an attach that never completes gives one "attach didn't complete" render error, an abandon in `ffi_wrappers::session_end_calls`, and no frame until the next resize, after which the map renders. Commit tasks 2.1 and 2.2 together and pass the core checks and the macOS checks.
 
 ## 3. End of the waits of a disposed map (design D476)
 
@@ -20,7 +20,7 @@ Paths are relative to `packages/mapigrade/`, except `docs/`, `scripts/` and `ope
 ## 4. Limit of `DisposeEngineMaps` (design D477)
 
 - [ ] 4.1 Make `DisposeEngineMaps` in `src/core/map_texture_api.cpp` call `FinishReleases` with a `timeout_ms` of 1000, and update the comments of `DisposeEngineMaps` and `FinishReleases` in `src/core/map_texture.h`. Add a test that blocks the map thread in a target task, as `DisposeReturnsWhileMapThreadIsBlocked` does, and checks that `DisposeEngineMaps` returns within 1500 ms with `FakeSurfaceTarget::unregister_calls == 0`, and that after the task is unblocked and `RunPlatformTasks` runs, `unregister_calls == 1`. Verify that `DisposeEngineMapsDisposesOnlyThatEngine` and `DisposeEngineMapsFinishesEarlierDispose` pass unchanged. Commit and pass the core checks.
-- [ ] 4.2 Read Flutter's `FlutterRenderer.ImageTextureRegistryEntry.release()` and `FlutterJNI.unregisterTexture` at the Flutter version in `packages/test_harness`, and record in design D477 what happens when `MapSurface.release()` runs after the engine has detached from its JNI. If it does more than throw an exception that `CheckException` clears, stop and ask the user before continuing.
+- [x] 4.2 Read Flutter's `FlutterRenderer.ImageTextureRegistryEntry.release()` and `FlutterJNI.unregisterTexture` at the Flutter version in `packages/test_harness`, and record in design D477 what happens when `MapSurface.release()` runs after the engine has detached from its JNI. If it does more than throw an exception that `CheckException` clears, stop and ask the user before continuing.
 
 ## 5. Finish
 
