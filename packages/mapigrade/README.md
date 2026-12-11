@@ -14,7 +14,7 @@ It runs on Android, iOS and macOS, and [in desktop browsers](#web).
 - **Markers are Flutter widgets that stay on the map while the camera moves.** On a Mac and two iPhones, we measured markers within 0.03 logical pixels of their position in the displayed map frame, in every Flutter frame.
 - **It renders MapLibre styles in 3D:** vector tiles, pitch, terrain and 3D buildings. The map draws polylines among the style's layers, for example below the labels and the buildings.
 - **It renders at or near the display's refresh rate** on the devices we tested. See the [benchmarks](https://github.com/greensopinion/mapigrade/blob/main/docs/benchmarks.md).
-- **One Dart API and one renderer** on Android, iOS and macOS.
+- **One Dart API and one renderer** on Android, iOS, macOS and web.
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/greensopinion/mapigrade/main/packages/mapigrade/screenshots/pitch-and-markers.jpg" alt="San Francisco Bay at a pitch, with upright pins that scale with distance and wind arrows that lie on the water" width="23%">
@@ -316,7 +316,7 @@ MapigradeMap(
 - `controller.style` sets and reads layer properties, root properties such as `terrain` and `sky`, and global-state properties, without a style load.
 - Each style load discards the properties that the app set. Set them again from `onStyleLoaded`.
 - A call fails with a `MapigradeStyleException` while no style is loaded, and when MapLibre rejects the name or the value. The failure completes the call's `Future`; `onError` isn't called.
-- The package has no API that adds sources or layers to the loaded style.
+- `controller.style` doesn't add sources or layers to the loaded style. Use a [style overlay](#add-sources-and-layers-to-the-style) for that.
 
 ## Show attribution
 
@@ -415,7 +415,8 @@ On web, the map renders into a canvas element of its own, which `MapigradeMap` s
 
 - No map on Linux or Windows: `Mapigrade.isSupported` is false there. We haven't built an app for Linux or Windows.
 - Feature queries cover rendered features at a position or in a rectangle. The package has no query of a source's features.
-- We haven't tested styles with the globe projection.
+- On a globe, markers with `pitchAlignment: MarkerAlignment.map` or an `altitude` other than 0 aren't drawn, and markers aren't scaled with perspective.
+- On a globe, `MapigradeController.queryRenderedFeatures` and `queryRenderedFeaturesInRect` query a different area than the one the map draws at the given position.
 - Markers aren't hidden behind terrain or buildings.
 - While the camera moves, a feature query matches labels and icons where MapLibre placed them last, which can differ from where the displayed frame draws them.
 - In an add-to-app host on iOS or macOS that loads Flutter from a framework other than the main bundle's `App.framework`, `asset://` URLs fail.

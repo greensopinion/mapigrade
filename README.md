@@ -24,7 +24,7 @@ https://github.com/user-attachments/assets/8a97dd3e-6307-4aac-9a1c-eacadac929df
 
 Mapigrade runs on macOS and iOS (arm64), on Android (API level 29 or later, in apps with a `minSdk` of 24 or later; `arm64-v8a`, `armeabi-v7a` and `x86_64`), and on web in desktop Chrome, Safari and Firefox ([packages/mapigrade](packages/mapigrade/README.md#web)).
 
-Mapigrade is pre-1.0: the API can change between 0.x releases. It is used in production on tens of thousands of devices. See [docs/limitations.md](docs/limitations.md) for its limitations.
+In 1.x, a minor version, such as 1.1.0, can contain changes that break the API. The CHANGELOG marks each with **BREAKING** and states its migration. To get no such change from `flutter pub upgrade`, constrain the package to one minor version, such as `'>=1.0.0 <1.1.0'`. Mapigrade is used in production on tens of thousands of devices. See [docs/limitations.md](docs/limitations.md) for its limitations.
 
 Use Mapigrade in your app: [packages/flutter_mapigrade](packages/flutter_mapigrade/) or [packages/mapigrade](packages/mapigrade/); see Choosing a package.
 
@@ -64,7 +64,7 @@ The full layout is in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Development requirements
 
-Apps that use the plugin don't build MapLibre Native FFI. The plugin uses the prebuilt libraries of the pinned FFI release, through Swift Package Manager on iOS and macOS and from Maven Central on Android. On web it uses the browser modules of the pinned FFI build, which the package contains; in this repository, `scripts/fetch_web_ffi.sh` downloads them. The demo app, the example and the test harness in this repository use the same release. A local FFI build is optional; it is for testing an FFI commit that has no release ([docs/ffi-builds.md](docs/ffi-builds.md#local-builds)).
+Apps that use the plugin don't build MapLibre Native FFI. The plugin uses the prebuilt libraries of the pinned FFI build: an upstream FFI release, or a build that we host in a GitHub release of this repository. On iOS and macOS, Swift Package Manager downloads them. On Android, Gradle gets them from Maven Central for an upstream release, and from the GitHub release for a hosted build. On web it uses the browser modules of a hosted build, which the package contains; in this repository, `scripts/fetch_web_ffi.sh` downloads them. The demo app, the example and the test harness in this repository use the same build. A local FFI build is optional; it is for testing an FFI commit that the pin doesn't name ([docs/ffi-builds.md](docs/ffi-builds.md#local-builds)).
 
 We develop and test on an Apple silicon Mac with macOS 14.3 or later, Xcode 26.6 and Flutter 3.47.5, and for Android, the Android SDK with NDK 30.0.16248370. These are the versions we test with, not minimum versions; other versions may work. The full list, including what an iPhone and an Android device need, and the pinned versions are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
@@ -72,7 +72,7 @@ We develop and test on an Apple silicon Mac with macOS 14.3 or later, Xcode 26.6
 
 ```sh
 # Get the Dart dependencies of the workspace, then run the demo app. The
-# first build downloads the MapLibre Native FFI release.
+# first build downloads the pinned MapLibre Native FFI build.
 flutter pub get
 cd packages/demo
 flutter run -d macos
