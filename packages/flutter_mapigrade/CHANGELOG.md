@@ -1,8 +1,20 @@
-## Unreleased
+## 1.0.0
 
-- Known limitation: `MapigradeLayer` doesn't support a style whose `projection` draws a globe, `globe` or `vertical-perspective`. The `flutter_map` camera and the layer's children use Mercator, so they don't line up with the globe that the map draws.
-- `MapigradeLayer` runs in desktop browsers: Chrome, Safari and Firefox, with WebGPU or WebGL2, with the camera, children, polylines, style overlays, feature queries, feature state, style properties and attribution as on the other platforms. See the section "Web" of the README.
-- **BREAKING:** on web, `MapigradeLayer.isSupported` is true when `mapigrade` contains the browser modules and the browser has WebGPU or WebGL2. It was always false on web before. If your app placed another layer on web because `isSupported` was false, check `kIsWeb` as well to keep that layer.
+- Web support: `MapigradeLayer` draws maps in browsers with WebGPU or WebGL2. See the README section "Web".
+- `MapigradeLayer.defaultUserAgent` sets the `User-Agent` header.
+- Maps make no network requests while the device is offline. On Android, add the permission `ACCESS_NETWORK_STATE` for this.
+- `onError` receives a `MapigradeRenderException` for GPU errors that weren't reported before.
+- The filter of a `symbol` layer can read `["pitch"]` and `["bearing"]`.
+- The first map after the upgrade takes longer once while it adds indexes to the tile cache.
+- Fixed in 0.2.1 and earlier:
+  - A new map could show only the style's background for about 1.5 s before it showed cached tiles ([#51](https://github.com/greensopinion/mapigrade/issues/51)).
+  - On iPhones and iPads with an A9 or A10 chip, maps drew no lines or stayed blank.
+  - A possible cause of a crash on Android when a map was resized.
+  - On macOS, a map could disappear for one frame after a resize or after a covering page closed.
+  - Icons were sometimes hidden when a sprite image has a `content` box.
+  - On Android, a `background-pattern` was drawn up to a quarter of a pixel out of place.
+- In 1.x, a minor version can contain breaking changes, marked **BREAKING** here. To avoid them, constrain the package to one minor version, such as `'>=1.0.0 <1.1.0'`.
+- Uses a build of MapLibre Native FFI that MapLibre didn't publish: FFI commit `6d1a5ed`, which is FFI commit `379b0bb` with mln-rs commit `5674e95`, from this repository's GitHub release [`maplibre-native-ffi-6d1a5ed-2`](https://github.com/greensopinion/mapigrade/releases/tag/maplibre-native-ffi-6d1a5ed-2). Android builds download it from there instead of Maven Central.
 
 ## 0.2.2-beta.3
 

@@ -1,16 +1,22 @@
-## Unreleased
+## 1.0.0
 
-- Markers support maps drawn as a globe, with the style's `projection` set to `globe` or `vertical-perspective`. On a globe, a `MapigradeMarker` with the default `pitchAlignment` and `altitude` is drawn where the map draws its coordinate, and is hidden while its coordinate is on the far side of the globe. Before, markers were drawn at wrong positions on a globe, and markers on the far side were drawn over it.
-- `MapigradeFrame.globe` states whether the displayed frame draws the map as a globe. On such a frame, `MapigradeFrame.project` gives no position for a coordinate on the far side of the globe or for an `altitude` other than 0, and `unproject` gives no coordinate for a position outside the globe.
-- Known limitation: on a globe, markers with `pitchAlignment: MarkerAlignment.map` or an `altitude` other than 0 aren't drawn, and markers aren't scaled with perspective. With `rotationAlignment: MarkerAlignment.map`, a marker turns with the camera's bearing, which is north only at the map's center. With the projection `globe`, the map draws Mercator from zoom 12, and these markers are drawn again.
-- Known limitation: on a globe, `MapigradeController.queryRenderedFeatures` and `queryRenderedFeaturesInRect` query a different area than the one the map draws at the given position.
-- `MapigradeMap` runs in desktop browsers: Chrome, Safari and Firefox, with WebGPU or WebGL2. The style, camera commands and limits, the camera controller and its streams, gestures with mouse, trackpad and touch, taps, markers and children, header rules, `asset://` URLs, metrics, the hidden state, polylines, `MapigradeStyleOverlay`, feature queries, feature state, style properties and attribution work as on the other platforms. See the README section "Web" for the download size, server and CORS requirements.
-- **BREAKING:** on web, `Mapigrade.isSupported` is true when the package contains the browser modules and the browser has WebGPU or WebGL2. It was always false on web before. If your app relied on it being false on web to leave out the map, check `kIsWeb` as well.
-- On web, `Mapigrade.maximumCacheSizeBytes` has no effect, and the map doesn't send `defaultUserAgent`.
-- On web, a two-finger scroll on a trackpad zooms the map, as a mouse wheel does, and a drag pans it. On macOS a two-finger scroll pans the map.
-- On web, the license registry lists the notices of the browser build of MapLibre Native FFI.
-- Known limitation: on a cross-origin isolated page, markers and children are one frame behind the map while the camera moves.
-- Known limitation: in Chrome and Firefox a trackpad pinch zooms the map but doesn't turn it, because these browsers don't report the rotation to the page. Safari does, and there a pinch also turns the map.
+- Web support: this version contains the browser modules, and `MapigradeMap` draws maps in browsers with WebGPU or WebGL2. See the README section "Web" for the requirements and the differences from the other platforms.
+- Markers support maps drawn as a globe.
+- `MapigradeMap.defaultUserAgent` sets the `User-Agent` header.
+- Maps make no network requests while the device is offline. On Android, add the permission `ACCESS_NETWORK_STATE` for this.
+- `onError` receives a `MapigradeRenderException` for GPU errors that weren't reported before.
+- The filter of a `symbol` layer can read `["pitch"]` and `["bearing"]`.
+- The first map after the upgrade takes longer once while it adds indexes to the tile cache.
+- Fixed in 0.2.1 and earlier:
+  - A new map could show only the style's background for about 1.5 s before it showed cached tiles ([#51](https://github.com/greensopinion/mapigrade/issues/51)).
+  - On iPhones and iPads with an A9 or A10 chip, maps drew no lines or stayed blank.
+  - Over terrain, `MapigradeFrame.project` and `unproject`, and so markers, could be far off while the map rendered slowly.
+  - A possible cause of a crash on Android when a map was resized.
+  - On macOS, a map could disappear for one frame after a resize or after a covering page closed.
+  - Icons were sometimes hidden when a sprite image has a `content` box.
+  - On Android, a `background-pattern` was drawn up to a quarter of a pixel out of place.
+- In 1.x, a minor version can contain breaking changes, marked **BREAKING** here. To avoid them, constrain the package to one minor version, such as `'>=1.0.0 <1.1.0'`.
+- Uses a build of MapLibre Native FFI that MapLibre didn't publish: FFI commit `6d1a5ed`, which is FFI commit `379b0bb` with mln-rs commit `5674e95`, from this repository's GitHub release [`maplibre-native-ffi-6d1a5ed-2`](https://github.com/greensopinion/mapigrade/releases/tag/maplibre-native-ffi-6d1a5ed-2). Android builds download it from there instead of Maven Central.
 
 ## 0.2.2-beta.3
 
