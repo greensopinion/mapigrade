@@ -68,7 +68,7 @@ resource "google_project_service" "apis" {
 
 resource "google_storage_bucket" "results" {
   name                        = "${data.google_project.device_tests.project_id}-results"
-  location                    = "US"
+  location                    = "us-central1"
   uniform_bucket_level_access = true
   public_access_prevention    = "enforced"
   force_destroy               = true
