@@ -27,6 +27,7 @@ std::atomic<int64_t (*)()> test_clock{nullptr};
 // reference devices (design D306 of the full-frame-after-wake change).
 constexpr int64_t kWakeFullFrameTimeoutMs = 2'000;
 std::atomic<int64_t> wake_full_frame_timeout_ms{-1};
+std::atomic<int64_t> service_wait_timeout_ms{-1};
 }  // namespace
 
 void SetRenderAheadModeForTesting(RenderAheadMode mode) {
@@ -35,6 +36,10 @@ void SetRenderAheadModeForTesting(RenderAheadMode mode) {
 
 void SetWakeFullFrameTimeoutForTesting(int64_t timeout_ms) {
   wake_full_frame_timeout_ms.store(timeout_ms);
+}
+
+void SetServiceWaitTimeoutForTesting(int64_t timeout_ms) {
+  service_wait_timeout_ms.store(timeout_ms);
 }
 
 void SetClockForTesting(int64_t (*now_ns)()) { test_clock.store(now_ns); }

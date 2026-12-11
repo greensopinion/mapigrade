@@ -138,6 +138,26 @@ std::string NextStyle() {
          color + R"("}}]})";
 }
 
+// A completion that releases the user data of `inner` without calling its
+// callback, for an operation whose completion the core waits for in vain.
+// Free it with DiscardDroppingCompletion if the FFI rejects the call, whose
+// caller then releases the user data of `inner`.
+mln_completion DroppingCompletion(const mln_completion& inner) {
+  mln_completion dropped = inner;
+  dropped.user_data = new mln_completion(inner);
+  dropped.callback = [](void*, const mln_completion_result*) {};
+  dropped.release_user_data = [](void* user_data) {
+    auto* wrapped = static_cast<mln_completion*>(user_data);
+    wrapped->release_user_data(wrapped->user_data);
+    delete wrapped;
+  };
+  return dropped;
+}
+
+void DiscardDroppingCompletion(const mln_completion& dropped) {
+  delete static_cast<mln_completion*>(dropped.user_data);
+}
+
 // A surface target with six slots that share one texture, on a borrowed ring
 // of one Metal texture. The test plays the image listener: it passes the frame
 // ids that WillRender recorded to MapTexture::OnFrameImage, and the target
@@ -207,6 +227,13 @@ class FakeSurfaceTarget : public SurfaceRenderTarget {
     texture_ = NewRenderTexture(size);
     mln_metal_borrowed_texture ring[1];
     mln_render_target target = RingTarget(size, &texture_, 1, ring);
+    if (drop_attach_completion) {
+      mln_completion dropped = DroppingCompletion(*call.completion);
+      mln_status status = mln_map_attach(map, &target, GpuDevice(), &options,
+                                         out_session, &dropped, call.diagnostic);
+      if (status != MLN_STATUS_OK) DiscardDroppingCompletion(dropped);
+      return status;
+    }
     return mln_map_attach(map, &target, GpuDevice(), &options, out_session,
                           call.completion, call.diagnostic);
   }
@@ -221,6 +248,13 @@ class FakeSurfaceTarget : public SurfaceRenderTarget {
     mln_render_target target = RingTarget(size, &texture_, 1, ring);
     if (fail_service_after_set_target) {
       ffi_wrappers::FailServiceCalls(MLN_STATUS_NATIVE_ERROR, 1);
+    }
+    if (drop_set_target_completion) {
+      mln_completion dropped = DroppingCompletion(*call.completion);
+      mln_status status = mln_render_session_set_target(
+          session, &target, &dropped, call.diagnostic);
+      if (status != MLN_STATUS_OK) DiscardDroppingCompletion(dropped);
+      return status;
     }
     if (!log_calls && set_target_completion_status == MLN_STATUS_OK) {
       return mln_render_session_set_target(session, &target, call.completion,
@@ -328,6 +362,11 @@ class FakeSurfaceTarget : public SurfaceRenderTarget {
   std::atomic<bool> fail_service_after_set_target{false};
   // While not MLN_STATUS_OK, a replacement completes with this status.
   std::atomic<mln_status> set_target_completion_status{MLN_STATUS_OK};
+  // While set, the core never learns that an attach or a replacement
+  // completed: the FFI runs the operation, and the completion that the core
+  // passed is released without its callback.
+  std::atomic<bool> drop_attach_completion{false};
+  std::atomic<bool> drop_set_target_completion{false};
   std::vector<std::string> Calls() {
     std::lock_guard lock(mutex);
     return calls;
