@@ -59,7 +59,8 @@ void hybridMain(StreamChannel channel) {
       if (f is File) f.uri.pathSegments.last,
   ]);
 }
-''').stream.first as List<Object?>)
+''').stream.first
+              as List<Object?>)
         name! as String,
     ]..sort();
   });
@@ -85,11 +86,9 @@ void hybridMain(StreamChannel channel) {
       final text = utf8.decode(
         (await fetch('$webNoticeKeyPrefix$file')).toDart.asUint8List(),
       );
-      final entry =
-          entries.singleWhere(
-                (e) => e.packages.single == noticeName(file),
-              )
-              as LicenseEntryWithLineBreaks;
+      final entry = entries.singleWhere(
+        (e) => e.packages.single == noticeName(file),
+      ) as LicenseEntryWithLineBreaks;
       expect(entry.text, text, reason: file);
     }
   });
