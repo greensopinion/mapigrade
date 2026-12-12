@@ -401,7 +401,7 @@ The app calls nothing for any of the following.
 
 On web, the map renders into a canvas element of its own, which `MapigradeMap` shows with a platform view, and Flutter draws the map's children and markers above it. The map uses WebGPU where the browser has a WebGPU adapter, except in Safari, and WebGL2 otherwise. We tested in Chrome, Safari and Firefox on a Mac.
 
-- **Browser modules:** the package contains the browser build of MapLibre Native FFI only in versions whose CHANGELOG says so. Without it, `Mapigrade.isSupported` is false on web, and an app for web still builds.
+- **Browser modules:** versions 1.0.0 and later contain the browser build of MapLibre Native FFI, except a version whose CHANGELOG states that it has no map on web. Without it, `Mapigrade.isSupported` is false on web, and an app for web still builds.
 - **Download size:** when the app creates its first map, the browser downloads the modules of one backend: about 7.7 MB, or about 3 MB with gzip compression.
 - **Server:** serve `.wasm` files with the content type `application/wasm`. With another content type, the browser compiles the modules more slowly.
 - **Header rules:** the map sends the headers of `HttpHeaderRule`s with each matching request. A server of another origin must allow the headers in its CORS preflight response, and a request with such headers fails when the server redirects it.
