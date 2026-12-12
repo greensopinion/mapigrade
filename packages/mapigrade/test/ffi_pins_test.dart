@@ -4,7 +4,7 @@
 // publish-readiness change). scripts/update_ffi_pins.sh writes them from the
 // lock file. Also checks that the lock's pin can be published with the
 // package's version and platforms (design D274 of the hosted-ffi-builds
-// change, and D468 of the release-1-0-0 change for its one exception).
+// change; docs/releasing.md states the exception).
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -32,15 +32,15 @@ List<String> packageValues(String package, String label) => [
 const _hostedPrefix =
     'https://github.com/greensopinion/mapigrade/releases/download/';
 
-/// The only stable version that may have a hosted pin, and its hosted build.
-const _stableHostedVersion = '1.0.0';
+/// The only stable versions that may have a hosted pin, and their hosted build.
+final _stableHostedVersions = RegExp(r'^1\.0\.\d+$');
 const _stableHostedTag = 'maplibre-native-ffi-6d1a5ed-2';
 
 /// Why [lock] and [pubspec] can't be published together.
 ///
 /// A release pin names a release and no hosted build. A hosted pin needs a
-/// prerelease version, or version [_stableHostedVersion] with the hosted
-/// build [_stableHostedTag], assets among the release assets of
+/// prerelease version, or a version that [_stableHostedVersions] matches with
+/// the hosted build [_stableHostedTag], assets among the release assets of
 /// greensopinion/mapigrade under its tag, one Android checksum for each
 /// Android preset, and the android plugin platform if and only if it has
 /// Android checksums.
@@ -80,7 +80,8 @@ List<String> releaseProblems(String lock, String pubspec) {
       final hasAndroid = checksums.isNotEmpty;
       return [
         if (!RegExp(r'^\d+\.\d+\.\d+-').hasMatch(version) &&
-            (version != _stableHostedVersion || tag != _stableHostedTag))
+            (!_stableHostedVersions.hasMatch(version) ||
+                tag != _stableHostedTag))
           'the stable version $version needs a release pin, '
               'but maplibre_ffi.lock pins the hosted build $tag',
         if (tag.isEmpty) 'the hosted pin names no hosted build tag',
@@ -157,31 +158,35 @@ void main() {
       ]);
     });
 
-    test('1.0.0 with its hosted build passes', () {
-      expect(
-        releaseProblems(
-          hostedLock(hostedTag: 'maplibre-native-ffi-6d1a5ed-2'),
-          pubspec('1.0.0'),
-        ),
-        isEmpty,
-      );
-    });
+    for (final version in ['1.0.0', '1.0.1', '1.0.10']) {
+      test('$version with its hosted build passes', () {
+        expect(
+          releaseProblems(
+            hostedLock(hostedTag: 'maplibre-native-ffi-6d1a5ed-2'),
+            pubspec(version),
+          ),
+          isEmpty,
+        );
+      });
 
-    test('1.0.0 with another hosted build fails', () {
-      expect(releaseProblems(hostedLock(), pubspec('1.0.0')), [
-        contains('stable version 1.0.0'),
-      ]);
-    });
+      test('$version with another hosted build fails', () {
+        expect(releaseProblems(hostedLock(), pubspec(version)), [
+          contains('stable version $version'),
+        ]);
+      });
+    }
 
-    test('1.0.1 with the hosted build of 1.0.0 fails', () {
-      expect(
-        releaseProblems(
-          hostedLock(hostedTag: 'maplibre-native-ffi-6d1a5ed-2'),
-          pubspec('1.0.1'),
-        ),
-        [contains('stable version 1.0.1')],
-      );
-    });
+    for (final version in ['1.1.0', '2.0.0']) {
+      test('$version with the hosted build of 1.0.x fails', () {
+        expect(
+          releaseProblems(
+            hostedLock(hostedTag: 'maplibre-native-ffi-6d1a5ed-2'),
+            pubspec(version),
+          ),
+          [contains('stable version $version')],
+        );
+      });
+    }
 
     test('1.0.0 with its hosted build and without android fails', () {
       expect(
