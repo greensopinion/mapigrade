@@ -1,3 +1,7 @@
+## Unreleased
+
+- New command `dart run mapigrade:android_symbols`: names the functions of MapLibre Native FFI in Android crash reports for `arm64-v8a`. It writes a copy of the app's `libmaplibre-native-c.so` with a symbol table, for use with `llvm-symbolizer`. It also works for app versions that you have already released. See the README section "Android crash reports".
+
 ## 1.0.1
 
 - Fixed: a map could stop rendering for good after a resize. It now reports a `MapigradeRenderException` to `onError` after 5 s and renders again.

@@ -421,6 +421,27 @@ On web, the map renders into a canvas element of its own, which `MapigradeMap` s
 - While the camera moves, a feature query matches labels and icons where MapLibre placed them last, which can differ from where the displayed frame draws them.
 - In an add-to-app host on iOS or macOS that loads Flutter from a framework other than the main bundle's `App.framework`, `asset://` URLs fail.
 
+## Android crash reports
+
+The library of MapLibre Native FFI in an Android app, `libmaplibre-native-c.so`, has no symbol table, so crash reports show no names for its functions. After a release build, run this command in the app's directory. It writes a copy of the library with a symbol table:
+
+```sh
+dart run mapigrade:android_symbols \
+  --library build/app/intermediates/merged_native_libs/release/mergeReleaseNativeLibs/out/lib/arm64-v8a/libmaplibre-native-c.so \
+  --output libmaplibre-native-c.named.so
+```
+
+Keep the copy with the other debug symbols of the app version. For a frame such as `pc 0000000000a6e3d8 … libmaplibre-native-c.so`, pass the address and the copy to `llvm-symbolizer`, which is in the Android NDK under `toolchains/llvm/prebuilt/<host>/bin/`:
+
+```sh
+llvm-symbolizer --obj=libmaplibre-native-c.named.so 0xa6e3d8
+```
+
+- The command doesn't change the app's library. It downloads about 22 MB from GitHub.
+- It works for `arm64-v8a` only, and gives no file names or line numbers.
+- About 2% of the code stays without a name, because several functions have the same code. `llvm-symbolizer` prints `unknown_<address>` for it.
+- For an app version that was built with a `mapigrade` version that has another FFI build, run the command with `--archive` and the file `maplibre-native-c-android-arm64.tar.gz` from the GitHub release of that FFI build. The `maplibre_ffi.lock` of that `mapigrade` version has the release's URL in `MAPLIBRE_FFI_ASSETS_URL`.
+
 ## Native libraries
 
 The package contains no native libraries of MapLibre Native FFI. The first build on a machine downloads them:
