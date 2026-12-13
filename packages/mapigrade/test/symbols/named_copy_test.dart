@@ -1,8 +1,9 @@
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mapigrade/src/symbols/elf.dart';
-import 'package:mapigrade/src/symbols/named_copy.dart';
+
+import '../../bin/symbols/elf.dart';
+import '../../bin/symbols/named_copy.dart';
 
 import 'test_files.dart';
 

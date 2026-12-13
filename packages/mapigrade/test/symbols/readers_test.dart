@@ -2,11 +2,12 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mapigrade/src/symbols/archives.dart';
-import 'package:mapigrade/src/symbols/eh_frame.dart';
-import 'package:mapigrade/src/symbols/elf.dart';
-import 'package:mapigrade/src/symbols/function_matching.dart';
-import 'package:mapigrade/src/symbols/sha256.dart';
+
+import '../../bin/symbols/archives.dart';
+import '../../bin/symbols/eh_frame.dart';
+import '../../bin/symbols/elf.dart';
+import '../../bin/symbols/function_matching.dart';
+import '../../bin/symbols/sha256.dart';
 
 import 'test_files.dart';
 

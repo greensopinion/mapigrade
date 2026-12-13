@@ -1,7 +1,7 @@
 import 'dart:io';
 import 'dart:isolate';
 
-import 'package:mapigrade/src/symbols/android_symbols_command.dart';
+import 'symbols/android_symbols_command.dart';
 
 Future<void> main(List<String> arguments) async {
   exitCode = await runAndroidSymbols(
