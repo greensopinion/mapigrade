@@ -37,4 +37,4 @@
 - [x] 6.1 Delete `third_party/maplibre-native-ffi`, `third_party/ffi-builds`, `run_cloud_only.sh` and the uncommitted mln-rs edits in the experiment worktree, remove the worktree `mln-rs-ground-depth-reuse` with its local branch, and commit the test's changes on `experiment-adreno-swap-crash`; verify that `git status` there lists only `packages/device_tests/infra/.terraform`
 - [x] 6.2 Run the unit tests of `packages/mapigrade` and `packages/flutter_mapigrade` and `dart analyze` on the mapigrade branch; verify that they pass
 - [x] 6.3 Propose a change for the maps that stop loading on `b8q-37` (D519), or record the user's decision not to; verify that the entry in `docs-local/open-gaps.md` names the change or the decision
-- [ ] 6.4 Ask the user whether to push the mapigrade branch and open a pull request to `main`; verify that the pull request's CI passes, or that the user chose not to push
+- [x] 6.4 Ask the user whether to push the mapigrade branch and open a pull request to `main`; verify that the pull request's CI passes, or that the user chose not to push
