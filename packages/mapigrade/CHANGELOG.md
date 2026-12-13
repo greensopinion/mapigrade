@@ -1,6 +1,7 @@
 ## Unreleased
 
 - Fixed: on Android devices with an Adreno GPU, such as the Galaxy Z Flip8, the app could crash in the graphics driver (`eglSwapBuffers`) while a map with terrain or a hillshade layer changed its size in every frame, as during an animation of the map's height.
+- On Android, a map renders more frames while its size changes in every frame.
 - New command `dart run mapigrade:android_symbols`: names the functions of MapLibre Native FFI in Android crash reports for `arm64-v8a`. It writes a copy of the app's `libmaplibre-native-c.so` with a symbol table, for use with `llvm-symbolizer`. It also works for app versions that you have already released. See the README section "Android crash reports".
 
 ## 1.0.1
