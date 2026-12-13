@@ -37,7 +37,7 @@ None.
 
 ## Impact
 
-- **Package**: a new executable `packages/mapigrade/bin/android_symbols.dart` with its implementation in `packages/mapigrade/lib/src/symbols/`, which `lib/mapigrade.dart` doesn't export. Applications contain none of it. No new dependency.
+- **Package**: a new executable `packages/mapigrade/bin/android_symbols.dart` with its implementation in `packages/mapigrade/bin/symbols/`. Applications contain none of it. No new dependency.
 - **Dart API**: no change.
 - **Network**: the command downloads the pinned build's `arm64-v8a` package, about 22 MB, from GitHub.
 - **Documents**: the README and CHANGELOG of `mapigrade`, `docs/ffi-builds.md`, and the skill `maplibre-ffi-pin`.

@@ -62,7 +62,7 @@ Alternatives: a text file with addresses and names, which needs a tool of its ow
 
 ### D500: An executable of the package
 
-The command is `packages/mapigrade/bin/android_symbols.dart`, with its implementation in `lib/src/symbols/`. It finds the package's own `maplibre_ffi.lock` with `Isolate.resolvePackageUri`, so it uses the pin that the application was built with. It imports no Flutter library, because `dart run` can't load one. A test in a scratch application showed that `dart run` runs the package's build hook and then the command, without an error.
+The command is `packages/mapigrade/bin/android_symbols.dart`, with its implementation in `bin/symbols/`, so that `lib/` contains only code for applications. It finds the package's own `maplibre_ffi.lock` with `Isolate.resolvePackageUri`, so it uses the pin that the application was built with. It imports no Flutter library, because `dart run` can't load one. A test in a scratch application showed that `dart run` runs the package's build hook and then the command, without an error.
 
 A script in `scripts/` would not be in the published package, so an application's release script couldn't call it.
 

@@ -2,10 +2,11 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mapigrade/src/symbols/android_symbols_command.dart';
-import 'package:mapigrade/src/symbols/elf.dart';
-import 'package:mapigrade/src/symbols/ffi_package.dart';
-import 'package:mapigrade/src/symbols/sha256.dart';
+
+import '../../bin/symbols/android_symbols_command.dart';
+import '../../bin/symbols/elf.dart';
+import '../../bin/symbols/ffi_package.dart';
+import '../../bin/symbols/sha256.dart';
 
 import 'test_files.dart';
 

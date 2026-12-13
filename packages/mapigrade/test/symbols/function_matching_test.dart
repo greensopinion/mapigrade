@@ -1,7 +1,8 @@
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mapigrade/src/symbols/function_matching.dart';
+
+import '../../bin/symbols/function_matching.dart';
 
 List<String?> match(
   List<List<int>> library,

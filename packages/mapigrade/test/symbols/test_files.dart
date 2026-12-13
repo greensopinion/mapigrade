@@ -1,4 +1,4 @@
-// Small ELF, ar and tar files for the tests of lib/src/symbols/.
+// Small ELF, ar and tar files for the tests of bin/symbols/.
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';

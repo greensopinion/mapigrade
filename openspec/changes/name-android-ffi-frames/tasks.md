@@ -1,9 +1,9 @@
 ## 1. Reading and matching
 
 - [x] 1.1 Create a branch from `origin/main`; verify that `git log origin/main..HEAD` is empty before the first commit
-- [x] 1.2 Add readers for tar, `ar` and 64-bit little-endian ELF in `packages/mapigrade/lib/src/symbols/` (D500): sections, symbols with extended section indexes, relocations, and the functions of `.eh_frame_hdr` and `.eh_frame`; verify with unit tests on small files built in the tests, including truncated files, which fail with a message
+- [x] 1.2 Add readers for tar, `ar` and 64-bit little-endian ELF in `packages/mapigrade/bin/symbols/` (D500): sections, symbols with extended section indexes, relocations, and the functions of `.eh_frame_hdr` and `.eh_frame`; verify with unit tests on small files built in the tests, including truncated files, which fail with a message
 - [x] 1.3 Add the matching of D498; verify with unit tests for a single match, an instruction with a relocation, functions with the same code that the order identifies and that it doesn't, an anchor out of order, and an exported function
-- [x] 1.4 Verify that no file that `lib/mapigrade.dart` reaches imports `lib/src/symbols/`, and that `test/web_imports_test.dart` passes
+- [x] 1.4 Verify that no file that `lib/mapigrade.dart` reaches imports `bin/symbols/`, and that `test/web_imports_test.dart` passes
 
 ## 2. Output
 
