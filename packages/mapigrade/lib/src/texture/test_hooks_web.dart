@@ -29,6 +29,11 @@ void setWindowDelayForTesting(Duration delay) => _unsupported();
 
 int openReadersForTesting() => _unsupported();
 
+({int installedWindows, int targetReplacements}) windowCountsForTesting() =>
+    _unsupported();
+
+void resetWindowCountsForTesting() => _unsupported();
+
 void reduceMemoryUseForTesting() => _unsupported();
 
 String thermalStateForTesting() => _unsupported();
