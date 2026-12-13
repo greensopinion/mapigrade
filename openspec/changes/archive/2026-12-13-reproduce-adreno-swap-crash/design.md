@@ -113,6 +113,8 @@ run 1: baseline
 
 Before run 1, list the cloud devices. If the catalog has a Galaxy S25 or a Snapdragon Galaxy S26 with Android 17, propose it to the user in place of `pa1q-36`.
 
+Outcome on 2026-12-12: the catalog has no Galaxy S25 or S26 with Android 17. The user approved the Galaxy Z Flip8 `b8q-37` (Android 17), with the Galaxy S26 `m1q-36` (Android 16) as the fallback if the log of run 1 shows that its GPU isn't an Adreno. Of the 28 `native crash map=1` reports from 2026-12-01 to 2026-12-12, 18 have Samsung's Android 17 build `CP2A.260605.016`, on GPUs from Adreno 740 to Adreno 840, and none comes from a Galaxy S25 with Android 16. The Android release therefore matches the reports better than the GPU model does.
+
 ## Risks / Trade-offs
 
 - [The crash needs Android 17 or a newer driver, so `pa1q-36` can't reproduce it] → D496. Record the driver version of each run. Two clean runs don't clear the driver.
