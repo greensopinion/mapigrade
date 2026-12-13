@@ -44,7 +44,16 @@ Decide which task the user wants:
 
 1. Run the unit tests of `packages/mapigrade` and `packages/flutter_mapigrade` (`flutter test`). With a hosted pin and a stable version in the pubspec, `the package can be released with its FFI pin` fails, as intended; report it, don't fix it.
 2. Build the test harness for macOS (`flutter build macos` in `packages/test_harness`), and for Android without the local FFI build (`flutter build apk` with `mapigrade.ffiDir` removed from `packages/test_harness/android/gradle.properties` for that build only, then restored). The Android build output names the hosted tag or the release version.
-3. Show the user `git status` and `git diff --stat`, and commit `packages/mapigrade/maplibre_ffi.lock`, `packages/mapigrade/darwin/mapigrade/Package.swift` and `packages/mapigrade/notices/` together when the user asks for a commit.
+3. Name the functions of that Android build's library, in `packages/test_harness`:
+
+   ```sh
+   dart run mapigrade:android_symbols \
+     --library build/app/intermediates/merged_native_libs/release/mergeReleaseNativeLibs/out/lib/arm64-v8a/libmaplibre-native-c.so \
+     --output build/libmaplibre-native-c.named.so
+   ```
+
+   When it fails, report its message, and stop: don't commit the pin. `docs/ffi-builds.md`, "Names for Android crash reports", states how it works.
+4. Show the user `git status` and `git diff --stat`, and commit `packages/mapigrade/maplibre_ffi.lock`, `packages/mapigrade/darwin/mapigrade/Package.swift` and `packages/mapigrade/notices/` together when the user asks for a commit.
 
 ## Rules
 

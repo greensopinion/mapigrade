@@ -22,8 +22,36 @@ The script writes the lock from the release's `SHA256SUMS` (and, for a hosted bu
 
 1. Run the unit tests of both packages. On a branch with a stable version and a hosted pin, `the package can be released with its FFI pin` fails, as intended.
 2. Build the test harness for macOS, and for Android without `mapigrade.ffiDir`, so that the build uses the pinned artifacts.
-3. If you keep a local build ("Local builds"), run `scripts/build_maplibre_ffi.sh` to rebuild it at the new commit.
-4. Commit `packages/mapigrade/maplibre_ffi.lock`, `packages/mapigrade/darwin/mapigrade/Package.swift`, `packages/mapigrade/notices/`, `packages/mapigrade/pubspec.yaml` and `packages/mapigrade/lib/src/texture/web/browser_modules.dart` together. The script writes the last two with `scripts/fetch_web_ffi.sh`.
+3. Run the command `android_symbols` for the library of that Android build, as in "Names for Android crash reports". Stop when it fails: don't commit the pin before we know why.
+4. If you keep a local build ("Local builds"), run `scripts/build_maplibre_ffi.sh` to rebuild it at the new commit.
+5. Commit `packages/mapigrade/maplibre_ffi.lock`, `packages/mapigrade/darwin/mapigrade/Package.swift`, `packages/mapigrade/notices/`, `packages/mapigrade/pubspec.yaml` and `packages/mapigrade/lib/src/texture/web/browser_modules.dart` together. The script writes the last two with `scripts/fetch_web_ffi.sh`.
+
+## Names for Android crash reports
+
+The Android library of every FFI build is stripped, so crash reports show no names for its functions. `packages/mapigrade/bin/android_symbols.dart` writes a *named copy* of the `arm64-v8a` library: the library with a symbol table, for `llvm-symbolizer` and other ELF tools. The [README](../packages/mapigrade/README.md#android-crash-reports) of `mapigrade` describes its use in an application. For the test harness, after `flutter build apk`:
+
+```sh
+cd packages/test_harness
+dart run mapigrade:android_symbols \
+  --library build/app/intermediates/merged_native_libs/release/mergeReleaseNativeLibs/out/lib/arm64-v8a/libmaplibre-native-c.so \
+  --output build/libmaplibre-native-c.named.so
+```
+
+The command downloads the package `maplibre-native-c-android-arm64.tar.gz` of the pinned build, and compares the loaded segments of the library in it with those of the application's library. It accepts the library from an APK too, which Gradle strips again: that changes only the file's section tables. For a library of another FFI build, pass that build's package with `--archive`:
+
+```sh
+dart run mapigrade:android_symbols --library <libmaplibre-native-c.so> --output <file> \
+  --archive third_party/maplibre-native-ffi-release/<version or tag>/maplibre-native-c-android-arm64.tar.gz
+```
+
+The names come from the package's static archive, which has the same compiled functions as the library, with their names (design D497 and D498 of the name-android-ffi-frames change):
+
+1. `.eh_frame_hdr` and `.eh_frame` of the library give the address and the size of each function.
+2. The command compares the code of each function with the functions of the same size in the static archive. It ignores the instructions that have a relocation, because the linker changes them.
+3. A function that matches one function of the static archive gets that function's name. Where several functions have the same code, the command uses the order of the functions, which the linker keeps.
+4. Exported functions get their names from `.dynsym`.
+
+A function that this doesn't identify gets the symbol `unknown_<address>`. The command fails when it names less than 95% of the code. It named 98.2% for `maplibre-native-ffi-6d1a5ed-2` and 98.5% for v0.202612.3. A lower share can mean that the FFI's build makes the static archive in another way than before, for example without the names of local functions.
 
 ## Notices
 
