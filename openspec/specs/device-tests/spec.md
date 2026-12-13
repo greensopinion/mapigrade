@@ -12,6 +12,7 @@ The device tests SHALL check the following through pixels of the displayed map, 
 - a map displays background, fill, line, circle, symbol, fill-extrusion and raster layers;
 - a pitched map displays terrain;
 - a map that is enlarged displays its content over the whole new size;
+- a pitched map that displays terrain displays the terrain at the last size, after its height changed in each Flutter frame of an animation, first to a larger height and then back;
 - a map displays its content after an opaque page covered it and was removed, and after the map was disposed and created again.
 
 The device tests SHALL fail when a map reports an error.
@@ -34,6 +35,10 @@ The device tests SHALL fail when a map reports an error.
 
 #### Scenario: Crash
 - **WHEN** the application crashes during the device tests
+- **THEN** the run reports that the device tests failed on that device
+
+#### Scenario: Crash during a height animation with terrain
+- **WHEN** a device's graphics driver crashes while a pitched map that displays terrain changes its height in each Flutter frame
 - **THEN** the run reports that the device tests failed on that device
 
 ### Requirement: Reliable results
