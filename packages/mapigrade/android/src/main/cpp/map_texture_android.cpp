@@ -150,6 +150,8 @@ std::atomic<bool> check_windows{false};
 std::atomic<int32_t> closed_windows{0};
 std::atomic<int64_t> window_delay_ms{0};
 std::atomic<int32_t> open_readers{0};
+std::atomic<int32_t> installed_windows{0};
+std::atomic<int32_t> target_replacements{0};
 
 // Map thread. Counts `window` if its reader is closed.
 void CheckWindow(const WindowRef& window) {
@@ -320,6 +322,7 @@ class AndroidSurfaceTarget : public SurfaceRenderTarget {
       if (status != MLN_STATUS_OK) return status;
     }
     mln_render_target target = Target(size, surface);
+    window_.Attached();
     return mln_map_attach(map, &target, gpu_device_, &options, out_session,
                           call.completion, call.diagnostic);
   }
@@ -328,6 +331,15 @@ class AndroidSurfaceTarget : public SurfaceRenderTarget {
                        const AsyncCall& call) override {
     EGLSurface surface = window_.surface();
     if (surface == EGL_NO_SURFACE) return MLN_STATUS_NATIVE_ERROR;
+    // A replacement with the surface that the session presents through makes
+    // a new EGL context and renderer, and a replacement per Flutter frame
+    // crashed an Adreno driver (design D517 of the
+    // fix-adreno-terrain-resize-crash change).
+    if (window_.session_has_surface()) {
+      return mln_render_session_resize(session, size.extent, call.completion,
+                                       call.diagnostic);
+    }
+    ++target_replacements;
     mln_render_target target = Target(size, surface);
     return mln_render_session_set_target(session, &target, call.completion,
                                          call.diagnostic);
@@ -462,6 +474,7 @@ class AndroidSurfaceTarget : public SurfaceRenderTarget {
       DestroyRetired(window_.Finish());
       return;
     }
+    ++installed_windows;
     // ReplaceSessionTarget() reports the failure to Dart.
     TargetReplacement replacement = owner->ReplaceSessionTarget();
     if (replacement == TargetReplacement::kRefused) {
@@ -826,6 +839,16 @@ void map_texture_set_window_delay_for_testing(int64_t delay_ms) {
 
 int32_t map_texture_open_readers_for_testing(void) {
   return map_texture::open_readers;
+}
+
+int32_t map_texture_installed_windows_for_testing(int32_t reset) {
+  return reset == 0 ? map_texture::installed_windows.load()
+                    : map_texture::installed_windows.exchange(0);
+}
+
+int32_t map_texture_target_replacements_for_testing(int32_t reset) {
+  return reset == 0 ? map_texture::target_replacements.load()
+                    : map_texture::target_replacements.exchange(0);
 }
 
 // Measurement functions.

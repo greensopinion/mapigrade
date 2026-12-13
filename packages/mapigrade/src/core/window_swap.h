@@ -6,6 +6,10 @@
 // that the caller destroys, with its window, which the caller releases after
 // it. An empty handle is Surface{} or Window{}.
 //
+// The class also records whether the session was given the current surface
+// (design D517 of the fix-adreno-terrain-resize-crash change). The record is
+// meaningful only while a session is attached.
+//
 // The map thread is the only caller.
 #pragma once
 
@@ -25,11 +29,16 @@ class WindowSwap {
 
   Surface surface() const { return surface_; }
   const Window& window() const { return window_; }
+  bool session_has_surface() const { return session_has_surface_; }
+
+  // A session attaches with the current surface.
+  void Attached() { session_has_surface_ = true; }
 
   // `surface` and `window` become current. The pair that was current is the
   // previous pair until Finish().
   void Begin(Surface surface, Window window) {
     previous_.surface = std::exchange(surface_, surface);
+    previous_had_session_ = std::exchange(session_has_surface_, false);
     previous_.window = std::exchange(window_, std::move(window));
   }
 
@@ -41,7 +50,11 @@ class WindowSwap {
   // session uses. After a refused replacement that is the pair given to
   // Begin(), and the previous pair is current again (design D331).
   Retired Finish(TargetReplacement replacement) {
-    if (replacement != TargetReplacement::kRefused) return Finish();
+    if (replacement != TargetReplacement::kRefused) {
+      session_has_surface_ = replacement == TargetReplacement::kCompleted;
+      return Finish();
+    }
+    session_has_surface_ = previous_had_session_;
     Retired refused{std::exchange(surface_, previous_.surface),
                     std::exchange(window_, std::move(previous_.window))};
     previous_ = Retired{};
@@ -50,6 +63,7 @@ class WindowSwap {
 
   // Returns the current pair, and leaves none.
   Retired Clear() {
+    session_has_surface_ = false;
     return {std::exchange(surface_, Surface{}),
             std::exchange(window_, Window{})};
   }
@@ -58,6 +72,8 @@ class WindowSwap {
   Surface surface_{};
   Window window_{};
   Retired previous_;
+  bool session_has_surface_ = false;
+  bool previous_had_session_ = false;
 };
 
 }  // namespace map_texture

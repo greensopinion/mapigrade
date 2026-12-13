@@ -1,3 +1,7 @@
+## Unreleased
+
+- Fixed: on Android devices with an Adreno GPU, such as the Galaxy Z Flip8, the app could crash in the graphics driver (`eglSwapBuffers`) while a map with terrain or a hillshade layer changed its size in every frame, as during an animation of the map's height.
+
 ## 1.0.1
 
 - Fixed: a map could stop rendering for good after a resize. It now reports a `MapigradeRenderException` to `onError` after 5 s and renders again.

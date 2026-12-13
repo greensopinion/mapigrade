@@ -1630,6 +1630,33 @@ void main() {
       expect(errors.map((e) => e.message), isEmpty);
     });
 
+    // Design D517 of the fix-adreno-terrain-resize-crash change.
+    testWidgets('a new size replaces the render target only for a new '
+        'window', (tester) async {
+      if (!onAndroid) return markTestSkipped(skipReason);
+      final controller = await createMap(const Size(300, 200));
+      final errors = collectErrors(controller);
+      resetWindowCountsForTesting();
+
+      const last = Size(300, 240);
+      final frame = frameOf(controller, last);
+      for (var height = 202.0; height <= last.height; height += 2) {
+        controller.resize(Size(300, height), 1);
+        await Future<void>.delayed(const Duration(milliseconds: 16));
+      }
+      await frame;
+      controller.selectNewest();
+      expect(controller.readyFrame?.physicalSize, last);
+
+      final counts = windowCountsForTesting();
+      expect(counts.installedWindows, greaterThan(0));
+      expect(
+        counts.targetReplacements,
+        lessThanOrEqualTo(counts.installedWindows),
+      );
+      expect(errors.map((e) => e.message), isEmpty);
+    });
+
     testWidgets('readers of replaced windows are closed', (tester) async {
       if (!onAndroid) return markTestSkipped(skipReason);
       addTearDown(() => setAsleepForTesting(false));

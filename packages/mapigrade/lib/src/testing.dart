@@ -43,6 +43,7 @@ export 'texture/test_hooks.dart'
         releasedBuffersForTesting,
         resetClosedWindowsForTesting,
         resetReleasedBuffersForTesting,
+        resetWindowCountsForTesting,
         setAsleepForTesting,
         setBrowserModulesBundledForTesting,
         setRenderAheadForTesting,
@@ -53,4 +54,5 @@ export 'texture/test_hooks.dart'
         setWindowDelayForTesting,
         thermalStateForTesting,
         traceForTesting,
-        waitForReleasesForTesting;
+        waitForReleasesForTesting,
+        windowCountsForTesting;

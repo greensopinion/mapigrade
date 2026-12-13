@@ -112,6 +112,61 @@ TEST(RefusedReplacementRetiresNewPair) {
   CHECK(first.use_count() == 2);
 }
 
+// Design D517: only a session that was given the current surface can be
+// resized in place.
+TEST(SessionHasSurfaceAfterAttachAndCompletedReplacement) {
+  Swap swap;
+  CHECK(!swap.session_has_surface());
+  swap.Begin(1, NewWindow());
+  swap.Finish();
+  CHECK(!swap.session_has_surface());
+  swap.Attached();
+  CHECK(swap.session_has_surface());
+
+  swap.Begin(2, NewWindow());
+  CHECK(!swap.session_has_surface());
+  swap.Finish(TargetReplacement::kCompleted);
+  CHECK(swap.session_has_surface());
+}
+
+TEST(SessionKeepsPreviousSurfaceAfterRefusedReplacement) {
+  Swap swap;
+  swap.Begin(1, NewWindow());
+  swap.Finish();
+  swap.Attached();
+  swap.Begin(2, NewWindow());
+  swap.Finish(TargetReplacement::kRefused);
+  CHECK(swap.surface() == 1);
+  CHECK(swap.session_has_surface());
+}
+
+TEST(NoSessionHasSurfaceAfterEndedReplacementOrClear) {
+  Swap ended;
+  ended.Begin(1, NewWindow());
+  ended.Finish();
+  ended.Attached();
+  ended.Begin(2, NewWindow());
+  ended.Finish(TargetReplacement::kSessionEnded);
+  CHECK(!ended.session_has_surface());
+
+  Swap cleared;
+  cleared.Begin(1, NewWindow());
+  cleared.Finish();
+  cleared.Attached();
+  cleared.Clear();
+  CHECK(!cleared.session_has_surface());
+}
+
+TEST(ReplacementWithoutSessionGivesNoSessionTheSurface) {
+  Swap swap;
+  swap.Begin(1, NewWindow());
+  swap.Finish();
+  swap.Attached();
+  swap.Begin(2, NewWindow());
+  swap.Finish();
+  CHECK(!swap.session_has_surface());
+}
+
 TEST(RefusedFirstReplacementLeavesNoSurface) {
   Swap swap;
   swap.Begin(1, NewWindow());

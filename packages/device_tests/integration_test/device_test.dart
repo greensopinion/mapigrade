@@ -59,6 +59,93 @@ Future<Widget> _squareIcon(Offset center, int side, Color color) async {
   );
 }
 
+const _terrainTarget = LatLng(0.004, 0);
+const _terrainCamera = MapigradeCamera(
+  center: LatLng(0, 0),
+  zoom: 13,
+  pitch: 60,
+);
+
+/// A style with ground at an altitude of 3,000 m and a red circle on it at
+/// [_terrainTarget].
+Future<String> _terrainStyle() async {
+  // In terrarium encoding.
+  const altitude = 3000 + 32768;
+  final tile = await png(
+    256,
+    256,
+    const Color.fromARGB(255, altitude ~/ 256, altitude % 256, 0),
+  );
+  return style(
+    white,
+    sources: {
+      'dem': {
+        'type': 'raster-dem',
+        'encoding': 'terrarium',
+        'tiles': [writeTile('dem', tile)],
+        'tileSize': 256,
+        'maxzoom': 0,
+      },
+      'target': {
+        'type': 'geojson',
+        'data': {
+          'type': 'Point',
+          'coordinates': [_terrainTarget.longitude, _terrainTarget.latitude],
+        },
+      },
+    },
+    layers: [
+      {
+        'id': 'target',
+        'type': 'circle',
+        'source': 'target',
+        'paint': {
+          'circle-radius': 8,
+          'circle-color': hex(red),
+          'circle-pitch-alignment': 'map',
+        },
+      },
+    ],
+    properties: {
+      'terrain': {'source': 'dem', 'exaggeration': 1},
+    },
+  );
+}
+
+/// The problem if [pixels] don't show the circle of [_terrainStyle] where
+/// the displayed frame of [state] projects it onto the raised ground.
+String? _circleOffTerrain(Pixels pixels, MapigradeMapState state) {
+  var sum = Offset.zero;
+  var count = 0;
+  for (var y = 0; y < pixels.height; y++) {
+    for (var x = 0; x < pixels.width; x++) {
+      final [r, g, b] = pixels.at(x, y);
+      if (r > 150 && g < 100 && b < 100) {
+        sum += Offset(x + 0.5, y + 0.5);
+        count++;
+      }
+    }
+  }
+  final frame = state.displayedFrame;
+  if (count == 0 || frame == null) return 'no circle on the terrain';
+  final circle = sum / count.toDouble();
+  final raised = frame.project(_terrainTarget);
+  final flat = frame.positionOfClip(frame.clipOf(_terrainTarget));
+  debugPrint(
+    'DEVICE_TEST circle ${describe(circle)}, terrain ${describe(raised)}, '
+    'flat ${describe(flat)}',
+  );
+  if (raised == null || (circle - raised).distance > 12) {
+    return 'circle at ${describe(circle)}, expected on the terrain at '
+        '${describe(raised)}';
+  }
+  if ((circle - flat).distance < 24) {
+    return 'circle at ${describe(circle)}, as without terrain '
+        '${describe(flat)}';
+  }
+  return null;
+}
+
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
@@ -188,96 +275,68 @@ void main() {
   });
 
   deviceTest('terrain', (tester, map) async {
-    const target = LatLng(0.004, 0);
-    // Ground at an altitude of 3,000 m, in terrarium encoding.
-    const altitude = 3000 + 32768;
-    final tile = await png(
-      256,
-      256,
-      const Color.fromARGB(255, altitude ~/ 256, altitude % 256, 0),
-    );
-    final json = style(
-      white,
-      sources: {
-        'dem': {
-          'type': 'raster-dem',
-          'encoding': 'terrarium',
-          'tiles': [writeTile('dem', tile)],
-          'tileSize': 256,
-          'maxzoom': 0,
-        },
-        'target': {
-          'type': 'geojson',
-          'data': {
-            'type': 'Point',
-            'coordinates': [target.longitude, target.latitude],
-          },
-        },
-      },
-      layers: [
-        {
-          'id': 'target',
-          'type': 'circle',
-          'source': 'target',
-          'paint': {
-            'circle-radius': 8,
-            'circle-color': hex(red),
-            'circle-pitch-alignment': 'map',
-          },
-        },
-      ],
-      properties: {
-        'terrain': {'source': 'dem', 'exaggeration': 1},
-      },
-    );
     await tester.pumpWidget(
       MaterialApp(
         home: map.frame(
           _size,
-          _map(
-            map,
-            json,
-            initialCamera: const MapigradeCamera(
-              center: LatLng(0, 0),
-              zoom: 13,
-              pitch: 60,
-            ),
-          ),
+          _map(map, await _terrainStyle(), initialCamera: _terrainCamera),
         ),
       ),
     );
     final state = tester.state<MapigradeMapState>(find.byType(MapigradeMap));
-    await map.expectPixels((pixels) {
-      var sum = Offset.zero;
-      var count = 0;
-      for (var y = 0; y < pixels.height; y++) {
-        for (var x = 0; x < pixels.width; x++) {
-          final [r, g, b] = pixels.at(x, y);
-          if (r > 150 && g < 100 && b < 100) {
-            sum += Offset(x + 0.5, y + 0.5);
-            count++;
-          }
-        }
+    await map.expectPixels((pixels) => _circleOffTerrain(pixels, state));
+  });
+
+  // A new size in each Flutter frame made an Adreno driver crash while the
+  // map drew terrain (design D516 of the fix-adreno-terrain-resize-crash
+  // change). The device has animations turned off, so the test sets each
+  // size.
+  deviceTest('terrain_resize', (tester, map) async {
+    const small = Size(300, 150);
+    const large = Size(300, 300);
+    final size = ValueNotifier(small);
+    addTearDown(size.dispose);
+    final json = await _terrainStyle();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ValueListenableBuilder(
+          valueListenable: size,
+          builder: (context, value, _) =>
+              map.frame(value, _map(map, json, initialCamera: _terrainCamera)),
+        ),
+      ),
+    );
+    final state = tester.state<MapigradeMapState>(find.byType(MapigradeMap));
+    Future<void> expectTerrain(Size expected) => map.expectPixels(
+      (pixels) => pixels.size != expected
+          ? 'size ${pixels.width} x ${pixels.height}'
+          : _circleOffTerrain(pixels, state),
+    );
+    Future<void> animate(Size from, Size to) async {
+      const duration = Duration(milliseconds: 320);
+      final watch = Stopwatch()..start();
+      while (watch.elapsed < duration) {
+        size.value = Size.lerp(
+          from,
+          to,
+          watch.elapsedMicroseconds / duration.inMicroseconds,
+        )!;
+        await tester.pump();
       }
-      final frame = state.displayedFrame;
-      if (count == 0 || frame == null) return 'no circle on the terrain';
-      final circle = sum / count.toDouble();
-      final raised = frame.project(target);
-      final flat = frame.positionOfClip(frame.clipOf(target));
-      debugPrint(
-        'DEVICE_TEST circle ${describe(circle)}, terrain ${describe(raised)}, '
-        'flat ${describe(flat)}',
-      );
-      if (raised == null || (circle - raised).distance > 12) {
-        return 'circle at ${describe(circle)}, expected on the terrain at '
-            '${describe(raised)}';
-      }
-      if ((circle - flat).distance < 24) {
-        return 'circle at ${describe(circle)}, as without terrain '
-            '${describe(flat)}';
-      }
-      return null;
-    });
+      size.value = to;
+      await tester.pump();
+    }
+
+    await expectTerrain(small);
+    for (var i = 0; i < 5; i++) {
+      await animate(small, large);
+      await animate(large, small);
+    }
+    await expectTerrain(small);
+    // The first size isn't the last, so a map that keeps a frame of its first
+    // size fails.
+    await animate(small, large);
+    await expectTerrain(large);
   });
 
   deviceTest('enlarge', (tester, map) async {

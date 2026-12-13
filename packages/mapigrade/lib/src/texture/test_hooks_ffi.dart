@@ -58,6 +58,21 @@ void setWindowDelayForTesting(Duration delay) =>
 /// On Android, the number of open image readers of all maps.
 int openReadersForTesting() => mapTextureOpenReadersForTesting();
 
+/// On Android, the number of windows that maps made their render sessions
+/// present through, and the number of times that maps replaced the target of
+/// a render session, since the last [resetWindowCountsForTesting]. A new size
+/// of a map whose window is unchanged replaces no target.
+({int installedWindows, int targetReplacements}) windowCountsForTesting() => (
+  installedWindows: mapTextureInstalledWindowsForTesting(0),
+  targetReplacements: mapTextureTargetReplacementsForTesting(0),
+);
+
+/// Starts new counts for [windowCountsForTesting].
+void resetWindowCountsForTesting() {
+  mapTextureInstalledWindowsForTesting(1);
+  mapTextureTargetReplacementsForTesting(1);
+}
+
 /// Asks every map to release cached renderer resources, as the platform does
 /// after a memory warning.
 void reduceMemoryUseForTesting() => mapTextureReduceMemoryUseForTesting();
