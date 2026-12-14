@@ -63,8 +63,7 @@ inline bool ReadHeaderRules(const char* const* strings, const int32_t* counts,
         *error = "a header name or value is null";
         return false;
       }
-      // The runtime validates the headers when the map thread registers the
-      // rules, and map creation fails with its diagnostic.
+      // Dart's HttpHeaderRule has validated the name and the value.
       rule.headers.push_back({name, value});
     }
     rules->push_back(std::move(rule));
@@ -181,8 +180,10 @@ inline mln_gesture_options GestureOptionsOf(
   axes.pan.momentum = Decay(options);
   axes.zoom = Axis(options.zoom != 0, options);
   axes.bearing = Axis(options.rotate != 0, options);
-  axes.bearing.fields |= MLN_GESTURE_AXIS_OPTION_SNAPS;
+  axes.bearing.fields |=
+      MLN_GESTURE_AXIS_OPTION_SNAPS | MLN_GESTURE_AXIS_OPTION_DETENTS;
   axes.bearing.snaps = options.snap_to_north != 0;
+  axes.bearing.detents = options.snap_to_north != 0;
   axes.pitch = Axis(options.pitch != 0, options);
   out.gestures.double_tap = TapZoom(options.double_tap_zoom);
   out.gestures.two_finger_tap = TapZoom(options.two_finger_tap_zoom);
@@ -232,6 +233,8 @@ inline mln_gesture_input GestureInputOf(const map_texture_gesture_input& input) 
     case MLN_GESTURE_INPUT_DRAG_DECISION:
     // The plugin waits for the double-tap interval to confirm a tap.
     case MLN_GESTURE_INPUT_CONFIRM_TAP:
+    // MapTexture::GestureTick() makes the ticks.
+    case MLN_GESTURE_INPUT_TICK:
       break;
   }
   return out;

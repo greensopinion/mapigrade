@@ -432,4 +432,23 @@ inline std::optional<std::string> JsonStringMember(std::string_view object,
   return std::nullopt;
 }
 
+// One source of mln_map_list_style_sources().
+struct StyleSource {
+  std::string id;
+  // Empty for none.
+  std::string attribution;
+};
+
+// The sources of `sources`, a JSON object of source objects by ID, in order.
+inline std::vector<StyleSource> StyleSourcesOf(std::string_view sources) {
+  std::vector<StyleSource> out;
+  auto members = JsonObjectMembers(sources);
+  if (!members) return out;
+  for (const auto& [id, source] : *members) {
+    out.push_back({JsonStringValue(id).value_or(""),
+                   JsonStringMember(source, "attribution").value_or("")});
+  }
+  return out;
+}
+
 }  // namespace map_texture

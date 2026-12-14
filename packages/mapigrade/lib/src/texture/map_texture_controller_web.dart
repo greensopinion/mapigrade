@@ -22,6 +22,7 @@ import 'package:flutter/widgets.dart' show AppLifecycleListener, WidgetsBinding;
 import 'package:latlong2/latlong.dart';
 import 'package:web/web.dart' as web;
 
+import '../url_pattern.dart';
 import 'map_texture_controller.dart';
 import 'overlay/feature_state_store.dart';
 import 'overlay/overlay.dart';
@@ -124,6 +125,13 @@ const _cancelled = -6;
 const _targetLost = -8;
 const _notFound = -10;
 
+// `RenderState.failed`.
+const _renderFailed = 5;
+
+// `ViewLocationInfoField` bits.
+const _locationOccluded = 1;
+const _locationElevation = 2;
+
 // `RenderDriverKind.callerGraphicsThread`.
 const _callerGraphicsThread = 2;
 
@@ -148,19 +156,19 @@ const _gestureEventTypes = {
   'longPress': GestureEventType.longPress,
 };
 
-/// A rendered frame, with the view that its projection needs and the
+/// A rendered frame, with the view that its converter needs and the
 /// positions of the marker lists on its ground.
 class _Frame {
   _Frame(this.camera, this.view);
 
   final FrameCamera camera;
   final MapViewJs view;
-  MapProjectionJs? projection;
+  ViewConverterJs? converter;
   final positions = <int, ({Float64List points, int version})>{};
 
   void release() {
-    projection?.release();
-    projection = null;
+    converter?.dispose();
+    converter = null;
   }
 }
 
@@ -182,7 +190,6 @@ class WebMapTextureController implements MapTextureController {
   final double _mapScaleFactor;
   late final RuntimeHandleJs _runtime;
   late final MapHandleJs _map;
-  RenderSessionJs? _session;
 
   /// The canvas element that the map renders into.
   final web.HTMLCanvasElement canvas = web.HTMLCanvasElement()
@@ -202,12 +209,15 @@ class WebMapTextureController implements MapTextureController {
   AppLifecycleListener? _lifecycle;
   bool _disposed = false;
 
-  // The size that resize() set last, and the size of the session's target.
+  // The size that resize() set last, and the size of the map's target.
   Size? _logicalSize;
   double? _pixelRatio;
   Size? _targetSize;
   double? _targetRatio;
+  // Whether an attach or detach runs, whether the map has a target, and
+  // whether that target can render.
   bool _attaching = false;
+  bool _hasTarget = false;
   bool _attached = false;
 
   // Sleep (requirement "Maps sleep on web").
@@ -278,9 +288,7 @@ class WebMapTextureController implements MapTextureController {
         .setEventHandler({'callback': _onEvents.toJS}.jsify()! as JSObject)
         .toDart;
     if (httpHeaders.isNotEmpty) {
-      await _runtime
-          .setHttpHeaderTransform(_headerTransform(httpHeaders))
-          .toDart;
+      await _runtime.setResourceTransform(_headerTransform(httpHeaders)).toDart;
     }
     final mask =
         _mapEventMask |
@@ -298,8 +306,12 @@ class WebMapTextureController implements MapTextureController {
     options['eventMask'] = intToBigInt(mask);
     _map = _runtime.createMap(options);
     await _map.ready.toDart;
+    final mapOptions = limits == null ? JSObject() : _limitsOf(limits);
+    // MapLibre's default locks the bearing to 0 at low zoom (design D482 of
+    // the adopt-ffi-0-202612-3 change).
+    mapOptions['bearingLimit'] = {'kind': 'free'}.jsify();
+    await _map.setOptions(mapOptions).toDart;
     if (_ownsCamera) {
-      if (limits != null) await _map.setBounds(_boundsOf(limits)).toDart;
       final camera = initialCamera!;
       if (camera.fields != 0) {
         await _map
@@ -315,35 +327,50 @@ class WebMapTextureController implements MapTextureController {
       viewType,
       (int _) => canvas,
     );
+    // The map notices a lost context only when it renders.
+    canvas.addEventListener(
+      'webglcontextlost',
+      ((web.Event _) => _onRedraw()).toJS,
+    );
     _lifecycle = AppLifecycleListener(onStateChange: _onLifecycle);
     _onLifecycle(
       WidgetsBinding.instance.lifecycleState ?? AppLifecycleState.resumed,
     );
   }
 
+  // HeaderTransform of the C++ core: the headers of the first rule that
+  // matches the request's URL (design D488 of the adopt-ffi-0-202612-3
+  // change).
   static JSObject _headerTransform(List<HeaderRule> rules) =>
       {
-            'rules': [
-              for (final rule in rules)
-                {
-                  // `UrlMatchFlag.glob`; no kinds covers every kind.
-                  'flags': 1,
-                  'url': rule.url,
-                  'headers': [
-                    for (final MapEntry(:key, :value) in rule.headers.entries)
-                      {'name': key, 'value': value},
-                  ],
-                },
-            ],
+            'callback':
+                ((int kind, String url, ResourceTransformRequestJs request) {
+                  final headers = rules
+                      .where((rule) => matchesUrlPattern(rule.url, url))
+                      .firstOrNull
+                      ?.headers;
+                  request.complete(
+                    {
+                          'headers': [
+                            for (final MapEntry(:key, :value)
+                                in (headers ?? const {}).entries)
+                              {'name': key, 'value': value},
+                          ],
+                        }.jsify()!
+                        as JSObject,
+                  );
+                }).toJS,
           }.jsify()!
           as JSObject;
 
-  static JSObject _boundsOf(NativeLimits limits) =>
+  static JSObject _limitsOf(NativeLimits limits) =>
       {
             'minZoom': limits.minZoom,
             'maxZoom': limits.maxZoom,
             'minPitch': limits.minPitch,
-            'maxPitch': limits.maxPitch,
+            // The same at every zoom (design D483 of the
+            // adopt-ffi-0-202612-3 change).
+            'maxPitch': {'kind': 'fixed', 'value': limits.maxPitch},
             if (limits.hasBounds)
               'bounds': {
                 'southwest': {
@@ -402,7 +429,11 @@ class WebMapTextureController implements MapTextureController {
           'axes': {
             'pan': axis(options.pan),
             'zoom': axis(options.zoom),
-            'bearing': {...axis(options.rotate), 'snaps': options.snapToNorth},
+            'bearing': {
+              ...axis(options.rotate),
+              'snaps': options.snapToNorth,
+              'detents': options.snapToNorth,
+            },
             'pitch': axis(options.pitch),
           },
           'gestures': {
@@ -566,11 +597,10 @@ class WebMapTextureController implements MapTextureController {
 
   // Flutter's frame callback, before the build in which the view chooses a
   // frame: demands a frame if the map has something new, and services the
-  // session, which renders it.
+  // map, which renders it.
   void _beginFrame(Duration _) {
     _frameCallbackId = null;
-    final session = _session;
-    if (_disposed || session == null || !_attached) return;
+    if (_disposed || !_attached) return;
     _inFlutterFrame = true;
     try {
       _sync();
@@ -578,7 +608,7 @@ class WebMapTextureController implements MapTextureController {
       // the previous camera.
       if (_redraw && !_asleep && _camerasPending == 0) {
         _redraw = false;
-        session.demandFrame(JSObject());
+        _demandFrame();
       }
       _service();
     } finally {
@@ -587,7 +617,15 @@ class WebMapTextureController implements MapTextureController {
     _checkSettled();
   }
 
-  // The session's driver-work wake. Work between Flutter frames, such as an
+  void _demandFrame() {
+    try {
+      _map.demandFrame(JSObject());
+    } on Object catch (e) {
+      if (!_replaceLostTarget()) _report('the frame demand failed: $e');
+    }
+  }
+
+  // The map's driver-work wake. Work between Flutter frames, such as an
   // attach, is serviced at once; a frame that it renders waits for the next
   // Flutter frame.
   void _onDriverWork() {
@@ -605,8 +643,7 @@ class WebMapTextureController implements MapTextureController {
   }
 
   void _service() {
-    final session = _session;
-    if (session == null) return;
+    if (!_hasTarget) return;
     if (_servicing) {
       _serviceAgain = true;
       return;
@@ -616,25 +653,25 @@ class WebMapTextureController implements MapTextureController {
       do {
         _serviceAgain = false;
         final start = DateTime.now();
-        session.serviceDriverWork();
+        _map.serviceDriverWork();
         final elapsed = DateTime.now().difference(start);
         _serviceCount++;
         _serviceTotal += elapsed;
         if (elapsed > _serviceMax) _serviceMax = elapsed;
-        for (final result in session.drainFrameResults().toDart) {
-          _handleFrameResult(session, result);
-        }
+        _map.drainFrameResults().toDart.forEach(_handleFrameResult);
       } while (_serviceAgain && !_disposed);
     } on Object catch (e) {
-      _report('the render session failed: $e');
+      _report('rendering failed: $e');
     } finally {
       _servicing = false;
     }
   }
 
-  void _handleFrameResult(RenderSessionJs session, RenderFrameResultJs result) {
+  void _handleFrameResult(RenderFrameResultJs result) {
     if (result.disposition == _resultFailed) {
-      _report('frame failed: ${session.getFailure()}');
+      if (!_replaceLostTarget()) {
+        _report('frame failed: ${_map.getRenderFailure()}');
+      }
       return;
     }
     if (result.disposition != _resultRendered) return;
@@ -667,8 +704,8 @@ class WebMapTextureController implements MapTextureController {
     }
     final camera = view.camera;
     final extent = view.extent;
-    final projection = result.frameProjection;
-    final m = projection.matrix;
+    final transform = result.frameTransform;
+    final m = transform.matrix;
     final matrix = Float64List.fromList([
       for (final column in [m.x, m.y, m.z, m.w]) ...[
         column.x,
@@ -703,10 +740,10 @@ class WebMapTextureController implements MapTextureController {
         roll: camera.roll,
         fieldOfView: camera.fieldOfView,
         matrix: matrix,
-        clipDepthRange: projection.clipDepthRange,
+        clipDepthRange: transform.clipDepthRange,
         cameraSource: NativeCameraSource.values[_cameraSource.clamp(0, 2)],
         mapUpdateGeneration: generation,
-        globe: projection.globe,
+        globe: transform.globe,
       ),
     );
     _lastView = view;
@@ -720,21 +757,25 @@ class WebMapTextureController implements MapTextureController {
   }
 
   void _recordMarkers(_Frame frame) {
-    final projection = _projectionOf(frame);
-    if (projection == null) return;
+    final converter = _converterOf(frame);
+    if (converter == null) return;
     for (final MapEntry(key: list, :value) in _markers.entries) {
       final coordinates = value.coordinates;
       try {
-        final points = projection
+        final points = converter
             .pixelsForLatLngs([for (final c in coordinates) _latLngJs(c)].toJS)
             .toDart;
         final out = Float64List(3 * coordinates.length);
         final globe = frame.camera.view!.globe;
         for (var i = 0; i < coordinates.length; ++i) {
-          final hidden = globe && _occluded(projection, coordinates[i]);
+          final (:hidden, :elevation) = _locationOf(
+            converter,
+            coordinates[i],
+            globe: globe,
+          );
           out[3 * i] = hidden ? double.nan : points[i].x;
           out[3 * i + 1] = hidden ? double.nan : points[i].y;
-          out[3 * i + 2] = _elevation(projection, coordinates[i]);
+          out[3 * i + 2] = elevation;
         }
         frame.positions[list] = (points: out, version: value.version);
       } on Object {
@@ -746,28 +787,35 @@ class WebMapTextureController implements MapTextureController {
   static JSObject _latLngJs(LatLng c) =>
       {'latitude': c.latitude, 'longitude': c.longitude}.jsify()! as JSObject;
 
-  // Design D434 of the globe-markers change.
-  static bool _occluded(MapProjectionJs projection, LatLng coordinate) =>
-      projection.isLocationOccluded(_latLngJs(coordinate));
-
-  static double _elevation(MapProjectionJs projection, LatLng coordinate) {
-    try {
-      final result = projection.getTerrainElevation(_latLngJs(coordinate));
-      return result.hasElevation ? result.elevationMeters : 0;
-    } on Object {
-      return 0;
-    }
+  // Whether the globe hides [coordinate] (design D434 of the globe-markers
+  // change), and the elevation of the terrain there, or 0.
+  static ({bool hidden, double elevation}) _locationOf(
+    ViewConverterJs converter,
+    LatLng coordinate, {
+    required bool globe,
+  }) {
+    final info = converter.getLocationInfo(
+      _latLngJs(coordinate),
+      _locationElevation | (globe ? _locationOccluded : 0),
+    );
+    return (
+      hidden: info.occluded ?? false,
+      elevation: info.elevationMeters ?? 0,
+    );
   }
 
-  MapProjectionJs? _projectionOf(_Frame frame) {
-    if (frame.projection == null) {
+  static ScreenPointJs _pixelOf(ViewConverterJs converter, JSObject latLng) =>
+      converter.pixelsForLatLngs([latLng].toJS).toDart.single;
+
+  ViewConverterJs? _converterOf(_Frame frame) {
+    if (frame.converter == null) {
       try {
-        frame.projection = _map.projectionCreate(frame.view);
+        frame.converter = _map.viewConverterCreate(frame.view);
       } on Object {
         return null;
       }
     }
-    return frame.projection;
+    return frame.converter;
   }
 
   _Frame? _find(int frameId) {
@@ -781,57 +829,109 @@ class WebMapTextureController implements MapTextureController {
   }
 
   // ---------------------------------------------------------------------
-  // The session.
+  // The render target.
 
   Future<void> _attach(Size size, double ratio) async {
     _attaching = true;
+    var failed = false;
     try {
       final extent = _extentOf(size, ratio);
       await _map.resize(extent).toDart;
       if (_disposed) return;
       _setCanvasSize(size, ratio);
       final canvasObject = _module.binding.webObject.of(canvas);
-      final RenderSessionJs session;
+      final Future<JSAny?> attached;
       try {
-        session = _map.attach(
-          {
-                'kind': 'webCanvas',
-                'value': {
-                  'logicalSize': {'width': size.width, 'height': size.height},
-                  'canvas': canvasObject.handle,
-                },
-              }.jsify()!
-              as JSObject,
-          null,
-          {
-                'driver': _callerGraphicsThread,
-                'redrawWake': {'callback': _onRedraw.toJS},
-                'driverWorkWake': {'callback': _onDriverWork.toJS},
-              }.jsify()!
-              as JSObject,
-        );
+        attached = _map
+            .attachTarget(
+              {
+                    'kind': 'webCanvas',
+                    'value': {
+                      'logicalSize': {
+                        'width': size.width,
+                        'height': size.height,
+                      },
+                      'canvas': canvasObject.handle,
+                    },
+                  }.jsify()!
+                  as JSObject,
+              null,
+              {
+                    'driver': _callerGraphicsThread,
+                    'redrawWake': {'callback': _onRedraw.toJS},
+                    'driverWorkWake': {'callback': _onDriverWork.toJS},
+                  }.jsify()!
+                  as JSObject,
+            )
+            .toDart;
       } finally {
         canvasObject.close();
       }
-      _session = session;
-      _sessionAttachments++;
+      _hasTarget = true;
       _service();
-      await session.ready.toDart;
+      await attached;
       if (_disposed) return;
+      _sessionAttachments++;
       _attached = true;
       _targetSize = size;
       _targetRatio = ratio;
       _redraw = true;
       _scheduleFrame();
     } on Object catch (e) {
-      _report('the render session failed to attach: $e');
+      if (_disposed) return;
+      failed = true;
+      _report('the map failed to attach to its canvas: $e');
+      await _detach();
+      _signal();
     } finally {
       _attaching = false;
     }
+    // After a failure, the next size attaches again.
+    if (failed && size == _logicalSize && ratio == _pixelRatio) return;
     _applySize();
   }
 
-  // Applies the size that resize() set last to the session.
+  // The map refuses an attach until a target that failed is detached.
+  Future<void> _detach() async {
+    if (!_hasTarget) return;
+    final detached = _map.detachTarget().toDart;
+    _service();
+    try {
+      await detached;
+    } on Object {
+      if (_disposed) return;
+      try {
+        _map.abandonTarget(false);
+      } on Object catch (e) {
+        _report('the map failed to detach from its canvas: $e');
+      }
+      _service();
+    }
+    if (!_disposed) _hasTarget = false;
+  }
+
+  // When the browser lost the canvas's WebGL2 context or the WebGPU device,
+  // detaches the target, attaches the canvas again and returns true. On a
+  // lost context, the attach completes once the browser restores it.
+  bool _replaceLostTarget() {
+    if (!_attached) return false;
+    final snapshot = _map.getRenderSnapshot();
+    if (snapshot.state != _renderFailed ||
+        snapshot.failureStatus != _targetLost) {
+      return false;
+    }
+    _attached = false;
+    _attaching = true;
+    unawaited(
+      _detach().whenComplete(() {
+        _attaching = false;
+        _applySize();
+      }),
+    );
+    return true;
+  }
+
+  // Applies the size that resize() set last to the target.
   void _applySize() {
     final size = _logicalSize, ratio = _pixelRatio;
     if (size == null || ratio == null || _disposed || _attaching) return;
@@ -843,12 +943,15 @@ class WebMapTextureController implements MapTextureController {
     _targetSize = size;
     _targetRatio = ratio;
     _setCanvasSize(size, ratio);
-    _session!
+    _map
         .resize(_extentOf(size, ratio))
         .toDart
         .then(
           (_) => _onRedraw(),
-          onError: (Object e) => _report('resize failed: $e'),
+          onError: (Object e) {
+            if (_disposed || !_attached || _replaceLostTarget()) return;
+            _report('resize failed: $e');
+          },
         );
   }
 
@@ -873,16 +976,13 @@ class WebMapTextureController implements MapTextureController {
           }.jsify()!
           as JSObject;
 
-  // After a dispose, a session of the caller's driver is serviced until it
-  // accepts no more service.
+  // After a dispose, the map is serviced until it accepts no more service.
   void _serviceDisposed() {
-    final session = _session;
-    if (session == null) return;
+    if (!_hasTarget) return;
     try {
-      session.serviceDriverWork();
-      session.drainFrameResults();
+      _map.serviceDriverWork();
     } on Object {
-      _session = null;
+      _hasTarget = false;
     }
   }
 
@@ -930,8 +1030,8 @@ class WebMapTextureController implements MapTextureController {
     final load = ++_styleLoads;
     if (!url.startsWith('asset://')) {
       _submitStyle(
-        'mln_map_set_style_url',
-        () => _map.discarding.setStyleUrl(url),
+        'mln_map_set_style',
+        () => _map.discarding.setStyle(jsonDocumentAt(url)),
       );
       return;
     }
@@ -969,8 +1069,10 @@ class WebMapTextureController implements MapTextureController {
       return;
     }
     _submitStyle(
-      'mln_map_set_style_json',
-      () => _map.discarding.setStyleJson(resolveStyleAssets(parsed).jsify()),
+      'mln_map_set_style',
+      () => _map.discarding.setStyle(
+        jsonDocumentOf(resolveStyleAssets(parsed).jsify()),
+      ),
     );
   }
 
@@ -1165,10 +1267,13 @@ class WebMapTextureController implements MapTextureController {
     double durationMs = -1,
   }) {
     _checkOwnsCamera();
-    final bounds =
+    final area =
         {
-              'southwest': {'latitude': fit.south, 'longitude': fit.west},
-              'northeast': {'latitude': fit.north, 'longitude': fit.east},
+              'kind': 'bounds',
+              'value': {
+                'southwest': {'latitude': fit.south, 'longitude': fit.west},
+                'northeast': {'latitude': fit.north, 'longitude': fit.east},
+              },
             }.jsify()!
             as JSObject;
     final update =
@@ -1190,8 +1295,8 @@ class WebMapTextureController implements MapTextureController {
     update['animation'] = _animation(requestId, durationMs);
     _submitCameraCommand(
       requestId,
-      'mln_map_fit_camera_to_lat_lng_bounds',
-      () => _map.fitCameraToLatLngBounds(bounds, update).toDart,
+      'mln_map_fit_camera',
+      () => _map.fitCamera(area, update).toDart,
     );
   }
 
@@ -1208,9 +1313,12 @@ class WebMapTextureController implements MapTextureController {
   void setLimits(NativeLimits limits) {
     _checkOwnsCamera();
     _map
-        .setBounds(_boundsOf(limits))
+        .setOptions(_limitsOf(limits))
         .toDart
-        .then((_) {}, onError: (Object e) => _report('mln_map_set_bounds: $e'));
+        .then(
+          (_) {},
+          onError: (Object e) => _report('mln_map_set_options: $e'),
+        );
   }
 
   @override
@@ -1263,7 +1371,9 @@ class WebMapTextureController implements MapTextureController {
   GestureResult tickGesture(double timeMs) {
     final recognizer = _recognizerOrThrow();
     try {
-      return _gestureResultOf(recognizer.tick(timeMs));
+      return _gestureResultOf(
+        recognizer.handle({'kind': 'tick'}.jsify()! as JSObject, timeMs),
+      );
     } on Object catch (e) {
       throw MapTextureException('$e');
     }
@@ -1390,16 +1500,19 @@ class WebMapTextureController implements MapTextureController {
   ) {
     if (_disposed) return null;
     final frame = _find(frameId);
-    final projection = frame == null ? null : _projectionOf(frame);
-    if (projection == null) return null;
+    final converter = frame == null ? null : _converterOf(frame);
+    if (converter == null) return null;
     try {
-      final point = projection.pixelForLatLng(_latLngJs(coordinate));
-      final hidden =
-          frame!.camera.view!.globe && _occluded(projection, coordinate);
+      final point = _pixelOf(converter, _latLngJs(coordinate));
+      final (:hidden, :elevation) = _locationOf(
+        converter,
+        coordinate,
+        globe: frame!.camera.view!.globe,
+      );
       return (
         x: hidden ? double.nan : point.x,
         y: hidden ? double.nan : point.y,
-        elevation: _elevation(projection, coordinate),
+        elevation: elevation,
       );
     } on Object {
       return null;
@@ -1410,16 +1523,18 @@ class WebMapTextureController implements MapTextureController {
   LatLng? frameUnproject(int frameId, Offset position) {
     if (_disposed) return null;
     final frame = _find(frameId);
-    final projection = frame == null ? null : _projectionOf(frame);
-    if (projection == null) return null;
+    final converter = frame == null ? null : _converterOf(frame);
+    if (converter == null) return null;
     try {
-      final coordinate = projection.latLngForPixel(
-        {'x': position.dx, 'y': position.dy}.jsify()! as JSObject,
-      );
-      // Outside a globe, the projection gives a coordinate on its edge
+      final point = {'x': position.dx, 'y': position.dy}.jsify()! as JSObject;
+      final coordinate = converter
+          .latLngsForPixels([point].toJS, true)
+          .toDart
+          .single;
+      // Outside a globe, the converter gives a coordinate on its edge
       // (design D436 of the globe-markers change).
       if (frame!.camera.view!.globe) {
-        final back = projection.pixelForLatLng(coordinate);
+        final back = _pixelOf(converter, coordinate);
         if ((Offset(back.x, back.y) - position).distance > 1) return null;
       }
       return LatLng(coordinate.latitude, coordinate.longitude);
@@ -1433,14 +1548,12 @@ class WebMapTextureController implements MapTextureController {
     _checkNotDisposed();
     final view = _lastView;
     if (view == null) return null;
-    final projection = _map.projectionCreate(view);
+    final converter = _map.viewConverterCreate(view);
     try {
-      final point = projection.pixelForLatLng(
-        _latLngJs(LatLng(latitude, longitude)),
-      );
+      final point = _pixelOf(converter, _latLngJs(LatLng(latitude, longitude)));
       return Offset(point.x, point.y);
     } finally {
-      projection.release();
+      converter.dispose();
     }
   }
 
@@ -1611,7 +1724,7 @@ class WebMapTextureController implements MapTextureController {
     }
 
     final JSPromise<JSArray<StyleLayerInfoJs>> layers;
-    final JSPromise<JSArray<StyleSourceInfoJs>> sources;
+    final JSPromise<JSAny?> sources;
     try {
       layers = _map.listStyleLayers();
       sources = _map.listStyleSources();
@@ -1634,7 +1747,7 @@ class WebMapTextureController implements MapTextureController {
       sources,
       (list) {
         if (request != _styleListsRequest) return;
-        _listedSources = {for (final source in list.toDart) source.id};
+        _listedSources = _sourcesOf(list).keys.toSet();
         _signal();
       },
       (status, message) =>
@@ -1644,6 +1757,10 @@ class WebMapTextureController implements MapTextureController {
     _styleListsStyleCommands = _styleCommands;
     _styleListsStyleLoads = _styleLoadsSeen;
   }
+
+  // The sources in the result of `listStyleSources()`, by ID.
+  static Map<String, Object?> _sourcesOf(JSAny? list) =>
+      jsonDecode(stringifyJson(list) ?? '{}') as Map<String, Object?>;
 
   void _requestImageCheck(String id) {
     final loads = _styleLoadsSeen;
@@ -1798,7 +1915,7 @@ class WebMapTextureController implements MapTextureController {
           false,
           () => _map.setGeoJsonSourceData(
             op.id,
-            parseJson(utf8.decode(op.data!)),
+            jsonDocumentOf(parseJson(utf8.decode(op.data!))),
           ),
         );
       case OverlayOpKind.restoreFeatureState:
@@ -1835,7 +1952,7 @@ class WebMapTextureController implements MapTextureController {
     }
     if (_attributionPending || !_attributionDirty) return;
     _attributionDirty = false;
-    final JSPromise<JSArray<StyleSourceInfoJs>> sources;
+    final JSPromise<JSAny?> sources;
     try {
       sources = _map.listStyleSources();
     } on Object {
@@ -1847,8 +1964,10 @@ class WebMapTextureController implements MapTextureController {
       (list) {
         _attributionPending = false;
         _listedAttribution = [
-          for (final source in list.toDart)
-            if (source.attribution.isNotEmpty) source.attribution,
+          for (final source in _sourcesOf(list).values)
+            if (source case {'attribution': final String attribution}
+                when attribution.isNotEmpty)
+              attribution,
         ];
         _signal();
       },
@@ -1945,11 +2064,12 @@ class WebMapTextureController implements MapTextureController {
   // RunQueries() of the C++ core, with the matrix of the last rendered frame.
   void _runQueries() {
     if (_queries.isEmpty) return;
-    final session = _session;
     // While the map sleeps, queries wait like renders.
-    if (session != null && _asleep) return;
+    if (_hasTarget && _asleep) return;
     final frame = _queryFrame;
-    if (session != null && frame != null) {
+    // While a lost target is replaced, too.
+    if (frame != null && _attaching) return;
+    if (_hasTarget && frame != null) {
       final mayRun =
           _stateApplied >= _stateQueuedBeforeQueries &&
           _stateCompleted >= _stateSubmitted &&
@@ -1958,7 +2078,7 @@ class WebMapTextureController implements MapTextureController {
     }
     final queries = [..._queries];
     _queries.clear();
-    if (session == null || frame == null) {
+    if (!_hasTarget || frame == null) {
       for (final query in queries) {
         query.result.complete(const []);
       }
@@ -1990,7 +2110,7 @@ class WebMapTextureController implements MapTextureController {
         if (query.filterJson case final filter?) {
           options['filter'] = parseJson(filter);
         }
-        promise = session.queryRenderedFeatures(geometry, options);
+        promise = _map.queryRenderedFeatures(geometry, options);
       } on Object catch (e) {
         query.result.completeError(MapTextureException('$e'));
         continue;
@@ -2342,7 +2462,7 @@ class WebMapTextureController implements MapTextureController {
     _styleCalls.failAll(StateError('the map was disposed'));
     _lifecycle?.dispose();
     try {
-      _recognizer?.release();
+      _recognizer?.dispose();
     } on Object {
       // Released with the map.
     }
@@ -2350,13 +2470,12 @@ class WebMapTextureController implements MapTextureController {
     for (final frame in {..._kept.nonNulls, ?_displayed}) {
       frame.release();
     }
-    _session?.dispose();
-    _serviceDisposed();
     try {
       _map.dispose();
     } on Object {
       // The map wasn't created.
     }
+    _serviceDisposed();
     try {
       _runtime.dispose();
     } on Object {

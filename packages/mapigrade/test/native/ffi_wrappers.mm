@@ -15,7 +15,11 @@ int source_list_calls = 0;
 mln_status cache_size_status = MLN_STATUS_OK;
 mln_status runtime_create_status = MLN_STATUS_OK;
 std::string runtime_create_message;
-std::vector<HeaderRule> header_rules;
+mln_resource_transform resource_transform{};
+// The request that HeadersFor() passes to the core's transform, and the
+// headers that the core answers it with, on the same thread.
+constexpr mln_resource_transform_request kTestRequest = UINT64_MAX;
+std::vector<Header> test_request_headers;
 std::string last_asset_path = "<null>";
 std::string last_user_agent = "<null>";
 std::function<mln_status(const std::string&)> feature_state_hook;
@@ -27,10 +31,11 @@ std::vector<std::string> session_end_calls;
 mln_status detach_status = MLN_STATUS_OK;
 mln_status detach_completion_status = MLN_STATUS_OK;
 bool fail_service_after_detach = false;
+bool target_lost = false;
 std::vector<std::string> frame_log;
 std::optional<mln_gpu_sync_kind> producer_sync_kind;
 std::function<void(mln_acquired_frame)> release_hook;
-std::vector<mln_frame_projection> rendered_projections;
+std::vector<mln_frame_transform> rendered_transforms;
 int partial_frames_left = 0;
 bool partial_frames_need_repaint = false;
 int partial_frames_reported = 0;
@@ -101,7 +106,7 @@ void Reset() {
   cache_size_status = MLN_STATUS_OK;
   runtime_create_status = MLN_STATUS_OK;
   runtime_create_message.clear();
-  header_rules.clear();
+  resource_transform = {};
   last_asset_path = "<null>";
   last_user_agent = "<null>";
   feature_state_hook = nullptr;
@@ -112,10 +117,11 @@ void Reset() {
   detach_status = MLN_STATUS_OK;
   detach_completion_status = MLN_STATUS_OK;
   fail_service_after_detach = false;
+  target_lost = false;
   frame_log.clear();
   producer_sync_kind.reset();
   release_hook = nullptr;
-  rendered_projections.clear();
+  rendered_transforms.clear();
   partial_frames_left = 0;
   partial_frames_reported = 0;
 }
@@ -133,6 +139,11 @@ void SetDetachStatus(mln_status status) {
 void SetDetachCompletionStatus(mln_status status) {
   std::lock_guard lock(mutex);
   detach_completion_status = status;
+}
+
+void LoseTarget() {
+  std::lock_guard lock(mutex);
+  target_lost = true;
 }
 
 void FailServiceAfterDetach(bool fail) {
@@ -177,9 +188,9 @@ void SetReleaseHook(std::function<void(mln_acquired_frame)> hook) {
   release_hook = std::move(hook);
 }
 
-std::vector<mln_frame_projection> RenderedProjections() {
+std::vector<mln_frame_transform> RenderedTransforms() {
   std::lock_guard lock(mutex);
-  return rendered_projections;
+  return rendered_transforms;
 }
 
 std::vector<uint32_t> DemandFlags() {
@@ -228,9 +239,17 @@ void SetFeatureStateHook(
   feature_state_hook = std::move(hook);
 }
 
-std::vector<HeaderRule> HeaderRules() {
-  std::lock_guard lock(mutex);
-  return header_rules;
+std::vector<Header> HeadersFor(const std::string& url) {
+  mln_resource_transform transform;
+  {
+    std::lock_guard lock(mutex);
+    transform = resource_transform;
+  }
+  test_request_headers.clear();
+  if (transform.callback == nullptr) return {};
+  transform.callback(transform.user_data, MLN_RESOURCE_KIND_TILE,
+                     {url.data(), url.size()}, kTestRequest);
+  return test_request_headers;
 }
 
 std::string LastAssetPath() {
@@ -288,25 +307,31 @@ mln_status test_mln_runtime_set_maximum_ambient_cache_size(
                                                     out_diagnostic);
 }
 
-mln_status test_mln_runtime_set_http_header_transform(
-    mln_runtime runtime, const mln_http_header_transform* transform,
+mln_status test_mln_runtime_set_resource_transform(
+    mln_runtime runtime, const mln_resource_transform* transform,
     const mln_completion* completion, mln_diagnostic* out_diagnostic) {
-  Record("mln_runtime_set_http_header_transform");
+  Record("mln_runtime_set_resource_transform");
   {
     std::lock_guard lock(mutex);
-    for (size_t i = 0; transform != nullptr && i < transform->rule_count;
-         ++i) {
-      const mln_http_header_rule& rule = transform->rules[i];
-      HeaderRule copy{rule.kinds, rule.flags, Text(rule.url), {}};
-      for (size_t h = 0; h < rule.header_count; ++h) {
-        copy.headers.push_back(
-            {Text(rule.headers[h].name), Text(rule.headers[h].value)});
-      }
-      header_rules.push_back(std::move(copy));
-    }
+    resource_transform = *transform;
   }
-  return mln_runtime_set_http_header_transform(runtime, transform, completion,
-                                               out_diagnostic);
+  return mln_runtime_set_resource_transform(runtime, transform, completion,
+                                            out_diagnostic);
+}
+
+mln_status test_mln_resource_transform_request_complete(
+    mln_resource_transform_request request,
+    const mln_resource_transform_response* response,
+    mln_diagnostic* out_diagnostic) {
+  if (request == kTestRequest) {
+    for (size_t i = 0; response != nullptr && i < response->header_count; ++i) {
+      test_request_headers.push_back({Text(response->headers[i].name),
+                                      Text(response->headers[i].value)});
+    }
+    return MLN_STATUS_OK;
+  }
+  return mln_resource_transform_request_complete(request, response,
+                                                 out_diagnostic);
 }
 
 // Interposes RecordEvents for a handler without release_user_data, as the
@@ -334,14 +359,28 @@ mln_status test_mln_runtime_set_event_handler(
   return status;
 }
 
-mln_status test_mln_render_session_demand_frame(
-    mln_render_session session, const mln_frame_demand* demand,
-    mln_diagnostic* out_diagnostic) {
-  if (demand != nullptr) {
+mln_status test_mln_map_demand_frame(mln_map map,
+                                     const mln_frame_demand* demand,
+                                     mln_diagnostic* out_diagnostic) {
+  {
     std::lock_guard lock(mutex);
-    demand_flags.push_back(demand->flags);
+    if (demand != nullptr) demand_flags.push_back(demand->flags);
+    if (target_lost) return MLN_STATUS_TARGET_LOST;
   }
-  return mln_render_session_demand_frame(session, demand, out_diagnostic);
+  return mln_map_demand_frame(map, demand, out_diagnostic);
+}
+
+mln_status test_mln_map_get_render_snapshot(mln_map map,
+                                            mln_render_snapshot* out_snapshot,
+                                            mln_diagnostic* out_diagnostic) {
+  mln_status status =
+      mln_map_get_render_snapshot(map, out_snapshot, out_diagnostic);
+  std::lock_guard lock(mutex);
+  if (status == MLN_STATUS_OK && target_lost) {
+    out_snapshot->state = MLN_RENDER_STATE_FAILED;
+    out_snapshot->failure_status = MLN_STATUS_TARGET_LOST;
+  }
+  return status;
 }
 
 // A detach's completion, which completes with the status that the test set.
@@ -350,13 +389,14 @@ struct DetachCompletion {
   mln_status status;
 };
 
-mln_status test_mln_render_session_detach(mln_render_session session,
-                                          const mln_completion* completion,
-                                          mln_diagnostic* out_diagnostic) {
+mln_status test_mln_map_detach_target(mln_map map,
+                                      const mln_completion* completion,
+                                      mln_diagnostic* out_diagnostic) {
   mln_status completion_status = MLN_STATUS_OK;
   {
     std::lock_guard lock(mutex);
     session_end_calls.push_back("detach");
+    target_lost = false;
     if (detach_status != MLN_STATUS_OK) return detach_status;
     completion_status = detach_completion_status;
     if (fail_service_after_detach) {
@@ -365,7 +405,7 @@ mln_status test_mln_render_session_detach(mln_render_session session,
     }
   }
   if (completion_status == MLN_STATUS_OK) {
-    return mln_render_session_detach(session, completion, out_diagnostic);
+    return mln_map_detach_target(map, completion, out_diagnostic);
   }
   auto* wrapped = new DetachCompletion{*completion, completion_status};
   mln_completion altered = *completion;
@@ -381,34 +421,24 @@ mln_status test_mln_render_session_detach(mln_render_session session,
     wrapped->inner.release_user_data(wrapped->inner.user_data);
     delete wrapped;
   };
-  mln_status status =
-      mln_render_session_detach(session, &altered, out_diagnostic);
+  mln_status status = mln_map_detach_target(map, &altered, out_diagnostic);
   // The caller releases its own completion's user data.
   if (status != MLN_STATUS_OK) delete wrapped;
   return status;
 }
 
-mln_status test_mln_render_session_abandon(mln_render_session session,
-                                           mln_render_abandon_result* out_result,
-                                           mln_diagnostic* out_diagnostic) {
+mln_status test_mln_map_abandon_target(mln_map map, bool keep_graphics,
+                                       mln_render_abandon_result* out_result,
+                                       mln_diagnostic* out_diagnostic) {
   {
     std::lock_guard lock(mutex);
     session_end_calls.push_back("abandon");
   }
-  return mln_render_session_abandon(session, out_result, out_diagnostic);
+  return mln_map_abandon_target(map, keep_graphics, out_result, out_diagnostic);
 }
 
-mln_status test_mln_render_session_dispose(mln_render_session session,
-                                           mln_diagnostic* out_diagnostic) {
-  {
-    std::lock_guard lock(mutex);
-    session_end_calls.push_back("dispose");
-  }
-  return mln_render_session_dispose(session, out_diagnostic);
-}
-
-mln_status test_mln_render_session_service_driver_work(
-    mln_render_session session, mln_diagnostic* out_diagnostic) {
+mln_status test_mln_map_service_driver_work(mln_map map,
+                                            mln_diagnostic* out_diagnostic) {
   {
     std::lock_guard lock(mutex);
     if (!session_end_calls.empty() && session_end_calls.back() == "abandon") {
@@ -419,14 +449,20 @@ mln_status test_mln_render_session_service_driver_work(
       return service_failure;
     }
   }
-  return mln_render_session_service_driver_work(session, out_diagnostic);
+  return mln_map_service_driver_work(map, out_diagnostic);
 }
 
-mln_status test_mln_render_session_drain_frame_results(
-    mln_render_session session, mln_render_frame_batch* out_batch,
+mln_status test_mln_map_drain_frame_results(
+    mln_map map, mln_render_frame_batch* out_batch,
     mln_render_frame_batch_view* out_view, mln_diagnostic* out_diagnostic) {
-  mln_status status = mln_render_session_drain_frame_results(
-      session, out_batch, out_view, out_diagnostic);
+  {
+    std::lock_guard lock(mutex);
+    if (!session_end_calls.empty() && session_end_calls.back() != "drain") {
+      session_end_calls.push_back("drain");
+    }
+  }
+  mln_status status =
+      mln_map_drain_frame_results(map, out_batch, out_view, out_diagnostic);
   if (status == MLN_STATUS_OK && out_view != nullptr) {
     std::lock_guard lock(mutex);
     const auto* base = reinterpret_cast<const char*>(out_view->results);
@@ -441,7 +477,7 @@ mln_status test_mln_render_session_drain_frame_results(
       auto& result = *reinterpret_cast<mln_render_frame_result*>(
           const_cast<char*>(base) + i * out_view->result_size);
       if (result.disposition == MLN_RENDER_RESULT_RENDERED) {
-        rendered_projections.push_back(result.frame_projection);
+        rendered_transforms.push_back(result.frame_transform);
         if (partial_frames_left > 0) {
           --partial_frames_left;
           ++partial_frames_reported;
@@ -481,7 +517,7 @@ mln_status test_mln_acquired_frame_release(
 }
 
 mln_status test_mln_runtime_create_map(mln_runtime runtime,
-                                       const mln_map_options* options,
+                                       const mln_map_create_options* options,
                                        mln_map* out_map,
                                        const mln_completion* completion,
                                        mln_diagnostic* out_diagnostic) {
@@ -498,18 +534,12 @@ mln_status test_mln_map_update_camera(mln_map map,
   return mln_map_update_camera(map, update, completion, out_diagnostic);
 }
 
-mln_status test_mln_map_set_style_url(mln_map map, mln_buffer_view url,
-                                      const mln_completion* completion,
-                                      mln_diagnostic* out_diagnostic) {
-  Record("mln_map_set_style_url");
-  return mln_map_set_style_url(map, url, completion, out_diagnostic);
-}
-
-mln_status test_mln_map_set_style_json(mln_map map, mln_buffer_view json,
-                                       const mln_completion* completion,
-                                       mln_diagnostic* out_diagnostic) {
-  Record("mln_map_set_style_json");
-  return mln_map_set_style_json(map, json, completion, out_diagnostic);
+mln_status test_mln_map_set_style(mln_map map, const mln_json_document* style,
+                                  const mln_completion* completion,
+                                  mln_diagnostic* out_diagnostic) {
+  Record(style->kind == MLN_JSON_DOCUMENT_KIND_URL ? "mln_map_set_style (URL)"
+                                                   : "mln_map_set_style (text)");
+  return mln_map_set_style(map, style, completion, out_diagnostic);
 }
 
 mln_status test_mln_map_add_style_source_json(mln_map map,
@@ -549,7 +579,7 @@ mln_status test_mln_map_set_style_layer_property(
 }
 
 mln_status test_mln_map_set_geo_json_source_data(
-    mln_map map, mln_buffer_view source_id, mln_buffer_view data,
+    mln_map map, mln_buffer_view source_id, const mln_json_document* data,
     const mln_completion* completion, mln_diagnostic* out_diagnostic) {
   RecordStyleCall("mln_map_set_geo_json_source_data", source_id);
   return mln_map_set_geo_json_source_data(map, source_id, data, completion,

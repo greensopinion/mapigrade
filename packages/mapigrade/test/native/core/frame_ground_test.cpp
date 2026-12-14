@@ -1,7 +1,8 @@
-// Tests of frame_ground.h, with the projection functions of
+// Tests of frame_ground.h, with the view converter functions of
 // fake_projection.cpp.
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <vector>
 
 #include "check.h"
@@ -40,18 +41,18 @@ std::vector<double> Positions(FrameGround& ground, uint64_t frame_id,
   return out;
 }
 
-TEST(FrameGroundProjectsWithTheFramesProjection) {
+TEST(FrameGroundProjectsWithTheFramesView) {
   fake_projection::Reset();
   FrameGround ground;
   ground.Record(kMap, 1, {});
-  // Without markers, Record creates no projection; the first query does.
-  CHECK(ground.ProjectionsCreatedForTesting() == 0);
+  // Without markers, Record creates no view converter; the first query does.
+  CHECK(ground.ConvertersCreatedForTesting() == 0);
   CHECK(Projects(ground, 1, 10, 20, {40, 30, 110}));
   double latitude = 0;
   double longitude = 0;
   CHECK(ground.Unproject(1, 40, 30, &latitude, &longitude));
   CHECK(latitude == 10 && longitude == 20);
-  CHECK(ground.ProjectionsCreatedForTesting() == 1);
+  CHECK(ground.ConvertersCreatedForTesting() == 1);
   CHECK((Fake().maps == std::vector<mln_map>{kMap}));
 }
 
@@ -70,9 +71,9 @@ TEST(FrameGroundKnowsOnlyTheKeptFrames) {
     CHECK(ground.Project(frame, 0, 0, &point));
   }
   CHECK(Fake().released.empty());
-  // The next frame takes the place of the first and releases its projection.
+  // The next frame takes the place of the first and disposes its converter.
   ground.Record(kMap, FrameGround::kFrames + 1, {});
-  CHECK((Fake().released == std::vector<mln_map_projection>{1}));
+  CHECK((Fake().released == std::vector<mln_view_converter>{1}));
   CHECK(!ground.Project(1, 0, 0, &point));
   CHECK(ground.Project(FrameGround::kFrames + 1, 0, 0, &point));
 }
@@ -106,7 +107,7 @@ TEST(FrameGroundKeepsTheDisplayedFrame) {
   CHECK(Fake().released.size() == Fake().maps.size());
 }
 
-TEST(FrameGroundFailsWhenTheProjectionFails) {
+TEST(FrameGroundFailsWhenTheConverterFails) {
   fake_projection::Reset();
   FrameGround ground;
   ground.Record(kMap, 1, {});
@@ -117,11 +118,11 @@ TEST(FrameGroundFailsWhenTheProjectionFails) {
   CHECK(!ground.Project(1, 0, 0, &point));
   CHECK(!ground.Unproject(1, 0, 0, &latitude, &longitude));
   Fake().create = MLN_STATUS_OK;
-  Fake().pixel_for_lat_lng = MLN_STATUS_INVALID_ARGUMENT;
+  Fake().pixels_for_lat_lngs = MLN_STATUS_INVALID_ARGUMENT;
   CHECK(!ground.Project(1, 0, 0, &point));
-  Fake().lat_lng_for_pixel = MLN_STATUS_INVALID_ARGUMENT;
+  Fake().lat_lngs_for_pixels = MLN_STATUS_INVALID_ARGUMENT;
   CHECK(!ground.Unproject(1, 0, 0, &latitude, &longitude));
-  CHECK(ground.ProjectionsCreatedForTesting() == 1);
+  CHECK(ground.ConvertersCreatedForTesting() == 1);
 }
 
 TEST(FrameGroundElevationIsZeroWithoutTerrain) {
@@ -130,9 +131,16 @@ TEST(FrameGroundElevationIsZeroWithoutTerrain) {
   ground.Record(kMap, 1, {});
   Fake().has_elevation = false;
   CHECK(Projects(ground, 1, 10, 20, {40, 30, 0}));
-  Fake().has_elevation = true;
-  Fake().terrain_elevation = MLN_STATUS_NATIVE_ERROR;
-  CHECK(Projects(ground, 1, 10, 20, {40, 30, 0}));
+}
+
+TEST(FrameGroundUnprojectsToWrappedLongitudes) {
+  fake_projection::Reset();
+  FrameGround ground;
+  ground.Record(kMap, 1, {});
+  double latitude = 0;
+  double longitude = 0;
+  CHECK(ground.Unproject(1, 2 * 190, 30, &latitude, &longitude));
+  CHECK(latitude == 10 && longitude == -170);
 }
 
 TEST(FrameGroundComputesMarkerPositionsOfEachFrame) {
@@ -165,7 +173,7 @@ TEST(FrameGroundComputesMarkerPositionsOfEachFrame) {
   CHECK(!Positions(ground, 1, 1).empty());
 }
 
-TEST(FrameGroundHasNoMarkerPositionsWhenTheProjectionFails) {
+TEST(FrameGroundHasNoMarkerPositionsWhenTheConverterFails) {
   fake_projection::Reset();
   FrameGround ground;
   const double markers[] = {10, 20};
@@ -179,7 +187,7 @@ TEST(FrameGroundHasNoMarkerPositionsWhenTheProjectionFails) {
   CHECK(Positions(ground, 2, 1).empty());
 }
 
-TEST(FrameGroundReleasesItsProjections) {
+TEST(FrameGroundDisposesItsConverters) {
   fake_projection::Reset();
   {
     FrameGround ground;
@@ -189,23 +197,23 @@ TEST(FrameGroundReleasesItsProjections) {
     CHECK(ground.Project(1, 0, 0, &point));
     CHECK(ground.Project(2, 0, 0, &point));
     ground.Clear();
-    CHECK((Fake().released == std::vector<mln_map_projection>{1, 2}));
+    CHECK((Fake().released == std::vector<mln_view_converter>{1, 2}));
     CHECK(!ground.Project(1, 0, 0, &point));
     ground.Record(kMap, 3, {});
     CHECK(ground.Project(3, 0, 0, &point));
   }
-  CHECK((Fake().released == std::vector<mln_map_projection>{1, 2, 3}));
+  CHECK((Fake().released == std::vector<mln_view_converter>{1, 2, 3}));
 }
 
-mln_map_view ViewOf(mln_projection_type from, mln_projection_type to) {
+mln_map_view ViewOf(const char* from, const char* to) {
   mln_map_view view{};
-  view.projection.from = from;
-  view.projection.to = to;
+  std::strncpy(view.projection.from, from, sizeof(view.projection.from) - 1);
+  std::strncpy(view.projection.to, to, sizeof(view.projection.to) - 1);
   return view;
 }
 
-const mln_map_view kGlobe = ViewOf(MLN_PROJECTION_TYPE_VERTICAL_PERSPECTIVE,
-                                   MLN_PROJECTION_TYPE_VERTICAL_PERSPECTIVE);
+const mln_map_view kGlobe =
+    ViewOf("vertical-perspective", "vertical-perspective");
 
 TEST(FrameGroundHidesCoordinatesThatTheGlobeHides) {
   fake_projection::Reset();
@@ -232,22 +240,22 @@ TEST(FrameGroundAsksForOcclusionOnlyOnAGlobe) {
   ground.Record(kMap, 1, {});
   CHECK((Positions(ground, 1, 1) == std::vector<double>{40, -30, 90}));
   CHECK(Projects(ground, 1, -10, 20, {40, -30, 90}));
+  ground.Record(kMap, 4, ViewOf("mercator", "mercator"));
+  CHECK((Positions(ground, 4, 1) == std::vector<double>{40, -30, 90}));
   CHECK(Fake().occlusion_queries == 0);
   // A frame that blends a globe into Mercator draws a globe.
-  ground.Record(kMap, 2, ViewOf(MLN_PROJECTION_TYPE_GLOBE,
-                                MLN_PROJECTION_TYPE_MERCATOR));
+  ground.Record(kMap, 2, ViewOf("vertical-perspective", "mercator"));
   CHECK(std::isnan(Positions(ground, 2, 1)[0]));
-  ground.Record(kMap, 3, ViewOf(MLN_PROJECTION_TYPE_MERCATOR,
-                                MLN_PROJECTION_TYPE_GLOBE));
+  ground.Record(kMap, 3, ViewOf("mercator", "vertical-perspective"));
   CHECK(std::isnan(Positions(ground, 3, 1)[0]));
 }
 
-TEST(FrameGroundFailsWhenTheOcclusionQueryFails) {
+TEST(FrameGroundFailsWhenTheLocationQueryFails) {
   fake_projection::Reset();
   FrameGround ground;
   const double markers[] = {10, 20, 11, 21};
   ground.SetMarkers(1, markers, 2);
-  Fake().location_occluded = MLN_STATUS_NATIVE_ERROR;
+  Fake().location_info = MLN_STATUS_NATIVE_ERROR;
   ground.Record(kMap, 1, kGlobe);
   CHECK(Positions(ground, 1, 1).empty());
   GroundPoint point;
@@ -266,9 +274,9 @@ TEST(FrameGroundGivesNoCoordinateOutsideTheGlobe) {
   // Within 1 logical pixel of the edge, the position is on the globe.
   CHECK(ground.Unproject(1, 50.9, 30, &latitude, &longitude));
   CHECK(!ground.Unproject(1, 51.1, 30, &latitude, &longitude));
-  Fake().pixel_for_lat_lng = MLN_STATUS_INVALID_ARGUMENT;
+  Fake().pixels_for_lat_lngs = MLN_STATUS_INVALID_ARGUMENT;
   CHECK(!ground.Unproject(1, 40, 30, &latitude, &longitude));
-  Fake().pixel_for_lat_lng = MLN_STATUS_OK;
+  Fake().pixels_for_lat_lngs = MLN_STATUS_OK;
   // Mercator has no edge to check.
   ground.Record(kMap, 2, {});
   CHECK(ground.Unproject(2, 60, 30, &latitude, &longitude));

@@ -170,6 +170,9 @@ TEST(GestureOptionsAreTranslated) {
   CHECK(axes.bearing.enabled && axes.bearing.snaps);
   CHECK((axes.bearing.fields & MLN_GESTURE_AXIS_OPTION_SNAPS) != 0);
   CHECK((axes.zoom.fields & MLN_GESTURE_AXIS_OPTION_SNAPS) == 0);
+  CHECK(axes.bearing.detents);
+  CHECK((axes.bearing.fields & MLN_GESTURE_AXIS_OPTION_DETENTS) != 0);
+  CHECK((axes.zoom.fields & MLN_GESTURE_AXIS_OPTION_DETENTS) == 0);
   CHECK(axes.pitch.enabled);
   CHECK(out.gestures.double_tap.enabled &&
         out.gestures.double_tap.zoom_levels == 1);
@@ -186,6 +189,9 @@ TEST(CurveMomentumHasNoHalfLife) {
   CHECK(out.axes.pan.momentum.fields == MLN_MOMENTUM_DECAY_MODEL);
   CHECK(out.axes.pitch.momentum.half_life_ms == 0);
   CHECK(!out.axes.pan.glides && !out.axes.bearing.snaps);
+  // Without the field's bit, MapLibre's default would turn the resistance on.
+  CHECK(!out.axes.bearing.detents);
+  CHECK((out.axes.bearing.fields & MLN_GESTURE_AXIS_OPTION_DETENTS) != 0);
 }
 
 map_texture_gesture_input Input(int32_t type) {
@@ -246,6 +252,8 @@ TEST(EachGestureInputTypeIsTranslated) {
   mln_gesture_input confirm =
       GestureInputOf(Input(MLN_GESTURE_INPUT_CONFIRM_TAP));
   CHECK(confirm.type == MLN_GESTURE_INPUT_CONFIRM_TAP);
+  CHECK(GestureInputOf(Input(MLN_GESTURE_INPUT_TICK)).type ==
+        MLN_GESTURE_INPUT_TICK);
   // A type that the FFI doesn't define is passed on for it to reject.
   mln_gesture_input unknown = GestureInputOf(Input(99));
   CHECK(unknown.type == 99 && unknown.data.pointer_down.id == 0);
@@ -268,7 +276,8 @@ TEST(GestureResultIsFlattened) {
   result.box_zoom = {{1, 2}, {3, 4}};
   result.event_count = 2;
   result.events[0].type = MLN_GESTURE_EVENT_NOTCH;
-  result.events[0].data.notch = {MLN_GESTURE_AXIS_BEARING, 7, 90};
+  result.events[0].data.notch = {MLN_GESTURE_AXIS_BEARING, 7, 90,
+                                    MLN_GESTURE_NOTCH_SOURCE_ACTIVE};
   result.events[1].type = MLN_GESTURE_EVENT_DOUBLE_TAP;
   result.events[1].data.double_tap = {4, {5, 6}};
   map_texture_gesture_result out;

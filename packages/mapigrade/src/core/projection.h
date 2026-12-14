@@ -32,7 +32,7 @@ struct ScreenBox {
 };
 
 // The camera and logical viewport size that a frame was rendered with, and
-// the matrix of its mln_frame_projection, column-major.
+// the matrix of its mln_frame_transform, column-major.
 struct RenderedView {
   Camera camera;
   double width = 0;
@@ -88,7 +88,7 @@ inline ScreenBox ScreenBounds(const Camera& camera, double width,
 }
 
 // The logical position at which a frame with the column-major clip matrix
-// `matrix` (mln_frame_projection.matrix) in a viewport of logical size
+// `matrix` (mln_frame_transform.matrix) in a viewport of logical size
 // `width` x `height` draws `world` at altitude 0, in the copy of the world
 // nearest the Web Mercator x `center_x`. Nothing for a point behind the
 // camera.

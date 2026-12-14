@@ -295,7 +295,7 @@ class MetalRenderTarget : public BufferRenderTarget {
     current_.Release();
     prepared_.Release();
     if (fallback_ != nullptr) CVPixelBufferRelease(fallback_);
-    if (gpu_device_ != MLN_HANDLE_NULL) mln_gpu_device_release(gpu_device_);
+    ReleaseDevice();
   }
 
   int slot_count() const override { return kBufferCount; }
@@ -380,8 +380,7 @@ class MetalRenderTarget : public BufferRenderTarget {
   // ring slot n is display slot n. Otherwise the ring is the one render
   // texture.
   mln_status Attach(mln_map map, const TargetSize& size,
-                    const mln_render_session_attach_options& options,
-                    mln_render_session* out_session,
+                    const mln_render_attach_options& options,
                     const AsyncCall& call) override {
     if (gpu_device_ == MLN_HANDLE_NULL) {
       mln_gpu_device_descriptor device{};
@@ -395,36 +394,43 @@ class MetalRenderTarget : public BufferRenderTarget {
     }
     Ring ring{};
     mln_render_target target = Target(size, &ring);
-    return mln_map_attach(map, &target, gpu_device_, &options, out_session,
-                          call.completion, call.diagnostic);
+    return mln_map_attach_target(map, &target, gpu_device_, &options,
+                                 call.completion, call.diagnostic);
   }
 
   // The replacement completes with the sync to wait for before the textures
   // that the new ring doesn't have are reused. The textures aren't reused,
   // and each frame's producer sync is MLN_GPU_SYNC_CPU_COMPLETE.
-  mln_status SetTarget(mln_render_session session, const TargetSize& size,
+  mln_status SetTarget(mln_map map, const TargetSize& size,
                        const AsyncCall& call) override {
     Ring ring{};
     mln_render_target target = Target(size, &ring);
-    return mln_render_session_set_target(session, &target, call.completion,
-                                         call.diagnostic);
+    return mln_map_set_target(map, &target, call.completion, call.diagnostic);
+  }
+
+  void ReleaseDevice() override {
+    if (gpu_device_ == MLN_HANDLE_NULL) return;
+    mln_handle_dispose(gpu_device_, nullptr);
+    gpu_device_ = MLN_HANDLE_NULL;
   }
 
   bool RendersIntoBuffers() const override { return renders_into_buffers_; }
 
   int FrameSlot(mln_acquired_frame frame, bool* out_current) override {
-    mln_metal_texture_frame metal{};
-    metal.size = sizeof(metal);
+    mln_acquired_frame_texture texture{};
+    texture.size = sizeof(texture);
     mln_acquired_frame_info info{};
     info.size = sizeof(info);
-    if (mln_acquired_frame_get_metal_texture(frame, &metal, nullptr) !=
-            MLN_STATUS_OK ||
+    if (mln_acquired_frame_get_texture(frame,
+                                       MLN_ACQUIRED_FRAME_TEXTURE_KIND_METAL,
+                                       &texture, nullptr) != MLN_STATUS_OK ||
         mln_acquired_frame_get_info(frame, &info, nullptr) != MLN_STATUS_OK ||
         info.slot >= kBufferCount) {
       return -1;
     }
     *out_current =
-        metal.texture == (__bridge void*)current_.textures[info.slot];
+        texture.data.metal.texture ==
+        (__bridge void*)current_.textures[info.slot];
     return static_cast<int>(info.slot);
   }
 
@@ -481,8 +487,7 @@ class MetalRenderTarget : public BufferRenderTarget {
     }
     current_.Release();
     prepared_.Release();
-    if (gpu_device_ != MLN_HANDLE_NULL) mln_gpu_device_release(gpu_device_);
-    gpu_device_ = MLN_HANDLE_NULL;
+    ReleaseDevice();
   }
 
   void Unregister() override {
@@ -547,7 +552,7 @@ class MetalRenderTarget : public BufferRenderTarget {
   }
 
  private:
-  using Ring = std::array<mln_metal_borrowed_texture, kBufferCount>;
+  using Ring = std::array<void*, kBufferCount>;
 
   std::vector<int64_t> RegisteredIds() const {
     std::lock_guard lock(slots_mutex_);
@@ -591,11 +596,11 @@ class MetalRenderTarget : public BufferRenderTarget {
     textures.physical_height = size.physical_height;
     if (renders_into_buffers_) {
       for (int i = 0; i < kBufferCount; ++i) {
-        (*ring)[i].texture = (__bridge void*)current_.textures[i];
+        (*ring)[i] = (__bridge void*)current_.textures[i];
       }
       textures.texture_count = kBufferCount;
     } else {
-      (*ring)[0].texture = (__bridge void*)current_.render_texture;
+      (*ring)[0] = (__bridge void*)current_.render_texture;
       textures.texture_count = 1;
     }
     textures.textures = ring->data();
@@ -611,7 +616,8 @@ class MetalRenderTarget : public BufferRenderTarget {
   const bool renders_into_buffers_;
   id<MTLDevice> device_;
   id<MTLCommandQueue> queue_;
-  // Wraps device_ and queue_; made at the first attachment.
+  // Wraps device_ and queue_; made at the first attachment and after
+  // ReleaseDevice().
   mln_gpu_device gpu_device_ = MLN_HANDLE_NULL;
   NSObject<FlutterTextureRegistry>* registry_;
   // The slots' textures and their ids, which the platform thread replaces at

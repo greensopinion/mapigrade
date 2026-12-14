@@ -70,6 +70,32 @@ void main() {
     map.dispose();
   });
 
+  testWidgets('the first matching rule applies', (tester) async {
+    requests.clear();
+    final map = await createMap(
+      tester,
+      httpHeaders: [
+        (url: 'http://127.0.0.1:*/tiles/**', headers: {'X-Access-Key': 'k1'}),
+        (url: 'http://127.0.0.1:*/*.png', headers: {'X-Access-Key': 'k2'}),
+        (url: '**/tiles/**', headers: {'X-Access-Key': 'k3'}),
+      ],
+    );
+    map.loadStyleUrl('$server/style.json');
+    await pumpUntil(
+      tester,
+      () => requests.any((r) => '${r['path']}'.startsWith('/tiles/')),
+      reason: 'a tile request',
+    );
+    for (final request in requests) {
+      expect(
+        request['key'],
+        request['path'] == '/style.json' ? isNull : 'k1',
+        reason: '${request['path']}',
+      );
+    }
+    map.dispose();
+  });
+
   group('asset URLs', () {
     setUp(() {
       assetBaseOverride = Uri.base.resolve('/web/fixtures/').toString();

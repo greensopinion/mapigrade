@@ -60,7 +60,7 @@ inline int64_t DisplayClockUs() {
 #endif
 }
 
-// Where a frame drew the map: the FFI's mln_frame_projection, which the C API
+// Where a frame drew the map: the FFI's mln_frame_transform, which the C API
 // documents. `matrix` contains its columns x, y, z and w in order.
 struct FrameProjection {
   std::array<double, 16> matrix{};

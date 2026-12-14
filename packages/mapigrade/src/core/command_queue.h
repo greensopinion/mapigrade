@@ -54,7 +54,7 @@ struct Camera {
   bool operator==(const Camera&) const = default;
 };
 
-// The limits of a map that owns its camera; mln_bound_options.
+// The limits of a map that owns its camera, as in mln_map_options.
 struct CameraLimits {
   double min_zoom = 0;
   double max_zoom = 25.5;

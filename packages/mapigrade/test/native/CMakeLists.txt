@@ -73,9 +73,12 @@ add_executable(core_tests
   core/frame_stats_test.cpp
   core/map_registry_test.cpp
   core/image_slots_test.cpp
+  core/url_pattern_test.cpp
   core/window_swap_test.cpp
   core/fake_projection.cpp)
 target_include_directories(core_tests PRIVATE ${CORE_DIR})
+target_compile_definitions(core_tests PRIVATE
+  URL_PATTERN_CASES="${CMAKE_CURRENT_SOURCE_DIR}/../url_pattern_cases.txt")
 target_compile_options(core_tests PRIVATE -Wall -Wextra -Werror
                        -F${FFI_FRAMEWORK_DIR})
 

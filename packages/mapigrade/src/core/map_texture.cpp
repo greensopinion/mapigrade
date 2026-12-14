@@ -1,6 +1,7 @@
 #include "map_texture.h"
 
 #include "event_trace.h"
+#include "url_pattern.h"
 
 #if defined(__ANDROID__)
 #include <android/log.h>
@@ -226,41 +227,55 @@ std::string_view ViewOf(const mln_buffer_view& view) {
   return {static_cast<const char*>(view.data), view.size};
 }
 
-// The FFI's form of header rules: the rules, which point into `headers` and
-// into the strings of the HttpHeaderRules they were made from.
-struct FlatHeaderRules {
-  std::vector<mln_http_header> headers;
-  std::vector<mln_http_header_rule> rules;
+// The resource transform that adds the headers of the first matching rule to
+// each request. It owns its rules, because the runtime can call it until it
+// releases the registration.
+struct HeaderTransform {
+  std::vector<HttpHeaderRule> rules;
 
-  FlatHeaderRules() = default;
-  FlatHeaderRules(FlatHeaderRules&&) = default;
-  FlatHeaderRules(const FlatHeaderRules&) = delete;
-  FlatHeaderRules& operator=(const FlatHeaderRules&) = delete;
+  static void OnRequest(void* user_data, mln_resource_kind, mln_buffer_view url,
+                        mln_resource_transform_request request) {
+    const auto& rules = static_cast<HeaderTransform*>(user_data)->rules;
+    auto rule = std::find_if(rules.begin(), rules.end(), [&](const auto& r) {
+      return MatchesUrlPattern(r.url, ViewOf(url));
+    });
+    if (rule == rules.end()) {
+      mln_resource_transform_request_complete(request, nullptr, nullptr);
+      return;
+    }
+    std::vector<mln_http_header> headers;
+    for (const auto& [name, value] : rule->headers) {
+      headers.push_back({View(name), View(value)});
+    }
+    mln_resource_transform_response response{};
+    response.size = sizeof(response);
+    response.headers = headers.data();
+    response.header_count = headers.size();
+    mln_resource_transform_request_complete(request, &response, nullptr);
+  }
+
+  static void Release(void* user_data) {
+    delete static_cast<HeaderTransform*>(user_data);
+  }
 };
 
-// Rules that apply the headers of `rules` to every resource whose URL matches
-// the rule's glob.
-FlatHeaderRules FlattenHeaderRules(const std::vector<HttpHeaderRule>& rules) {
-  FlatHeaderRules flat;
-  for (const auto& rule : rules) {
-    for (const auto& [name, value] : rule.headers) {
-      flat.headers.push_back({View(name), View(value)});
-    }
+mln_json_document JsonDocument(mln_json_document_kind kind,
+                               const std::string& url_or_text) {
+  mln_json_document document{};
+  document.size = sizeof(document);
+  document.kind = kind;
+  if (kind == MLN_JSON_DOCUMENT_KIND_URL) {
+    document.data.url = View(url_or_text);
+  } else {
+    document.data.text = View(url_or_text);
   }
-  size_t first_header = 0;
-  for (const auto& rule : rules) {
-    mln_http_header_rule transform_rule{};
-    transform_rule.size = sizeof(transform_rule);
-    transform_rule.kinds = MLN_RESOURCE_KIND_FLAG_ALL;
-    transform_rule.flags = MLN_URL_MATCH_GLOB;
-    transform_rule.url = View(rule.url);
-    transform_rule.headers =
-        rule.headers.empty() ? nullptr : flat.headers.data() + first_header;
-    transform_rule.header_count = rule.headers.size();
-    flat.rules.push_back(transform_rule);
-    first_header += rule.headers.size();
-  }
-  return flat;
+  return document;
+}
+
+// The sources in the result of a successful mln_map_list_style_sources().
+std::vector<StyleSource> ListedSources(const mln_completion_result& result) {
+  return StyleSourcesOf(
+      ViewOf(*static_cast<const mln_buffer_view*>(result.value)));
 }
 
 std::string StatusMessage(const char* what, mln_status status,
@@ -562,12 +577,16 @@ mln_status MapTexture::GestureTick(double time_ms,
                                    mln_gesture_result* out_result) {
   std::lock_guard lock(recognizer_mutex_);
   if (recognizer_ == MLN_HANDLE_NULL) return MLN_STATUS_INVALID_STATE;
-  return mln_gesture_recognizer_tick(recognizer_, time_ms, out_result, nullptr);
+  mln_gesture_input tick{};
+  tick.size = sizeof(tick);
+  tick.type = MLN_GESTURE_INPUT_TICK;
+  return mln_gesture_recognizer_handle(recognizer_, &tick, time_ms, out_result,
+                                       nullptr);
 }
 
 namespace {
 
-FrameProjection ProjectionOf(const mln_frame_projection& projection) {
+FrameProjection ProjectionOf(const mln_frame_transform& projection) {
   FrameProjection out;
   const mln_vec4* columns[] = {&projection.matrix.x, &projection.matrix.y,
                                &projection.matrix.z, &projection.matrix.w};
@@ -714,12 +733,12 @@ void MapTexture::RunTargetTask(TargetTask task, bool wait) {
           // A replacement of the target doesn't end an outstanding demand,
           // which would otherwise render into the replacement, such as the
           // surface that a removed window is parked on.
-          if (session_ != MLN_HANDLE_NULL && demand_.outstanding) {
+          if (attached_ && demand_.outstanding) {
             int64_t start = NowNs();
             EndDemands();
             DrainFrameResults(start, NowNs() - start);
           }
-          task(session_, size_);
+          task(attached_, size_);
           // A task replaces or removes the surface, so the images of frames
           // queued on the previous one may never arrive; their slots are
           // freed, and the pending render no longer waits for them.
@@ -747,7 +766,7 @@ void MapTexture::Dispose() {
   {
     std::lock_guard lock(recognizer_mutex_);
     if (recognizer_ != MLN_HANDLE_NULL) {
-      mln_gesture_recognizer_release(recognizer_);
+      mln_handle_dispose(recognizer_, nullptr);
       recognizer_ = MLN_HANDLE_NULL;
     }
   }
@@ -908,15 +927,16 @@ std::optional<ScreenPoint> MapTexture::ProjectForTesting(double latitude,
     map = rendered_map_;
   }
   if (!view) return std::nullopt;
-  mln_map_projection projection = MLN_HANDLE_NULL;
-  if (mln_map_projection_create(map, &*view, &projection, nullptr) !=
+  mln_view_converter converter = MLN_HANDLE_NULL;
+  if (mln_view_converter_create(map, &*view, &converter, nullptr) !=
       MLN_STATUS_OK) {
     return std::nullopt;
   }
+  mln_lat_lng coordinate{latitude, longitude};
   mln_screen_point point{};
-  mln_status status = mln_map_projection_pixel_for_lat_lng(
-      projection, {latitude, longitude}, &point, nullptr);
-  mln_map_projection_release(projection);
+  mln_status status = mln_view_converter_pixels_for_lat_lngs(
+      converter, &coordinate, 1, &point, nullptr);
+  mln_handle_dispose(converter, nullptr);
   if (status != MLN_STATUS_OK) return std::nullopt;
   return ScreenPoint{point.x, point.y};
 }
@@ -954,7 +974,7 @@ void MapTexture::Run() {
 // The map thread arms one frame demand at a time. The demand waits for the
 // map's next update, so a slot is taken for it as soon as one may be rendered.
 bool MapTexture::RenderWanted() {
-  if (demand_.outstanding || session_ == MLN_HANDLE_NULL || gate_.paused()) {
+  if (demand_.outstanding || !attached_ || gate_.paused()) {
     return false;
   }
   if (auto* surface = target_->AsSurfaceTarget()) {
@@ -1113,6 +1133,32 @@ void MapTexture::MaybeNotifyAfterResize() {
   target_->AsBufferTarget()->FrameAvailable();
 }
 
+namespace {
+
+mln_map_options EmptyMapOptions() {
+  mln_map_options options{};
+  options.size = sizeof(options);
+  return options;
+}
+
+mln_map_options LimitOptions(const CameraLimits& limits) {
+  mln_map_options options = EmptyMapOptions();
+  options.fields = MLN_MAP_OPTION_MIN_ZOOM | MLN_MAP_OPTION_MAX_ZOOM |
+                   MLN_MAP_OPTION_MIN_PITCH | MLN_MAP_OPTION_MAX_PITCH;
+  options.fields |=
+      limits.has_bounds ? MLN_MAP_OPTION_BOUNDS : MLN_MAP_OPTION_UNBOUNDED;
+  options.min_zoom = limits.min_zoom;
+  options.max_zoom = limits.max_zoom;
+  options.min_pitch = limits.min_pitch;
+  // The same at every zoom (design D483 of the adopt-ffi-0-202612-3 change).
+  options.max_pitch.kind = MLN_PITCH_LIMIT_KIND_FIXED;
+  options.max_pitch.data.fixed = limits.max_pitch;
+  options.bounds = {{limits.south, limits.west}, {limits.north, limits.east}};
+  return options;
+}
+
+}  // namespace
+
 bool MapTexture::Init() {
   TraceStart("paths");
   std::string cache_path = PlatformCachePath();
@@ -1162,33 +1208,34 @@ bool MapTexture::Init() {
         });
   }
 
-  // Before the map, so that style requests carry the headers. The runtime
-  // applies the rules in native code; the call copies them.
+  // Before the map, so that style requests carry the headers.
   if (!header_rules_.empty()) {
-    FlatHeaderRules flat = FlattenHeaderRules(header_rules_);
-    mln_http_header_transform transform{};
+    auto* rules = new HeaderTransform{header_rules_};
+    mln_resource_transform transform{};
     transform.size = sizeof(transform);
-    transform.rules = flat.rules.data();
-    transform.rule_count = flat.rules.size();
-    if (SubmitOrReport("mln_runtime_set_http_header_transform",
-                       ReportingCompletion("mln_runtime_set_http_header_transform"),
+    transform.callback = &HeaderTransform::OnRequest;
+    transform.user_data = rules;
+    transform.release_user_data = &HeaderTransform::Release;
+    if (SubmitOrReport("mln_runtime_set_resource_transform",
+                       ReportingCompletion("mln_runtime_set_resource_transform"),
                        [&](AsyncCall call) {
-                         return mln_runtime_set_http_header_transform(
+                         return mln_runtime_set_resource_transform(
                              runtime_, &transform, call.completion,
                              call.diagnostic);
                        },
                        Report::kInitError) != MLN_STATUS_OK) {
+      HeaderTransform::Release(rules);
       return false;
     }
   }
 
-  mln_map_options map_options{};
+  mln_map_create_options map_options{};
   map_options.size = sizeof(map_options);
   map_options.initial_extent.width = 256;
   map_options.initial_extent.height = 256;
   map_options.initial_extent.scale_factor = initial_pixel_ratio_;
   // Without the field bit, the map queues every event type.
-  map_options.fields = MLN_MAP_OPTION_EVENT_MASK;
+  map_options.fields = MLN_MAP_CREATE_OPTION_EVENT_MASK;
   map_options.event_mask = owns_camera() ? kOwnedCameraEventMask : kMapEventMask;
   // An accepted creation writes the map before it completes; Teardown()
   // releases it whether or not creation succeeds.
@@ -1198,25 +1245,22 @@ bool MapTexture::Init() {
       })) {
     return false;
   }
+  mln_map_options options = owns_camera() ? LimitOptions(owned_camera_->limits)
+                                          : EmptyMapOptions();
+  // MapLibre's default locks the bearing to 0 at low zoom (design D482 of the
+  // adopt-ffi-0-202612-3 change).
+  options.fields |= MLN_MAP_OPTION_BEARING_LIMIT;
+  options.bearing_limit.kind = MLN_BEARING_LIMIT_KIND_FREE;
+  if (!AwaitInit("mln_map_set_options", 5'000'000'000, [&](AsyncCall call) {
+        return mln_map_set_options(map_, &options, call.completion,
+                                   call.diagnostic);
+      })) {
+    return false;
+  }
   return !owns_camera() || ApplyOwnedCamera();
 }
 
 namespace {
-
-mln_bound_options BoundOptions(const CameraLimits& limits) {
-  mln_bound_options options{};
-  options.size = sizeof(options);
-  options.fields = MLN_BOUND_OPTION_MIN_ZOOM | MLN_BOUND_OPTION_MAX_ZOOM |
-                   MLN_BOUND_OPTION_MIN_PITCH | MLN_BOUND_OPTION_MAX_PITCH;
-  options.fields |=
-      limits.has_bounds ? MLN_BOUND_OPTION_BOUNDS : MLN_BOUND_OPTION_UNBOUNDED;
-  options.min_zoom = limits.min_zoom;
-  options.max_zoom = limits.max_zoom;
-  options.min_pitch = limits.min_pitch;
-  options.max_pitch = limits.max_pitch;
-  options.bounds = {{limits.south, limits.west}, {limits.north, limits.east}};
-  return options;
-}
 
 mln_camera_options CameraOptionsOf(const Camera& camera, uint32_t fields) {
   mln_camera_options options{};
@@ -1256,13 +1300,6 @@ struct TransitionEnd {
 
 bool MapTexture::ApplyOwnedCamera() {
   const OwnedCamera& start = *owned_camera_;
-  mln_bound_options bounds = BoundOptions(start.limits);
-  if (!AwaitInit("mln_map_set_bounds", 5'000'000'000, [&](AsyncCall call) {
-        return mln_map_set_bounds(map_, &bounds, call.completion,
-                                  call.diagnostic);
-      })) {
-    return false;
-  }
   if (start.fields == 0) return true;
   mln_camera_update update{};
   update.size = sizeof(update);
@@ -1278,18 +1315,19 @@ void MapTexture::ApplyCameraCommand(const CameraCommand& command) {
   mln_diagnostic diagnostic = NewDiagnostic();
   if (command.type == CameraCommand::Type::kCancel) {
     mln_status status =
-        mln_map_cancel_camera_transitions(map_, nullptr, &diagnostic);
+        mln_map_cancel_camera_transitions(map_, nullptr, nullptr, &diagnostic);
     if (status != MLN_STATUS_OK) {
       ReportStatus("mln_map_cancel_camera_transitions", status, &diagnostic);
     }
     return;
   }
   if (command.type == CameraCommand::Type::kLimits) {
-    mln_bound_options bounds = BoundOptions(command.limits);
-    SubmitOrReport("mln_map_set_bounds", ReportingCompletion("mln_map_set_bounds"),
+    mln_map_options options = LimitOptions(command.limits);
+    SubmitOrReport("mln_map_set_options",
+                   ReportingCompletion("mln_map_set_options"),
                    [&](AsyncCall call) {
-                     return mln_map_set_bounds(map_, &bounds, call.completion,
-                                               call.diagnostic);
+                     return mln_map_set_options(map_, &options, call.completion,
+                                                call.diagnostic);
                    });
     return;
   }
@@ -1324,11 +1362,13 @@ void MapTexture::ApplyCameraCommand(const CameraCommand& command) {
     update.fit.bearing = command.camera.bearing;
     update.fit.pitch = command.camera.pitch;
     update.animation = animation;
-    mln_lat_lng_bounds bounds{{command.south, command.west},
-                              {command.north, command.east}};
-    what = "mln_map_fit_camera_to_lat_lng_bounds";
-    status = mln_map_fit_camera_to_lat_lng_bounds(map_, bounds, &update,
-                                                  nullptr, &diagnostic);
+    mln_camera_fit_area area{};
+    area.size = sizeof(area);
+    area.kind = MLN_CAMERA_FIT_AREA_KIND_BOUNDS;
+    area.data.bounds = {{command.south, command.west},
+                        {command.north, command.east}};
+    what = "mln_map_fit_camera";
+    status = mln_map_fit_camera(map_, &area, &update, nullptr, &diagnostic);
   }
   if (status != MLN_STATUS_OK) {
     // A refused command gives the end handler's user data back.
@@ -1371,7 +1411,7 @@ void MapTexture::ServiceUntil(const std::function<bool()>& done,
   auto deadline = std::chrono::steady_clock::now() +
                   std::chrono::milliseconds(timeout_ms);
   while (!done()) {
-    if (session_ != MLN_HANDLE_NULL) {
+    if (attached_) {
       // Any service call can render the armed demand's frame, for example
       // after a replacement resumes a demand that waits for an update, so a
       // surface target gets the frame's id before this one too.
@@ -1380,7 +1420,7 @@ void MapTexture::ServiceUntil(const std::function<bool()>& done,
         surface->WillRender(next_frame_id_);
       }
       mln_status status =
-          mln_render_session_service_driver_work(session_, nullptr);
+          mln_map_service_driver_work(map_, nullptr);
       if (status != MLN_STATUS_OK && status != MLN_STATUS_BUSY) break;
     }
     if (done() || std::chrono::steady_clock::now() >= deadline) break;
@@ -1392,43 +1432,49 @@ void MapTexture::ServiceUntil(const std::function<bool()>& done,
 // The session stops using the target's graphics objects only when a detach
 // completes successfully, so every other outcome ends through
 // AbandonSession() (designs D333 and D334 of the
-// service-session-after-abandon change). A failed session refuses the detach.
+// service-session-after-abandon change).
 void MapTexture::DetachSession() {
-  if (session_ == MLN_HANDLE_NULL) return;
+  if (!attached_) return;
   ReleaseSessionFrames();
+  // The map reports the failure only until the detach.
+  bool device_lost = TargetLost();
+  if (DetachTarget()) {
+    FinishSession();
+  } else {
+    AbandonSession();
+  }
+  if (device_lost) target_->ReleaseDevice();
+}
+
+bool MapTexture::DetachTarget() {
   auto detached = std::make_shared<Waiter>();
   mln_completion detach_done = Waiter::For(detached);
-  if (mln_render_session_detach(session_, &detach_done, nullptr) !=
-      MLN_STATUS_OK) {
+  if (mln_map_detach_target(map_, &detach_done, nullptr) != MLN_STATUS_OK) {
     Waiter::Discard(detach_done);
-    AbandonSession();
-    return;
+    return false;
   }
   // A detach that ends early abandons the session, which keeps the target's
   // OpenGL objects on Android, so a dispose doesn't end this wait.
   ServiceUntil([&] { return detached->Done(); }, AfterDispose::kContinue);
   if (!detached->Done()) {
     Emit(MAP_TEXTURE_EVENT_RENDER_ERROR, "detach didn't complete");
-    AbandonSession();
-  } else if (detached->status != MLN_STATUS_OK) {
-    // A session that lost its target is detached on purpose, so this is no
-    // error.
-    AbandonSession();
-  } else {
-    DisposeSession();
+    return false;
   }
+  // A session that lost its target is detached on purpose, so another status
+  // is no error.
+  return detached->status == MLN_STATUS_OK;
 }
 
 void MapTexture::AbandonSession() {
-  if (session_ == MLN_HANDLE_NULL) return;
+  if (!attached_) return;
   ReleaseSessionFrames();
   mln_render_abandon_result abandoned{};
   abandoned.size = sizeof(abandoned);
-  mln_render_session_abandon(session_, &abandoned, nullptr);
-  // A session abandoned on the thread that services it uses the target's
-  // graphics objects until its next service call.
-  mln_render_session_service_driver_work(session_, nullptr);
-  DisposeSession();
+  mln_map_abandon_target(map_, false, &abandoned, nullptr);
+  // A target abandoned on the thread that services it is torn down in the next
+  // service call.
+  mln_map_service_driver_work(map_, nullptr);
+  FinishSession();
 }
 
 // A detach is refused while a frame is acquired.
@@ -1437,9 +1483,18 @@ void MapTexture::ReleaseSessionFrames() {
   ReleaseHeldFrames(true);
 }
 
-void MapTexture::DisposeSession() {
-  mln_render_session_dispose(session_, nullptr);
-  session_ = MLN_HANDLE_NULL;
+void MapTexture::FinishSession() {
+  attached_ = false;
+  // The map keeps the results of the ended session, which don't apply to the
+  // next one.
+  mln_render_frame_batch batch = MLN_HANDLE_NULL;
+  mln_render_frame_batch_view view{};
+  view.size = sizeof(view);
+  if (mln_map_drain_frame_results(map_, &batch, &view, nullptr) ==
+          MLN_STATUS_OK &&
+      batch != MLN_HANDLE_NULL) {
+    mln_handle_dispose(batch, nullptr);
+  }
   if (demand_.outstanding && !demand_.stale && demand_.slot >= 0) {
     buffers_.Release(demand_.slot);
   }
@@ -1480,7 +1535,7 @@ void MapTexture::Teardown() {
       released->WaitFor(30'000'000'000);
     } else {
       Waiter::Discard(release_done);
-      mln_map_dispose(map_, nullptr);
+      mln_handle_dispose(map_, nullptr);
     }
     map_ = MLN_HANDLE_NULL;
   }
@@ -1492,7 +1547,7 @@ void MapTexture::Teardown() {
       released->WaitFor(30'000'000'000);
     } else {
       Waiter::Discard(release_done);
-      mln_runtime_dispose(runtime_, nullptr);
+      mln_handle_dispose(runtime_, nullptr);
     }
     runtime_ = MLN_HANDLE_NULL;
   }
@@ -1504,22 +1559,18 @@ void MapTexture::ApplyCommands(bool* stop) {
     switch (command.kind) {
       // Commands with a discarded completion: a style that fails to load
       // queues a loading-failed event, which carries the message.
-      case Command::Kind::kStyleUrl: {
-        mln_diagnostic diagnostic = NewDiagnostic();
-        mln_status status = mln_map_set_style_url(map_, View(command.text),
-                                                  nullptr, &diagnostic);
-        if (status != MLN_STATUS_OK) {
-          ReportStatus("mln_map_set_style_url", status, &diagnostic);
-        }
-        ++style_commands_;
-        break;
-      }
+      case Command::Kind::kStyleUrl:
       case Command::Kind::kStyleJson: {
+        mln_json_document style =
+            JsonDocument(command.kind == Command::Kind::kStyleUrl
+                             ? MLN_JSON_DOCUMENT_KIND_URL
+                             : MLN_JSON_DOCUMENT_KIND_TEXT,
+                         command.text);
         mln_diagnostic diagnostic = NewDiagnostic();
-        mln_status status = mln_map_set_style_json(map_, View(command.text),
-                                                   nullptr, &diagnostic);
+        mln_status status =
+            mln_map_set_style(map_, &style, nullptr, &diagnostic);
         if (status != MLN_STATUS_OK) {
-          ReportStatus("mln_map_set_style_json", status, &diagnostic);
+          ReportStatus("mln_map_set_style", status, &diagnostic);
         }
         ++style_commands_;
         break;
@@ -1870,12 +1921,8 @@ void MapTexture::RequestStyleLists() {
             } else if (layers) {
               style_lists_.style.layers = LayersOf(result);
             } else {
-              const auto* base = static_cast<const char*>(result.value);
-              for (size_t i = 0; i < result.value_count; ++i) {
-                const auto& info =
-                    *reinterpret_cast<const mln_style_source_info*>(
-                        base + i * result.value_size);
-                style_lists_.style.sources.emplace(ViewOf(info.id));
+              for (StyleSource& source : ListedSources(result)) {
+                style_lists_.style.sources.insert(std::move(source.id));
               }
             }
             (layers ? style_lists_.has_layers : style_lists_.has_sources) = true;
@@ -2025,8 +2072,11 @@ void MapTexture::PerformOverlayOp(const OverlayOp& op) {
     // follow (design D224).
     case OverlayOp::Kind::kSetSourceData:
       submit("mln_map_set_geo_json_source_data", false, [&](AsyncCall call) {
-        return mln_map_set_geo_json_source_data(
-            map_, View(op.id), View(*op.data), call.completion, call.diagnostic);
+        mln_json_document data =
+            JsonDocument(MLN_JSON_DOCUMENT_KIND_TEXT, *op.data);
+        return mln_map_set_geo_json_source_data(map_, View(op.id), &data,
+                                                call.completion,
+                                                call.diagnostic);
       });
       return;
     case OverlayOp::Kind::kRestoreFeatureState:
@@ -2162,7 +2212,7 @@ MapTexture::ListStyleLayersForTesting() {
 }
 
 void MapTexture::ApplyReduceMemoryUse() {
-  if (session_ == MLN_HANDLE_NULL) return;
+  if (!attached_) return;
   // This releases cached tiles and images. It is driver work, which the map
   // thread services, also while rendering is paused.
   mln_completion done = FunctionCompletion(
@@ -2171,11 +2221,9 @@ void MapTexture::ApplyReduceMemoryUse() {
           frame_stats_.Count(&map_texture_stats::memory_reductions);
         }
       });
-  SubmitOrReport("mln_render_session_reduce_memory_use", done,
-                 [&](AsyncCall call) {
-                   return mln_render_session_reduce_memory_use(
-                       session_, call.completion, call.diagnostic);
-                 });
+  SubmitOrReport("mln_map_reduce_memory_use", done, [&](AsyncCall call) {
+    return mln_map_reduce_memory_use(map_, call.completion, call.diagnostic);
+  });
 }
 
 void MapTexture::ApplyResize(const Viewport& viewport) {
@@ -2188,7 +2236,7 @@ void MapTexture::ApplyResize(const Viewport& viewport) {
     size_ = size;
     return;
   }
-  if (session_ != MLN_HANDLE_NULL &&
+  if (attached_ &&
       size.physical_width == size_.physical_width &&
       size.physical_height == size_.physical_height &&
       size.extent.scale_factor == size_.extent.scale_factor) {
@@ -2208,7 +2256,7 @@ void MapTexture::ApplyResize(const Viewport& viewport) {
     // released while their textures exist. The map thread requests no frame
     // before the replacement, so the session renders no frame into the
     // replaced set.
-    if (session_ != MLN_HANDLE_NULL && demand_.outstanding) EndDemands();
+    if (attached_ && demand_.outstanding) EndDemands();
     ReleaseHeldFrames(true);
     buffers_.WithLock([buffer_target, this](int chosen) {
       buffer_target->SwapBuffersLocked(chosen);
@@ -2221,7 +2269,7 @@ void MapTexture::ApplyResize(const Viewport& viewport) {
   }
   size_ = size;
 
-  if (session_ == MLN_HANDLE_NULL) {
+  if (!attached_) {
     attach_pending_ = true;
     EnsureSession();
   } else if (size_.extent.scale_factor != map_scale_factor_) {
@@ -2236,7 +2284,7 @@ void MapTexture::ApplyResize(const Viewport& viewport) {
 TargetReplacement MapTexture::ReplaceSessionTarget() {
   auto replaced = std::make_shared<Waiter>();
   if (SubmitOrReport("set_target", Waiter::For(replaced), [&](AsyncCall call) {
-        return target_->SetTarget(session_, size_, call);
+        return target_->SetTarget(map_, size_, call);
       }) != MLN_STATUS_OK) {
     return TargetReplacement::kRefused;
   }
@@ -2259,10 +2307,10 @@ TargetReplacement MapTexture::ReplaceSessionTarget() {
 
 void MapTexture::EndDemands() {
   auto ended = std::make_shared<Waiter>();
-  if (SubmitOrReport("mln_render_session_barrier", Waiter::For(ended),
+  if (SubmitOrReport("mln_map_render_barrier", Waiter::For(ended),
                      [&](AsyncCall call) {
-                       return mln_render_session_barrier(
-                           session_, call.completion, call.diagnostic);
+                       return mln_map_render_barrier(map_, call.completion,
+                                                     call.diagnostic);
                      }) != MLN_STATUS_OK) {
     return;
   }
@@ -2270,7 +2318,7 @@ void MapTexture::EndDemands() {
 }
 
 bool MapTexture::AttachSession() {
-  mln_render_session_attach_options options{};
+  mln_render_attach_options options{};
   options.size = sizeof(options);
   options.driver = MLN_RENDER_DRIVER_CALLER_GRAPHICS_THREAD;
   if (auto* buffer_target = target_->AsBufferTarget()) {
@@ -2282,12 +2330,11 @@ bool MapTexture::AttachSession() {
   TraceStart("attach");
   auto attached = std::make_shared<Waiter>();
   if (SubmitOrReport("attach", Waiter::For(attached), [&](AsyncCall call) {
-        mln_status status = target_->Attach(map_, size_, options, &session_, call);
-        if (status != MLN_STATUS_OK) session_ = MLN_HANDLE_NULL;
-        return status;
+        return target_->Attach(map_, size_, options, call);
       }) != MLN_STATUS_OK) {
     return false;
   }
+  attached_ = true;
   // A caller-graphics-thread session completes its attachment in driver
   // work that the map thread services.
   ServiceUntil([&] { return attached->Done(); });
@@ -2300,6 +2347,8 @@ bool MapTexture::AttachSession() {
   if (attached->status != MLN_STATUS_OK) {
     Emit(MAP_TEXTURE_EVENT_RENDER_ERROR,
          ("attach failed: " + attached->diagnostic).c_str());
+    // The map refuses another attach until the failed target is detached.
+    DetachSession();
     return false;
   }
   frame_stats_.Count(&map_texture_stats::session_attachments);
@@ -2308,7 +2357,7 @@ bool MapTexture::AttachSession() {
 }
 
 void MapTexture::EnsureSession() {
-  if (session_ != MLN_HANDLE_NULL || asleep_ || size_.physical_width == 0) {
+  if (attached_ || asleep_ || size_.physical_width == 0) {
     attach_pending_ = false;
     return;
   }
@@ -2325,8 +2374,8 @@ void MapTexture::EnsureSession() {
       Emit(MAP_TEXTURE_EVENT_RENDER_ERROR, "failed to allocate texture buffers");
       return;
     }
-    buffers_.WithLock([buffer_target, this](int) {
-      buffer_target->SwapBuffersLocked(-1);
+    buffers_.WithLock([buffer_target, this](int chosen) {
+      buffer_target->SwapBuffersLocked(chosen);
       buffers_.ResetLocked();
     });
     buffers_ready_ = true;
@@ -2398,19 +2447,26 @@ void MapTexture::ApplyWake() {
 }
 
 // A session that lost its target fails, and stays failed after a target
-// replacement, so the map thread detaches it and attaches a new one.
+// replacement, so the map thread detaches it and attaches a new one. Every
+// attachment on the lost GPU device fails too, so DetachSession() releases the
+// device (design D486 of the adopt-ffi-0-202612-3 change).
 bool MapTexture::RecoverLostTarget() {
-  if (session_ == MLN_HANDLE_NULL) return false;
-  mln_render_session_snapshot snapshot{};
-  snapshot.size = sizeof(snapshot);
-  if (mln_render_session_get_snapshot(session_, &snapshot, nullptr) !=
-          MLN_STATUS_OK ||
-      snapshot.state != MLN_RENDER_SESSION_STATE_FAILED ||
-      snapshot.failure_status != MLN_STATUS_TARGET_LOST) {
-    return false;
-  }
+  if (!attached_ || !TargetLost()) return false;
   DetachSession();
-  return AttachSession();
+  // Flutter may still display a slot that the new session renders into, so
+  // EnsureSession() replaces the buffers and keeps the displayed one.
+  buffers_ready_ = false;
+  EnsureSession();
+  return attached_;
+}
+
+bool MapTexture::TargetLost() {
+  mln_render_snapshot snapshot{};
+  snapshot.size = sizeof(snapshot);
+  return mln_map_get_render_snapshot(map_, &snapshot, nullptr) ==
+             MLN_STATUS_OK &&
+         snapshot.state == MLN_RENDER_STATE_FAILED &&
+         snapshot.failure_status == MLN_STATUS_TARGET_LOST;
 }
 
 void MapTexture::ReattachAtNewScale() {
@@ -2611,7 +2667,7 @@ void MapTexture::OnEvents(void* user_data, const mln_event_batch_view* events) {
 }
 
 void MapTexture::MaybeRender() {
-  if (demand_.outstanding || session_ == MLN_HANDLE_NULL) return;
+  if (demand_.outstanding || !attached_) return;
 
   // While paused, no demand is armed and ServiceDriver() renders nothing;
   // SetPaused(false) wakes the map thread to arm one.
@@ -2735,11 +2791,11 @@ bool MapTexture::ArmDemand(int slot, bool render_ahead) {
   demand.token = ++demand_.token;
   mln_diagnostic diagnostic = NewDiagnostic();
   mln_status status =
-      mln_render_session_demand_frame(session_, &demand, &diagnostic);
+      mln_map_demand_frame(map_, &demand, &diagnostic);
   if (status != MLN_STATUS_OK) {
     if (slot >= 0) buffers_.Release(slot);
     if (!RecoverLostTarget()) {
-      ReportStatus("mln_render_session_demand_frame", status, &diagnostic);
+      ReportStatus("mln_map_demand_frame", status, &diagnostic);
     }
     return false;
   }
@@ -2748,7 +2804,7 @@ bool MapTexture::ArmDemand(int slot, bool render_ahead) {
 }
 
 void MapTexture::ServiceDriver() {
-  if (session_ == MLN_HANDLE_NULL) return;
+  if (!attached_) return;
   // While paused, the map thread submits no GPU work; the driver work waits
   // until rendering resumes. An armed frame demand that waits counts as a
   // render that the pause deferred.
@@ -2769,10 +2825,10 @@ void MapTexture::ServiceDriver() {
   mln_diagnostic diagnostic = NewDiagnostic();
   int64_t start = NowNs();
   mln_status status =
-      mln_render_session_service_driver_work(session_, &diagnostic);
+      mln_map_service_driver_work(map_, &diagnostic);
   int64_t elapsed = NowNs() - start;
   if (status != MLN_STATUS_OK && status != MLN_STATUS_BUSY) {
-    ReportStatus("mln_render_session_service_driver_work", status, &diagnostic);
+    ReportStatus("mln_map_service_driver_work", status, &diagnostic);
   }
   DrainFrameResults(start, elapsed);
 }
@@ -2782,10 +2838,10 @@ void MapTexture::DrainFrameResults(int64_t service_start, int64_t service_ns) {
   mln_render_frame_batch batch = MLN_HANDLE_NULL;
   mln_render_frame_batch_view view{};
   view.size = sizeof(view);
-  mln_status status = mln_render_session_drain_frame_results(
-      session_, &batch, &view, &diagnostic);
+  mln_status status =
+      mln_map_drain_frame_results(map_, &batch, &view, &diagnostic);
   if (status != MLN_STATUS_OK) {
-    ReportStatus("mln_render_session_drain_frame_results", status, &diagnostic);
+    ReportStatus("mln_map_drain_frame_results", status, &diagnostic);
     return;
   }
   if (batch == MLN_HANDLE_NULL) return;
@@ -2795,7 +2851,7 @@ void MapTexture::DrainFrameResults(int64_t service_start, int64_t service_ns) {
                           base + i * view.result_size),
                       service_start, service_ns);
   }
-  mln_render_frame_batch_release(batch);
+  mln_handle_dispose(batch, nullptr);
 }
 
 namespace {
@@ -2908,12 +2964,9 @@ void MapTexture::SyncAttribution() {
         SourceList listed;
         listed.ok = result.status == MLN_STATUS_OK;
         if (listed.ok) {
-          const auto* base = static_cast<const char*>(result.value);
-          for (size_t i = 0; i < result.value_count; ++i) {
-            const auto& info = *reinterpret_cast<const mln_style_source_info*>(
-                base + i * result.value_size);
-            if (info.attribution.size > 0) {
-              listed.attributions.emplace_back(ViewOf(info.attribution));
+          for (StyleSource& source : ListedSources(result)) {
+            if (!source.attribution.empty()) {
+              listed.attributions.push_back(std::move(source.attribution));
             }
           }
         }
@@ -2942,12 +2995,12 @@ void MapTexture::RunQueries() {
     if (queries_.empty()) return;
     // While paused, queries wait like renders, because a service call may
     // render. After a sleep they wait for a frame of the new session.
-    if (session_ != MLN_HANDLE_NULL && gate_.paused()) return;
+    if (attached_ && gate_.paused()) return;
     if (queries_wait_for_frame_) return;
     // The frame that includes the feature state comes after the commands'
     // repaint. A command queued after this pass took the queue is applied in
     // a later pass.
-    if (session_ != MLN_HANDLE_NULL &&
+    if (attached_ &&
         !feature_state_fence_.QueriesMayRun(rendered_update_generation_)) {
       return;
     }
@@ -2957,7 +3010,7 @@ void MapTexture::RunQueries() {
     std::lock_guard lock(rendered_view_mutex_);
     return rendered_view_;
   };
-  if (session_ == MLN_HANDLE_NULL || !last_view()) {
+  if (!attached_ || !last_view()) {
     for (const RenderedQuery& query : queries) {
       EmitQueryResult(query.request_id, MLN_STATUS_OK, "[]");
     }
@@ -3025,8 +3078,8 @@ void MapTexture::RunQueries() {
           }
         });
     mln_diagnostic diagnostic = NewDiagnostic();
-    mln_status status = mln_render_session_query_rendered_features(
-        session_, &geometry, &options, &done, &diagnostic);
+    mln_status status = mln_map_query_rendered_features(
+        map_, &geometry, &options, &done, &diagnostic);
     if (status != MLN_STATUS_OK) {
       DiscardFunctionCompletion(done);
       if (status == MLN_STATUS_INVALID_STATE) {
@@ -3082,7 +3135,7 @@ void MapTexture::HandleFrameResult(const mln_render_frame_result& result,
     rendered_view_ = RenderedView{CameraOf(view.camera),
                                   static_cast<double>(view.extent.width),
                                   static_cast<double>(view.extent.height),
-                                  ProjectionOf(result.frame_projection).matrix};
+                                  ProjectionOf(result.frame_transform).matrix};
   }
   FrameAction action = Classify(result, demand_, hold_);
   if (action == FrameAction::kIgnore) return;
@@ -3223,9 +3276,9 @@ mln_acquired_frame MapTexture::AcquireNewestFrame(BufferRenderTarget& target) {
   mln_acquired_frame frame = MLN_HANDLE_NULL;
   mln_diagnostic diagnostic = NewDiagnostic();
   mln_status status =
-      mln_render_session_acquire_frame(session_, &frame, &diagnostic);
+      mln_map_acquire_frame(map_, &frame, &diagnostic);
   if (status != MLN_STATUS_OK) {
-    ReportStatus("mln_render_session_acquire_frame", status, &diagnostic);
+    ReportStatus("mln_map_acquire_frame", status, &diagnostic);
     return MLN_HANDLE_NULL;
   }
   if (frame == MLN_HANDLE_NULL) return MLN_HANDLE_NULL;
@@ -3311,7 +3364,7 @@ FrameInfo MapTexture::RenderedFrameInfo(const mln_render_frame_result& result) {
   info.scale_factor = size_.extent.scale_factor;
   // The view that the frame drew. Its center longitude is unwrapped.
   info.camera = CameraOf(result.view.camera);
-  info.projection = ProjectionOf(result.frame_projection);
+  info.projection = ProjectionOf(result.frame_transform);
   info.camera_source = last_camera_source_.load();
   info.map_update_generation = result.map_update_generation;
   {
