@@ -31,4 +31,5 @@
 ## 6. Finish
 
 - [x] 6.1 Run `flutter analyze` and `flutter test` in `packages/mapigrade`, and `openspec validate name-android-ffi-frames --strict`; verify that all pass
-- [ ] 6.2 Ask the user before pushing and opening a pull request; verify that every CI workflow passes
+- [x] 6.2 Ask the user before pushing and opening a pull request; verify that every CI workflow passes
+  - 2026-12-13: PR #99, and PR #100, which moved the implementation to `bin/symbols/`, were merged to main. Every check passed on both.
