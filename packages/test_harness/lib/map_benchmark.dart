@@ -51,23 +51,30 @@ const _style = 'https://tiles.openfreemap.org/styles/liberty';
 // --dart-define=MAP_BENCHMARK_TERRAIN=true adds Mapterhorn's terrain to
 // Liberty.
 const _terrain = bool.fromEnvironment('MAP_BENCHMARK_TERRAIN');
+// --dart-define=MAP_BENCHMARK_GLOBE=true draws Liberty as a globe at zoom 3,
+// as the `globe` scenario of web_benchmark.dart. Use it with
+// MAP_BENCHMARK_PITCH=0.
+const _globe = bool.fromEnvironment('MAP_BENCHMARK_GLOBE');
 
-/// Fetches Liberty and adds Mapterhorn's terrain.
-Future<String> _terrainStyle() async {
+/// Fetches Liberty, and adds Mapterhorn's terrain or the globe projection.
+Future<String> _changedStyle() async {
   final response = await http.get(Uri.parse(_style));
   final style =
       jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
-  (style['sources'] as Map<String, dynamic>)['terrain'] = {
-    'type': 'raster-dem',
-    'url': 'https://tiles.mapterhorn.com/tilejson.json',
-  };
-  style['terrain'] = {'source': 'terrain', 'exaggeration': 1.3};
+  if (_terrain) {
+    (style['sources'] as Map<String, dynamic>)['terrain'] = {
+      'type': 'raster-dem',
+      'url': 'https://tiles.mapterhorn.com/tilejson.json',
+    };
+    style['terrain'] = {'source': 'terrain', 'exaggeration': 1.3};
+  }
+  if (_globe) style['projection'] = {'type': 'globe'};
   return jsonEncode(style);
 }
 
 const _start = LatLng(51.5115, -0.14);
 const _end = LatLng(51.5115, -0.06);
-const _zoom = 14.0;
+const _zoom = _globe ? 3.0 : 14.0;
 final _pitch = double.parse(
   const String.fromEnvironment('MAP_BENCHMARK_PITCH', defaultValue: '60'),
 );
@@ -118,9 +125,9 @@ class _MapBenchmarkPageState extends State<MapBenchmarkPage> {
   @override
   void initState() {
     super.initState();
-    if (_terrain) {
+    if (_terrain || _globe) {
       unawaited(
-        _terrainStyle().then((json) {
+        _changedStyle().then((json) {
           if (mounted) setState(() => _styleJson = json);
         }),
       );
@@ -129,11 +136,12 @@ class _MapBenchmarkPageState extends State<MapBenchmarkPage> {
   }
 
   @override
-  Widget build(BuildContext context) => _terrain && _styleJson == null
+  Widget build(BuildContext context) =>
+      (_terrain || _globe) && _styleJson == null
       ? const SizedBox()
       : MapigradeMap(
           key: _mapKey,
-          style: _terrain
+          style: _terrain || _globe
               ? StyleSource.json(_styleJson!)
               : StyleSource.url(_style),
           initialCamera: MapigradeCamera(
@@ -166,7 +174,7 @@ class _MapBenchmarkPageState extends State<MapBenchmarkPage> {
     await _until(() => _state.map != null && _styles > 0);
     final size = _state.displayedFrame?.size;
     writeLine(
-      'MAP_BENCHMARK_CONDITIONS ${jsonEncode({'platform': operatingSystem, 'viewport': size == null ? null : '${size.width.round()}x${size.height.round()}', 'pitch': _pitch, 'terrain': _terrain, 'thermal_state': thermalStateForTesting()})}',
+      'MAP_BENCHMARK_CONDITIONS ${jsonEncode({'platform': operatingSystem, 'viewport': size == null ? null : '${size.width.round()}x${size.height.round()}', 'pitch': _pitch, 'terrain': _terrain, 'globe': _globe, 'thermal_state': thermalStateForTesting()})}',
     );
     await _rest(const Duration(seconds: 3));
     writeLine('map benchmark: warm-up');
@@ -219,7 +227,7 @@ class _MapBenchmarkPageState extends State<MapBenchmarkPage> {
       );
     }
     await _camera.flyTo(
-      const MapigradeCamera(center: _end, zoom: 13),
+      const MapigradeCamera(center: _end, zoom: _zoom - 1),
       duration: const Duration(seconds: 4),
     );
     await _camera.flyTo(
@@ -417,7 +425,7 @@ class _MapBenchmarkPageState extends State<MapBenchmarkPage> {
         MapigradeCamera(
           center: LatLng(
             _start.latitude,
-            _start.longitude + degreesPerSecond * t,
+            (_start.longitude + degreesPerSecond * t + 180) % 360 - 180,
           ),
         ),
       );
