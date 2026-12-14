@@ -211,7 +211,14 @@ void main() {
         await idle;
         await _waitForDisplayedCamera(tester, controller!, camera, finalSize);
 
-        final green = await _centroid(boundaryKey, _isGreen);
+        // The first frames after a resize can lack the circle until MapLibre
+        // has loaded the style's GeoJSON tiles for the new size.
+        var green = await _centroid(boundaryKey, _isGreen);
+        final circleDeadline = DateTime.now().add(const Duration(seconds: 20));
+        while (green == null && DateTime.now().isBefore(circleDeadline)) {
+          await tester.pump(const Duration(milliseconds: 50));
+          green = await _centroid(boundaryKey, _isGreen);
+        }
         await tester.pumpWidget(app(finalSize, overlay: true));
         await tester.pump();
         final blue = await _centroid(boundaryKey, _isBlue);
