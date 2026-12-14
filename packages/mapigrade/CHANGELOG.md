@@ -1,4 +1,4 @@
-## Unreleased
+## 1.0.2
 
 - Fixed: on Android devices with an Adreno GPU, such as the Galaxy Z Flip8, the app could crash in the graphics driver (`eglSwapBuffers`) while a map with terrain or a hillshade layer changed its size in every frame, as during an animation of the map's height.
 - On Android, a map renders more frames while its size changes in every frame.
