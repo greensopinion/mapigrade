@@ -79,7 +79,7 @@ All on the experiment branch, behind test hooks.
 - **Native thread states.** The name and state of each thread from `/proc/self/task`, for the threads without a Java frame.
 - **Addresses.** From Dart: the addresses of the device's network interfaces, and the addresses that each host's name resolves to.
 - **Connection checks.** For each host of the style (style, both TileJSON documents, sprite, a glyph range, one tile of each source): a request with Dart's `HttpClient`, a request with `HttpURLConnection` from the Kotlin hook, and a TCP connection to each resolved address on port 443 with a timeout of 5 s. Each line states the duration and the result.
-- **When.** Addresses and connection checks at the start and after the first stall; stacks and thread states after the first stall and 20 s later.
+- **When.** Addresses and connection checks at the start, after the first stall and at the end of the test; stacks and thread states after the first stall and 20 s later. The checks at the start leave out the requests with `HttpURLConnection`, and the later ones send them with `Connection: close`: Android's `HttpURLConnection` keeps connections for the process, so a request before the first map could change what MapLibre's first requests find.
 
 Alternative: a packet capture. A cloud session has none.
 
