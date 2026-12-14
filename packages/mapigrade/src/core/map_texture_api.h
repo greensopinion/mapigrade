@@ -768,6 +768,13 @@ MAP_TEXTURE_EXPORT int32_t map_texture_installed_windows_for_testing(
 // `reset` is non-zero. Returns 0 on macOS and iOS.
 MAP_TEXTURE_EXPORT int32_t map_texture_target_replacements_for_testing(
     int32_t reset);
+// For tests, on macOS and iOS: how long each read of a texture by Flutter
+// takes at least, in milliseconds. The default is 0. Does nothing on Android.
+MAP_TEXTURE_EXPORT void map_texture_set_texture_read_delay_for_testing(
+    int64_t delay_ms);
+// For tests, on macOS: the number of texture registrations of all maps that
+// haven't been released. Returns 0 on iOS and Android.
+MAP_TEXTURE_EXPORT int32_t map_texture_texture_registrations_for_testing(void);
 // For tests: asks every map to release cached renderer resources, as the
 // platform does after a memory warning.
 MAP_TEXTURE_EXPORT void map_texture_reduce_memory_use_for_testing(void);

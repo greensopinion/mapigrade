@@ -30,4 +30,8 @@ int32_t map_texture_released_buffers_alive_for_testing(int64_t* out_bytes) {
 
 int32_t map_texture_released_buffers_for_testing(int32_t reset) { return 0; }
 
+void map_texture_set_texture_read_delay_for_testing(int64_t) {}
+
+int32_t map_texture_texture_registrations_for_testing(void) { return 0; }
+
 }  // extern "C"
