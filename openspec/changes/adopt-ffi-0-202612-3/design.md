@@ -1,8 +1,8 @@
 ## Context
 
-See proposal.md, "Why". The current pin is FFI commit `6d1a5ed`, which is `379b0bb` with mln-rs `5674e95`. The release v0.202612.3 is FFI commit `5a5e38e3513ce25c1a4c83c891c8bad0f00eb3c4` with mln-rs `ed7821d6aedd9a5d7c55effb317f0b1966f77991`, and contains both. Everything in this design comes from reading headers, source and package contents; nothing was built or run against the release.
+See proposal.md, "Why". The current pin is FFI commit `6d1a5ed`, which is `379b0bb` with mln-rs `5674e95`. The release v0.202612.3 is FFI commit `5a5e38e3513ce25c1a4c83c891c8bad0f00eb3c4` with mln-rs `ed7821d6aedd9a5d7c55effb317f0b1966f77991`, and contains both. mapigrade 1.0.2, which has the same pin as 1.0.1, is the starting point of the port. Everything in this design comes from reading headers, source and package contents; nothing was built or run against the release.
 
-**The API.** The release removed the render session as an object of its own: a map has at most one attached target, and the attach, detach, resize and frame functions take the map. 55 of the 294 FFI identifiers in our native code and tests don't exist in the release's headers. Types also changed behind names that stayed, such as `mln_map_options`, so a successful compile doesn't show that the port is complete.
+**The API.** The release removed the render session as an object of its own: a map has at most one attached target, and the attach, detach, resize and frame functions take the map. 56 of the 295 FFI identifiers in our native code and tests don't exist in the release's headers. Types also changed behind names that stayed, such as `mln_map_options`, so a successful compile doesn't show that the port is complete.
 
 **The npm packages.** We examined the three packages at 0.202612.3 on 2026-12-12:
 
@@ -31,6 +31,8 @@ We didn't rebuild the wasm modules from source, audit the tools of the upstream 
 - Publishing 1.1.0. It is a separate change after this one.
 - Restructuring `map_texture.cpp`. Change only what the new API requires.
 - A hosted build of a commit of the new API.
+- The slow first map load on Android in a network whose IPv6 doesn't work (entry 14 of `docs-local/open-gaps.md`). On 2026-12-14 maplibre/mln-rs#1875 was open, so the release doesn't have the fix.
+- The findings of entry 15 of `docs-local/open-gaps.md`, other than the failed attach, which the new API makes us handle (D487).
 
 ## Decisions
 
@@ -38,7 +40,7 @@ We didn't rebuild the wasm modules from source, audit the tools of the upstream 
 
 Run `scripts/pin_ffi.sh release v0.202612.3` and commit the files that it writes together. The next release of the packages is 1.1.0, because D471 of the release-1-0-0 change gives a breaking change a minor version. Keep the exception that allows 1.0.x with `maplibre-native-ffi-6d1a5ed-2`: a 1.0.x patch release may still need it. Add no exception.
 
-Work on a new branch from `main`, not on `release/1.0.1`, which is merged.
+Work on a new branch from `main`.
 
 Alternative: a new hosted build of `5a5e38e`. It has the same code, but a stable version can't be published with it.
 
@@ -116,7 +118,9 @@ Keep the threads, the command queue, the 5-second limits (D474 to D477) and the 
 | `mln_map_options` in `mln_runtime_create_map` | `mln_map_create_options` |
 | `mln_bound_options`, `mln_map_set_bounds` | `mln_map_options`, `mln_map_set_options` |
 | `mln_map_fit_camera_to_lat_lng_bounds` | `mln_map_fit_camera` |
-| `mln_render_session` and its functions | the attach, detach, resize and frame functions of the map |
+| `mln_render_session_resize` | `mln_map_resize` (D526) |
+| `mln_render_session_set_target` | `mln_map_set_target` (D526) |
+| `mln_render_session` and its other functions | the attach, detach, abandon and frame functions of the map |
 | `mln_map_projection` | `mln_view_converter` |
 | `mln_frame_projection` | `mln_frame_transform` |
 | style from a URL and from JSON | `mln_map_set_style` |
@@ -125,6 +129,8 @@ Keep the threads, the command queue, the 5-second limits (D474 to D477) and the 
 | the release function of each handle type | `mln_handle_dispose` |
 
 `mln_map_resize` returns `MLN_STATUS_UNSUPPORTED` while one of our display buffer rings is attached, and replacing the target sets the map's size. `ReattachAtNewScale()` therefore resizes only while the map is detached.
+
+After a failed attach, the map stays in `MLN_RENDER_STATE_FAILED` and refuses another attach until its target is detached or abandoned. `AttachSession()` does neither today. Detach after an attach whose completion reports a failure, and abandon when the detach fails, so that the next `EnsureSession()` can attach again.
 
 `frame_ground.h` compares the projection names that a frame states as text now; an empty name means Mercator.
 
@@ -153,6 +159,16 @@ Where a test fails because the release behaves differently, first decide from th
 
 A Rust panic ends the process in the release's builds. Before, it could surface as an error. We can't catch it, so the crash log is the only report.
 
+### D526: On Android, a new size resizes the map while its window is unchanged
+
+Keep the behavior of D517 of the fix-adreno-terrain-resize-crash change, which 1.0.2 released: `SetTarget()` of `map_texture_android.cpp` calls `mln_map_resize` while the map presents through the current window, and `mln_map_set_target` only for a new window. Keep `WindowSwap` and its record of the surface that the map presents through.
+
+In the release's mln-rs, the OpenGL backend still can't take a new surface in place, so `mln_map_set_target` still makes a new EGL context and renderer. One such call per Flutter frame of a size animation crashed the Adreno driver of the Galaxy Z Flip8. `mln_map_resize` keeps both, and works while a window is attached. On macOS and iOS, a new size still needs `mln_map_set_target` with the textures of the new size.
+
+The device test `terrain_resize` passed on the Flip8 without the fix too, so it doesn't show that the crash is absent. `playback_offline` on the branch `experiment-adreno-swap-crash` crashed there without the fix. Port it to the new API and run it once on the Flip8 before 1.1.0, if the user approves the run.
+
+Alternative: `mln_map_set_target` for each new size, as on macOS and iOS. It is one call for all platforms, but makes a new EGL context per size, which is the sequence that crashed.
+
 ## Risks / Trade-offs
 
 - [The port compiles but behaves differently, because names stayed and types changed] → Read the contract in the header of each function that we call, not only of those that fail to compile. The native tests, the integration tests on each platform and the device tests check the behavior.
@@ -162,6 +178,7 @@ A Rust panic ends the process in the release's builds. Before, it could surface 
 - [A negative pitch or a camera past the bounds breaks marker or ground conversion] → Add tests that project and unproject at such a camera.
 - [An app relies on cameras within `CameraLimits`, for example to index an array by zoom] → Mark the change **BREAKING** and state the migration: limit the reported value in the app.
 - [The hosted build script doesn't build the new API] → Not checked in this change. `docs/ffi-builds.md` states it. Published versions keep working, because the existing prereleases stay.
+- [The release's renderer crashes the Adreno driver in another way than the one that D526 avoids] → `playback_offline` on the Flip8 checks the sequence that crashed.
 - [The map's first attach on the new API fails on one GPU family only] → Run the device tests on the cloud devices before 1.1.0. This costs money, so ask the user first.
 
 ## Migration Plan
