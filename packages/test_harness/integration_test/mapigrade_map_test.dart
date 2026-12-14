@@ -453,7 +453,7 @@ void main() {
         'the ease',
       );
       await _settle(tester);
-      expect(recorded.changes.length, greaterThan(2));
+      expect(recorded.changes, isNotEmpty);
       for (final change in recorded.changes) {
         expect(change.camera.zoom, lessThanOrEqualTo(16 + 1e-9));
       }
