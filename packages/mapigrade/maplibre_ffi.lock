@@ -32,6 +32,12 @@ MAPLIBRE_FFI_XCFRAMEWORK_CHECKSUM=2ee3441107332a9e4180d85a9bdbea49d1a4d1d60d522e
 # whose Android build uses the runtime AAR from Maven Central, and for a hosted
 # build without Android archives.
 MAPLIBRE_FFI_ANDROID_CHECKSUMS="android-arm:98ecd0bab92f5a1671c9a52bd4ee937bec85a46df7ce26d3d80c60e9761eb203 android-arm64:b37ea57beecac0f8dd1279b1133883a0307b0c9e9bea2bd5fa656170ff1200f1 android-x86:ca3610e42dc83b18e64e89fd42d7f977ba1a4ffa451beb4d0b85f7bb2a0440cb android-x64:96f758d42f955fdb5a3f42389a4a7b1fd744180883016e3114e2941a04ee7a28"
+# For a release pin, the SHA-512 hash of each npm package that has the release's
+# browser modules, at MAPLIBRE_FFI_VERSION, as <package>:sha512-<base64>,
+# space-separated. scripts/fetch_web_ffi.sh downloads and checks these
+# packages (design D479 of the adopt-ffi-0-202612-3 change). Empty for a hosted
+# pin, whose browser archives are among its assets.
+MAPLIBRE_FFI_NPM_INTEGRITY=""
 # The repository and commit of the FFI source. With a release, the commit is
 # the release tag's, which artifact.json in the release's tarballs states as
 # gitSha. scripts/build_maplibre_ffi.sh builds this commit locally, and
