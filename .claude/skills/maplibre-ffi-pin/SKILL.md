@@ -15,8 +15,10 @@ Decide which task the user wants:
 
 ## Switch to a release
 
-1. `scripts/pin_ffi.sh release v<version>`
-2. Do **After a switch**.
+1. `scripts/pin_ffi.sh release v<version>`. Before it changes a file, it checks the npm packages with the release's browser modules: their hashes, provenance, install scripts and dependencies, and that the registry published them at least 21 days ago. `docs/ffi-builds.md`, "Checks of the npm packages", states the checks.
+2. When only the age check fails, tell the user the date on which the packages are 21 days old, and ask whether to wait or to accept the version. After a yes for this version, run the script with `--accept-npm-age <version>`, and record the exception and its reason in `docs/ffi-builds.md`. The exception for 0.202612.3 applies to no other version.
+3. When another check fails, report it and stop. Don't work around it.
+4. Do **After a switch**.
 
 ## Switch to a hosted build
 
@@ -53,10 +55,11 @@ Decide which task the user wants:
    ```
 
    When it fails, report its message, and stop: don't commit the pin. `docs/ffi-builds.md`, "Names for Android crash reports", states how it works.
-4. Show the user `git status` and `git diff --stat`, and commit `packages/mapigrade/maplibre_ffi.lock`, `packages/mapigrade/darwin/mapigrade/Package.swift` and `packages/mapigrade/notices/` together when the user asks for a commit.
+4. Show the user `git status` and `git diff --stat`, and commit `packages/mapigrade/maplibre_ffi.lock`, `packages/mapigrade/darwin/mapigrade/Package.swift`, `packages/mapigrade/notices/`, `packages/mapigrade/pubspec.yaml` and `packages/mapigrade/lib/src/texture/web/browser_modules.dart` together when the user asks for a commit.
 
 ## Rules
 
+- Never run an npm client for the FFI's packages; the scripts download the archives and check them.
 - Never replace or delete a hosted asset, and never move a tag: the lock's checksums and SwiftPM's and Gradle's caches depend on them.
 - Ask before every public action: a push, a GitHub prerelease, or a pub.dev publication. The user publishes to pub.dev by hand.
 - A stable version of the packages needs a release pin; don't change the version to make the test pass.

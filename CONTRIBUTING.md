@@ -65,7 +65,7 @@ The `Tests` workflow (`.github/workflows/tests.yml`) runs on every pull request 
 
 ```sh
 # Unit tests of the web implementation, in Chrome. They need the browser
-# modules of a hosted pin; see "Browser modules" in docs/ffi-builds.md.
+# modules of the pin; see "Browser modules" in docs/ffi-builds.md.
 scripts/fetch_web_ffi.sh
 (cd packages/mapigrade && flutter test --platform chrome test/web test/map test/texture)
 (cd packages/flutter_mapigrade && flutter test --platform chrome test/web)

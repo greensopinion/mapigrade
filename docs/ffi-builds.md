@@ -6,10 +6,10 @@ This document describes how to change the MapLibre Native FFI build that Mapigra
 
 `packages/mapigrade/maplibre_ffi.lock` pins the MapLibre Native FFI in one of two ways (design D269 of the hosted-ffi-builds change):
 
-- a *release pin* names an upstream FFI release; Android builds take the FFI's runtime AAR from Maven Central;
-- a *hosted pin* names a *hosted build*: the FFI built by us at one commit, with the artifacts that an upstream release at that commit has for Apple platforms and Android, uploaded as the assets of a GitHub prerelease `maplibre-native-ffi-<short commit>` of `greensopinion/mapigrade`. Android builds download its Android archives. A hosted build also has the browser archives `maplibre-native-ffi-web-webgpu.tar.gz` and `maplibre-native-ffi-web-webgl.tar.gz`, which upstream releases don't have, so only a hosted pin gives the package a map on web (see "Browser modules").
+- a *release pin* names an upstream FFI release; Android builds take the FFI's runtime AAR from Maven Central, and the browser modules come from the release's npm packages;
+- a *hosted pin* names a *hosted build*: the FFI built by us at one commit, with the artifacts that an upstream release at that commit has for Apple platforms and Android, uploaded as the assets of a GitHub prerelease `maplibre-native-ffi-<short commit>` of `greensopinion/mapigrade`. Android builds download its Android archives. A hosted build also has the browser archives `maplibre-native-ffi-web-webgpu.tar.gz` and `maplibre-native-ffi-web-webgl.tar.gz`. With either pin, the package has a map on web (see "Browser modules").
 
-Only a prerelease of the packages may have a hosted pin; `ffi_pins_test.dart` fails for a stable version with one. Never replace or delete a hosted asset once a commit or a published package references it: Swift Package Manager and Gradle check the checksums in the lock, so a new build of the same commit gets a new tag (`…-2`, `…-3`).
+Only a prerelease of the packages may have a hosted pin, except 1.0.x with `maplibre-native-ffi-6d1a5ed-2`; `ffi_pins_test.dart` fails for another stable version with one. Never replace or delete a hosted asset once a commit or a published package references it: Swift Package Manager and Gradle check the checksums in the lock, so a new build of the same commit gets a new tag (`…-2`, `…-3`).
 
 ## Switch the pin
 
@@ -25,6 +25,26 @@ The script writes the lock from the release's `SHA256SUMS` (and, for a hosted bu
 3. Run the command `android_symbols` for the library of that Android build, as in "Names for Android crash reports". Stop when it fails: don't commit the pin before we know why.
 4. If you keep a local build ("Local builds"), run `scripts/build_maplibre_ffi.sh` to rebuild it at the new commit.
 5. Commit `packages/mapigrade/maplibre_ffi.lock`, `packages/mapigrade/darwin/mapigrade/Package.swift`, `packages/mapigrade/notices/`, `packages/mapigrade/pubspec.yaml` and `packages/mapigrade/lib/src/texture/web/browser_modules.dart` together. The script writes the last two with `scripts/fetch_web_ffi.sh`.
+
+## Checks of the npm packages
+
+MapLibre publishes the browser modules of each FFI release as the npm packages `@maplibre/native-ffi`, `@maplibre/native-ffi-runtime-webgl` and `@maplibre/native-ffi-runtime-webgpu`. Our scripts download the package archives with `curl` and never run an npm client or code of the packages. Before `scripts/pin_ffi.sh release` changes a file, `scripts/check_ffi_npm_packages.py` checks for each package (design D480 of the adopt-ffi-0-202612-3 change) that:
+
+1. the npm registry has it at the release's version;
+2. the archive has the registry's SHA-512 hash;
+3. its provenance names the repository `maplibre/maplibre-native-ffi`, the release's tag and the release's commit; `gh attestation verify` checks this;
+4. it has no install scripts and no dependencies, and its peer dependencies are only the FFI's runtime packages;
+5. the registry published it at least 21 days ago.
+
+When a check fails, the script names the package and changes nothing. The pin script writes the hashes into `MAPLIBRE_FFI_NPM_INTEGRITY` in the lock, and `scripts/fetch_web_ffi.sh` compares each download with them.
+
+The 21 days give others time to find a compromised package. The checks don't detect malicious code in the upstream source or in a Rust crate that it uses. The option `--accept-npm-age <version>` skips the age check, and only for the version that it names:
+
+```sh
+scripts/pin_ffi.sh release v0.202612.3 --accept-npm-age 0.202612.3
+```
+
+We used the option once, for 0.202612.3, which was younger than 21 days when we pinned it. We accepted that version after we had examined its three packages: their hashes, provenance, scripts, dependencies, JavaScript and the checksums of the Rust crates of the web build. Without it, 1.1.0 would have had to wait or to have no map on web. The exception applies to no other version. For a later version, wait until it is 21 days old, or ask the maintainer.
 
 ## Names for Android crash reports
 
@@ -71,6 +91,8 @@ Commit `packages/mapigrade/notices/` with every change to `packages/mapigrade/ma
 
 4. Pin it, as in "Switch the pin".
 
+We haven't run `scripts/build_hosted_ffi.sh` for an FFI commit with the API of 0.202612.3 or later. Expect to update the script before the next hosted build: the upstream package tasks that it runs may have changed, as may the files of the browser modules.
+
 The script also builds the browser presets `web-wasm32-webgpu` and `web-wasm32-webgl`, bundles the FFI's TypeScript binding into `binding.js` with `deno bundle`, and writes one browser archive per backend with the wasm modules, the bundle and their notices. Apple's clang can't build the browser presets: install Homebrew's `llvm`, which the script uses unless `CC_wasm32_unknown_unknown` and `AR_wasm32_unknown_unknown` are set. To test the browser archives before the upload, run `scripts/fetch_web_ffi.sh --from third_party/maplibre-native-ffi-hosted/<tag>/assets`.
 
 ## Browser modules
@@ -78,9 +100,10 @@ The script also builds the browser presets `web-wasm32-webgpu` and `web-wasm32-w
 On web, the package loads the browser modules of its pin from its Flutter assets in `packages/mapigrade/assets/web/` (design D452 of the add-web-map change). Git ignores that directory; `flutter pub publish` includes it. `scripts/fetch_web_ffi.sh`, which `scripts/pin_ffi.sh` runs, fills it:
 
 - with a hosted pin, it downloads the two browser archives into `third_party/maplibre-native-ffi-release/<tag>/`, checks them against `SHA256SUMS`, unpacks them into `assets/web/webgpu/` and `assets/web/webgl/`, and writes their notices into `assets/web/licenses/`, merged with `scripts/merge_notices.py` where the backends' versions differ, and an HTML notice as its text, as `scripts/copy_ffi_notices.sh` writes it;
-- with a release pin, or a hosted build without browser archives, it removes `assets/web/`, and `Mapigrade.isSupported` is false on web.
+- with a release pin, it downloads the release's npm packages into `third_party/maplibre-native-ffi-release/<version>/`, checks them against `MAPLIBRE_FFI_NPM_INTEGRITY`, and writes the same files and notices from them (design D481 of the adopt-ffi-0-202612-3 change). The binding's entry module is `binding.js` with either pin;
+- with a hosted build without browser archives, it removes `assets/web/`, and `Mapigrade.isSupported` is false on web.
 
-It also writes the web-only asset entries between the `BEGIN browser modules` and `END browser modules` lines of `packages/mapigrade/pubspec.yaml`, and `browserModulesBundled` in `lib/src/texture/web/browser_modules.dart`. It fails, and leaves `assets/web/` unchanged, when an archive doesn't match `SHA256SUMS` or the backends' versions of a notice file don't merge.
+It also writes the web-only asset entries between the `BEGIN browser modules` and `END browser modules` lines of `packages/mapigrade/pubspec.yaml`, and `browserModulesBundled` in `lib/src/texture/web/browser_modules.dart`. It fails, and leaves `assets/web/` unchanged, when an archive doesn't match its checksum or the backends' versions of a notice file don't merge.
 
 In a fresh clone, run it once before you build or test for web:
 

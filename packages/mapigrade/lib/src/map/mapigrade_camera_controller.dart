@@ -47,19 +47,22 @@ final class MapigradeCameraController {
   /// The camera of the frame that the map displayed in the last Flutter frame
   /// it built, with every field set, or the initial camera, with MapLibre's
   /// defaults for the fields it omits, before the first displayed frame.
-  /// Throws a [StateError] when the controller is not attached.
+  /// During a gesture, and until the camera has returned after it, the camera
+  /// can be past the map's [CameraLimits]. Throws a [StateError] when the controller is not attached.
   MapigradeCamera get camera {
     if (_owner == null) throw _detached();
     return _displayed ?? _completed(_initial!);
   }
 
   /// A [CameraChange] for each displayed frame whose camera differs from the
-  /// previous displayed frame's.
+  /// previous displayed frame's. During a gesture, and until the camera has
+  /// returned after it, the cameras can be past the map's [CameraLimits].
   Stream<CameraChange> get cameraChanges => _changes.stream;
 
   /// The camera each time it comes to rest: when no gesture, glide, snap or
   /// camera transition moves it any more, and a frame that shows it has been
-  /// displayed. Emits once per rest.
+  /// displayed. Emits once per rest. After a gesture that moved the camera
+  /// past the map's [CameraLimits], it emits when the camera has returned.
   Stream<MapigradeCamera> get rests => _rests.stream;
 
   /// Moves the camera to [camera] at once. Fields that [camera] leaves null

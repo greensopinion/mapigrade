@@ -12,6 +12,7 @@ final class StyleSource {
   /// key `packages/foo/<path>`, for example
   /// `asset://packages/foo/assets/style.json`. A PMTiles file bundled as an
   /// asset has the source URL `pmtiles://asset://assets/tiles.pmtiles`.
+  /// On web, the server of the app must support HTTP range requests for it.
   /// MBTiles files can't be loaded from assets, because MapLibre opens them
   /// only from an absolute file path.
   ///

@@ -1,6 +1,20 @@
 ## Unreleased
 
+- **BREAKING**: a gesture can now move the camera a little past its `CameraLimits`: by at most 0.75 zoom levels, 12 degrees of pitch and 120 logical pixels past the bounds. The camera returns to the limit when the gesture ends. Meanwhile `MapigradeCameraController.camera` and `cameraChanges` report the camera past the limit, with a negative pitch when a gesture tilts past a minimum pitch of 0. `rests` emits after the camera has returned. Camera commands still stop at the limits. To migrate:
+  - Clamp the reported values where your code needs them within the limits, for example before you use the zoom as an index:
+
+    ```dart
+    final zoom = controller.camera.zoom!.clamp(limits.minZoom, limits.maxZoom);
+    ```
+
+  - If you set an equal minimum and maximum to keep the zoom or the pitch fixed, also turn the gesture off, for example with `MapigradeGestures(pitch: false)`.
+- A twist or a drag turns the map more slowly within 12 degrees of north. `MapigradeGestures(snapToNorth: false)` turns this off together with the snap.
+- On web, PMTiles files load only from a server that supports HTTP range requests. On Android, iOS and macOS, this applies to PMTiles files that the map loads over HTTP. The development server of `flutter run` doesn't support range requests, so it can fail to load PMTiles assets.
+- A map renders again after the device or the browser took its GPU device away, for example when iOS rejected the map's GPU work in the background.
+- Fixed: in Safari, maps stopped after Safari restarted its networking process.
+- Fixed: buildings that rise into view from below disappeared over terrain in pitched views.
 - Fixed: on macOS, the app could crash when a map was removed or hidden, or when the app was hidden or its window was minimized.
+- Uses MapLibre Native FFI [0.202612.3](https://github.com/maplibre/maplibre-native-ffi/releases/tag/v0.202612.3), which MapLibre published. Android builds download it from Maven Central, and iOS and macOS builds from its GitHub release.
 
 ## 1.0.2
 
