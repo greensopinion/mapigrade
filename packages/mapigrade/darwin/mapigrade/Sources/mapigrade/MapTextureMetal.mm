@@ -26,9 +26,11 @@
 #include <array>
 #include <functional>
 #include <atomic>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "MapTextureRegistry.h"
@@ -63,11 +65,25 @@ static void TraceBuffer(int slot, CVPixelBufferRef buffer) {
 // for frames.
 @interface MLTFlutterTexture : NSObject <FlutterTexture>
 - (instancetype)initWithOwner:(std::weak_ptr<MapTexture>)owner slot:(int)slot;
+#if TARGET_OS_OSX
+// A new texture of the same slot, which isn't closed.
+- (MLTFlutterTexture*)openCopy;
+// Stops giving frames to Flutter. Returns the run loop of the thread that read
+// the texture last, or null if Flutter never read it. A read that has started
+// continues on that thread.
+- (CFRunLoopRef _Nullable)close CF_RETURNS_RETAINED;
+#endif
 @end
 
 @implementation MLTFlutterTexture {
   std::weak_ptr<MapTexture> _owner;
   int _slot;
+#if TARGET_OS_OSX
+  // Protects the members below.
+  std::mutex _mutex;
+  bool _closed;
+  CFRunLoopRef _readRunLoop;
+#endif
 }
 
 - (instancetype)initWithOwner:(std::weak_ptr<MapTexture>)owner slot:(int)slot {
@@ -79,11 +95,43 @@ static void TraceBuffer(int slot, CVPixelBufferRef buffer) {
   return self;
 }
 
+#if TARGET_OS_OSX
+- (void)dealloc {
+  if (_readRunLoop != nullptr) CFRelease(_readRunLoop);
+}
+
+- (MLTFlutterTexture*)openCopy {
+  return [[MLTFlutterTexture alloc] initWithOwner:_owner slot:_slot];
+}
+
+- (CFRunLoopRef _Nullable)close {
+  std::lock_guard lock(_mutex);
+  _closed = true;
+  return std::exchange(_readRunLoop, nullptr);
+}
+
+// Returns false if the texture is closed.
+- (BOOL)startRead {
+  std::lock_guard lock(_mutex);
+  if (_closed) return NO;
+  CFRunLoopRef current = CFRunLoopGetCurrent();
+  if (_readRunLoop != current) {
+    if (_readRunLoop != nullptr) CFRelease(_readRunLoop);
+    _readRunLoop = (CFRunLoopRef)CFRetain(current);
+  }
+  return YES;
+}
+#endif
+
 - (CVPixelBufferRef _Nullable)copyPixelBuffer {
+#if TARGET_OS_OSX
+  if (![self startRead]) return nullptr;
+#endif
   auto owner = _owner.lock();
   if (!owner) return nullptr;
   auto buffer = static_cast<CVPixelBufferRef>(owner->Present(_slot));
   if (map_texture::Events().enabled()) TraceBuffer(_slot, buffer);
+  DelayTextureRead();
   return buffer;
 }
 
@@ -184,6 +232,53 @@ struct SlotTextures {
   std::array<MLTFlutterTexture*, kBufferCount> textures{};
   std::array<int64_t, kBufferCount> ids{};
 };
+
+// Textures and their ids, in the same order.
+struct Registrations {
+  std::vector<MLTFlutterTexture*> textures;
+  std::vector<int64_t> ids;
+};
+
+#if TARGET_OS_OSX
+// Closes the textures, and unregisters each on the main thread once the reads
+// of it that had started have finished: Flutter's unregisterTexture: frees
+// what its raster thread still reads (flutter/flutter#195730). Flutter runs
+// its raster tasks from a timer of the thread's run loop, so a block of that
+// run loop can't run during a read (design D528 of the
+// fix-macos-texture-unregister-crash change). The block retains the textures,
+// so that no new texture gets the address of one, which is its id, before it
+// is unregistered.
+void UnregisterAfterReads(NSObject<FlutterTextureRegistry>* registry,
+                          const Registrations& registrations) {
+  std::map<CFRunLoopRef, Registrations> by_run_loop;
+  for (size_t i = 0; i < registrations.textures.size(); ++i) {
+    CFRunLoopRef run_loop = [registrations.textures[i] close];
+    auto [entry, added] = by_run_loop.try_emplace(run_loop);
+    if (!added && run_loop != nullptr) CFRelease(run_loop);
+    entry->second.textures.push_back(registrations.textures[i]);
+    entry->second.ids.push_back(registrations.ids[i]);
+  }
+  for (const auto& entry : by_run_loop) {
+    CFRunLoopRef run_loop = entry.first;
+    Registrations closed = entry.second;
+    dispatch_block_t unregister = ^{
+      for (int64_t texture_id : closed.ids) {
+        [registry unregisterTexture:texture_id];
+      }
+      RecordRegistrations(-static_cast<int>(closed.ids.size()));
+    };
+    if (run_loop == nullptr) {
+      RunOnMainSync(unregister);
+      continue;
+    }
+    CFRunLoopPerformBlock(run_loop, kCFRunLoopDefaultMode, ^{
+      dispatch_async(dispatch_get_main_queue(), unregister);
+    });
+    CFRunLoopWakeUp(run_loop);
+    CFRelease(run_loop);
+  }
+}
+#endif
 
 class MetalRenderTarget : public BufferRenderTarget {
  public:
@@ -391,6 +486,9 @@ class MetalRenderTarget : public BufferRenderTarget {
   }
 
   void Unregister() override {
+#if TARGET_OS_OSX
+    UnregisterAfterReads(registry_, TakeRegistrations(-1));
+#else
     NSObject<FlutterTextureRegistry>* registry = registry_;
     std::vector<int64_t> ids = TakeRegisteredIds(-1);
     if (ids.empty()) return;
@@ -399,6 +497,7 @@ class MetalRenderTarget : public BufferRenderTarget {
         [registry unregisterTexture:texture_id];
       }
     });
+#endif
   }
 
   // Flutter keeps the last buffer that each registered texture sampled, so
@@ -410,12 +509,14 @@ class MetalRenderTarget : public BufferRenderTarget {
   void WillSleep(map_texture::SleepKind kind, int displayed_slot) override {
     int keep = kind == map_texture::SleepKind::kKeepDisplayed ? displayed_slot
                                                               : -1;
+#if TARGET_OS_OSX
+    UnregisterAfterReads(registry_, TakeRegistrations(keep));
+#else
     std::vector<int64_t> ids = TakeRegisteredIds(keep);
     if (ids.empty()) return;
     for (int64_t texture_id : ids) {
       [registry_ unregisterTexture:texture_id];
     }
-#if TARGET_OS_IOS
     ScheduleTextureCacheFlush(registry_);
 #endif
   }
@@ -430,7 +531,15 @@ class MetalRenderTarget : public BufferRenderTarget {
     }
     for (int slot = 0; slot < kBufferCount; ++slot) {
       if (registered[slot]) continue;
+#if TARGET_OS_OSX
+      // The texture from before the sleep is closed, and can still be
+      // registered.
+      slots.textures[slot] = [slots.textures[slot] openCopy];
+#endif
       slots.ids[slot] = [registry_ registerTexture:slots.textures[slot]];
+#if TARGET_OS_OSX
+      RecordRegistrations(1);
+#endif
     }
     std::lock_guard lock(slots_mutex_);
     slots_ = slots;
@@ -450,17 +559,24 @@ class MetalRenderTarget : public BufferRenderTarget {
   }
 
   // Marks every registered slot except `keep` unregistered, and returns their
-  // ids.
-  std::vector<int64_t> TakeRegisteredIds(int keep) {
+  // registrations.
+  Registrations TakeRegistrations(int keep) {
     std::lock_guard lock(slots_mutex_);
-    std::vector<int64_t> ids;
+    Registrations registrations;
     for (int slot = 0; slot < kBufferCount; ++slot) {
       if (!registered_[slot] || slot == keep) continue;
       registered_[slot] = false;
-      ids.push_back(slots_.ids[slot]);
+      registrations.textures.push_back(slots_.textures[slot]);
+      registrations.ids.push_back(slots_.ids[slot]);
     }
-    return ids;
+    return registrations;
   }
+
+#if TARGET_OS_IOS
+  std::vector<int64_t> TakeRegisteredIds(int keep) {
+    return TakeRegistrations(keep).ids;
+  }
+#endif
 
   // The target of the current set's ring. `ring` stores its entries, which
   // the target points to; the call copies them.
@@ -535,6 +651,9 @@ std::unique_ptr<RenderTarget> CreatePlatformRenderTarget(
     for (int slot = 0; slot < kBufferCount; ++slot) {
       slots.ids[slot] = [registry registerTexture:slots.textures[slot]];
     }
+#if TARGET_OS_OSX
+    RecordRegistrations(kBufferCount);
+#endif
   });
   return std::make_unique<MetalRenderTarget>(device, registry, slots,
                                              copy_free);

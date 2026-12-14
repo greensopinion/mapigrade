@@ -905,7 +905,7 @@ void main() {
     });
 
     // On iOS a registration gets a new id; macOS derives the id from the
-    // texture object, which the map registers again.
+    // texture object, and the map registers new objects at the wake.
     testWidgets('the displayed frame after a wake comes from the textures '
         'registered at the wake', (tester) async {
       if (skipOnWeb(nativeHooks)) return;
@@ -920,7 +920,7 @@ void main() {
       final after = List.of(controller.textureIds);
       await frame;
       expect(after, hasLength(before.length));
-      if (onIOS) {
+      if (onIOS || onMacOS) {
         expect(after.toSet().intersection(before.toSet()), isEmpty);
       }
     });
@@ -1046,6 +1046,170 @@ void main() {
       expect(elapsed, greaterThanOrEqualTo(1900));
       expect(elapsed, lessThan(6000));
       expect(controller.stats().wakeTimeouts, 1);
+    });
+  });
+
+  // Spec map-texture, "Texture release while Flutter reads a texture" (design
+  // D530 of the fix-macos-texture-unregister-crash change). A FrameCamera event
+  // of a displayed frame arrives while Flutter's raster thread still reads the
+  // frame's texture, which takes the delay that each test sets.
+  group('texture release during a read', () {
+    tearDown(() {
+      if (!kIsWeb) setTextureReadDelayForTesting(Duration.zero);
+      setAsleepForTesting(false);
+    });
+
+    /// Whether the running test doesn't apply to the platform. The tests on
+    /// macOS only count registrations, which the hook doesn't do on iOS.
+    bool skipRead({bool macOSOnly = false}) {
+      if (skipOnWeb(nativeHooks)) return true;
+      if (onMacOS || (onIOS && !macOSOnly)) return false;
+      markTestSkipped(
+        macOSOnly
+            ? 'only macOS defers the release of registrations'
+            : 'Flutter reads no pixel buffers on Android',
+      );
+      return true;
+    }
+
+    /// The displayed frame with the camera of [longitude].
+    Future<FrameCamera> displayedAt(
+      MapTextureController controller,
+      double longitude,
+    ) => waitFor<FrameCamera>(
+      controller.frames,
+      (f) => near(f.camera.longitude, longitude),
+    );
+
+    void moveTo(MapTextureController controller, double longitude) => controller
+        .setCamera(MapCamera(latitude: 0, longitude: longitude, zoom: 3));
+
+    Future<MapTextureController> showColorMap(WidgetTester tester) async {
+      final controller = await showMap(tester);
+      final frame = waitFor<FrameCamera>(controller.frames, (_) => true);
+      controller.loadStyleJson(colorStyle('#3366cc'));
+      await frame;
+      return controller;
+    }
+
+    Future<void> untilRegistrations(int count) async {
+      final deadline = DateTime.now().add(const Duration(seconds: 5));
+      while (textureRegistrationsForTesting() != count &&
+          DateTime.now().isBefore(deadline)) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      expect(textureRegistrationsForTesting(), count);
+    }
+
+    /// Waits until the maps of earlier tests have no registrations.
+    Future<void> untilNoMaps() async {
+      expect(waitForReleasesForTesting(), isTrue);
+      await untilRegistrations(0);
+    }
+
+    testWidgets('100 sleeps while Flutter reads the displayed frame', (
+      tester,
+    ) async {
+      if (skipRead()) return;
+      final controller = await showColorMap(tester);
+      setTextureReadDelayForTesting(const Duration(milliseconds: 3));
+      for (var run = 1; run <= 100; run++) {
+        setAsleepForTesting(true);
+        moveTo(controller, run * 0.5);
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        final frame = displayedAt(controller, run * 0.5);
+        setAsleepForTesting(false);
+        await frame;
+      }
+      expect(controller.stats().sleeps, 100);
+    });
+
+    testWidgets('50 disposes while Flutter reads the displayed frame', (
+      tester,
+    ) async {
+      if (skipRead()) return;
+      setTextureReadDelayForTesting(const Duration(milliseconds: 3));
+      for (var run = 0; run < 50; run++) {
+        final controller = await showColorMap(tester);
+        controllers.remove(controller);
+        controller.dispose();
+      }
+      expect(waitForReleasesForTesting(), isTrue);
+    });
+
+    testWidgets('the kept frame released while Flutter reads it', (
+      tester,
+    ) async {
+      if (skipRead(macOSOnly: true)) return;
+      await untilNoMaps();
+      final controller = await showColorMap(tester);
+      setTextureReadDelayForTesting(const Duration(milliseconds: 3));
+      for (var run = 1; run <= 50; run++) {
+        final frame = displayedAt(controller, run * 0.5);
+        moveTo(controller, run * 0.5);
+        await frame;
+        controller.setHidden(true);
+        setAsleepForTesting(true);
+        await untilRegistrations(0);
+        setAsleepForTesting(false);
+        controller.setHidden(false);
+      }
+    });
+
+    testWidgets('a wake before the textures of the sleep are unregistered', (
+      tester,
+    ) async {
+      if (skipRead(macOSOnly: true)) return;
+      await untilNoMaps();
+      final controller = await showColorMap(tester);
+      final registrations = textureRegistrationsForTesting();
+      setTextureReadDelayForTesting(const Duration(milliseconds: 3));
+      var longitude = 0.0;
+      Future<int> displayNext() async {
+        longitude += 0.1;
+        final frame = displayedAt(controller, longitude);
+        moveTo(controller, longitude);
+        return (await frame).slot;
+      }
+
+      await displayNext();
+      for (var run = 0; run < 50; run++) {
+        final ids = List.of(controller.textureIds);
+        setAsleepForTesting(true);
+        setAsleepForTesting(false);
+        expect(
+          controller.textureIds.toSet().intersection(ids.toSet()),
+          isEmpty,
+        );
+        expect(textureRegistrationsForTesting(), greaterThan(registrations));
+        await untilRegistrations(registrations);
+        // A slot without a registration displays no frame, and consecutive
+        // frames are in different slots.
+        final slots = {for (var i = 0; i < 4; i++) await displayNext()};
+        expect(slots.length, greaterThan(1));
+      }
+    });
+
+    testWidgets('registrations do not accumulate over 100 sleeps', (
+      tester,
+    ) async {
+      if (skipRead(macOSOnly: true)) return;
+      await untilNoMaps();
+      final controller = await showColorMap(tester);
+      final registrations = textureRegistrationsForTesting();
+      expect(registrations, controller.textureIds.length);
+      for (var run = 1; run <= 100; run++) {
+        setAsleepForTesting(true);
+        moveTo(controller, run * 0.5);
+        final frame = displayedAt(controller, run * 0.5);
+        setAsleepForTesting(false);
+        await frame;
+      }
+      await untilRegistrations(registrations);
+
+      controllers.remove(controller);
+      controller.dispose();
+      await untilRegistrations(0);
     });
   });
 

@@ -9,12 +9,15 @@
 #include <pthread.h>
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cstdlib>
 #include <cstring>
 #include <map>
 #include <mutex>
 #include <set>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -42,6 +45,28 @@ void RecordReleased(CVPixelBufferRef buffer) {
   IOSurfaceSetValue(surface, kReleasedKey, (__bridge CFTypeRef) @(tag));
   gReleased.push_back(
       {IOSurfaceGetID(surface), IOSurfaceGetAllocSize(surface), tag});
+}
+
+static std::atomic<int64_t> gTextureReadDelayMs{0};
+static std::atomic<int32_t> gTextureRegistrations{0};
+
+void DelayTextureRead() {
+  if (int64_t delay_ms = gTextureReadDelayMs; delay_ms > 0) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(delay_ms));
+  }
+}
+
+#if TARGET_OS_OSX
+void RecordRegistrations(int change) { gTextureRegistrations += change; }
+#endif
+
+extern "C" void map_texture_set_texture_read_delay_for_testing(
+    int64_t delay_ms) {
+  gTextureReadDelayMs = delay_ms;
+}
+
+extern "C" int32_t map_texture_texture_registrations_for_testing(void) {
+  return gTextureRegistrations;
 }
 
 namespace {

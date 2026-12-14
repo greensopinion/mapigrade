@@ -34,6 +34,10 @@ int openReadersForTesting() => _unsupported();
 
 void resetWindowCountsForTesting() => _unsupported();
 
+void setTextureReadDelayForTesting(Duration delay) => _unsupported();
+
+int textureRegistrationsForTesting() => _unsupported();
+
 void reduceMemoryUseForTesting() => _unsupported();
 
 String thermalStateForTesting() => _unsupported();

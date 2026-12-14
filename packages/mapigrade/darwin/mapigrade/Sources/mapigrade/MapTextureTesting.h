@@ -8,6 +8,12 @@
 
 // The test instrumentation in MapTextureTesting.mm that the plugin calls.
 void RecordReleased(CVPixelBufferRef buffer);
+// Waits for the time that map_texture_set_texture_read_delay_for_testing set.
+void DelayTextureRead();
+#if TARGET_OS_OSX
+// Adds `change` to the number of texture registrations.
+void RecordRegistrations(int change);
+#endif
 #if TARGET_OS_IOS
 void MLTTakeArmedCensus();
 #endif

@@ -73,6 +73,16 @@ void resetWindowCountsForTesting() {
   mapTextureTargetReplacementsForTesting(1);
 }
 
+/// On macOS and iOS, makes each read of a map's texture by Flutter take at
+/// least [delay]. Does nothing on Android.
+void setTextureReadDelayForTesting(Duration delay) =>
+    mapTextureSetTextureReadDelayForTesting(delay.inMilliseconds);
+
+/// On macOS, the number of texture registrations of all maps that haven't been
+/// released. 0 on iOS and Android.
+int textureRegistrationsForTesting() =>
+    mapTextureTextureRegistrationsForTesting();
+
 /// Asks every map to release cached renderer resources, as the platform does
 /// after a memory warning.
 void reduceMemoryUseForTesting() => mapTextureReduceMemoryUseForTesting();

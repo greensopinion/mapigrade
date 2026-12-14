@@ -923,5 +923,15 @@ external int mapTextureInstalledWindowsForTesting(int reset);
 )
 external int mapTextureTargetReplacementsForTesting(int reset);
 
+@Native<Void Function(Int64)>(
+  symbol: 'map_texture_set_texture_read_delay_for_testing',
+)
+external void mapTextureSetTextureReadDelayForTesting(int delayMs);
+
+@Native<Int32 Function()>(
+  symbol: 'map_texture_texture_registrations_for_testing',
+)
+external int mapTextureTextureRegistrationsForTesting();
+
 @Native<Void Function()>(symbol: 'map_texture_reduce_memory_use_for_testing')
 external void mapTextureReduceMemoryUseForTesting();
