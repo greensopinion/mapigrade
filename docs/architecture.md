@@ -163,14 +163,6 @@ A sleep starts on the platform thread (`MapTexture::SetSleep`), and no GPU work 
 - macOS and iOS: the slots' Flutter textures. On iOS, the plugin also makes Flutter's texture cache release the buffers it kept (design D292). On macOS the cache keeps them until Flutter creates later textures.
 - Android: the images, after the map thread has destroyed the window surface, and then the image readers.
 
-On macOS, Flutter's `unregisterTexture:` frees a texture that Flutter's raster thread can still be reading (flutter/flutter#195730). When a map sleeps or is disposed, the plugin therefore releases its textures in three steps (designs D527 and D528 of the fix-macos-texture-unregister-crash change):
-
-1. It closes the textures: from then on they give Flutter no frame.
-2. It queues a block on the run loop of the raster thread. The run loop runs the block only after the reads that had started have finished.
-3. The block makes the main thread unregister the textures.
-
-The main thread waits for none of these steps, so a map can wake before its earlier textures are unregistered. A wake therefore registers new texture objects (design D529).
-
 A map that keeps the displayed frame also keeps that frame's buffer and texture (design D298), or on Android its image and image reader (design D299).
 
 The map, its style, sources, overlays, feature state and camera stay in place, and the map thread keeps applying commands, such as camera changes, while the map sleeps. Feature queries wait until the first frame that the map thread publishes after the wake (design D305 of the full-frame-after-wake change).
