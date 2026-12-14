@@ -186,6 +186,8 @@ void main() {
       await tester.pump(const Duration(milliseconds: 20));
     }
 
+    // Listens before the wake: an idle map has no later frame.
+    final afterWake = controller!.frames.first;
     addTraceForTesting('pop');
     navigator.pop();
     await tester.pump();
@@ -230,7 +232,7 @@ void main() {
     }
     expect(pixel(2, 2), red, reason: reason);
     expect(pixel(mapSize.width / 2, mapSize.height / 2), [0, 0, 255]);
-    await controller!.frames.first.timeout(const Duration(seconds: 20));
+    await afterWake.timeout(const Duration(seconds: 20));
     expect(controller!.stats().sessionAttachments, 2);
   });
 
