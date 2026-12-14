@@ -7,7 +7,7 @@ Defines the demo app that developers build from source to try `flutter_mapigrade
 ## Requirements
 
 ### Requirement: Demo app
-The repository SHALL contain a demo app in `packages/demo/` that is a member of the pub workspace and is not published. The demo SHALL run on Android, iOS and macOS, on the versions and architectures the package supports. Its Dart code SHALL import only the main library of the package, `package:flutter_mapigrade/flutter_mapigrade.dart`, and no library under `package:flutter_mapigrade/src/`. Each showcase screen SHALL display the map with `MapigradeLayer` as the base layer of a `flutter_map` map, with the `flutter_map` gestures for panning, zooming and rotating enabled.
+The repository SHALL contain a demo app in `packages/demo/` that is a member of the pub workspace and is not published. The demo SHALL run on Android, iOS, macOS and web, on the versions, architectures and browsers the package supports. Its Dart code SHALL import only the main library of the package, `package:flutter_mapigrade/flutter_mapigrade.dart`, and no library under `package:flutter_mapigrade/src/`. Each showcase screen SHALL display the map with `MapigradeLayer` as the base layer of a `flutter_map` map, with the `flutter_map` gestures for panning, zooming and rotating enabled.
 
 #### Scenario: Demo imports
 - **WHEN** the demo's Dart files are inspected
@@ -24,6 +24,10 @@ The repository SHALL contain a demo app in `packages/demo/` that is a member of 
 #### Scenario: Map failure
 - **WHEN** the layer reports a failure on a showcase screen, for example because a style can't be loaded
 - **THEN** the demo shows the failure's message and continues to run
+
+#### Scenario: Demo in a browser
+- **WHEN** a developer runs the demo with `flutter run -d chrome` from `packages/demo` with a hosted pin, and opens each showcase
+- **THEN** each showcase displays its map and overlays as on macOS
 
 ### Requirement: Gallery
 The demo SHALL open at a gallery that lists its showcases in this order: "Flyover", "Inspect features", "Polylines", "Style overlay", "Pitch and markers", "Terrain" and "Globe". Each entry SHALL show the showcase's title and a sentence that states what the developer can try on its screen. Choosing an entry SHALL open the showcase's screen. Each showcase screen SHALL have its own map, which the screen creates when it opens and disposes when it closes. Each showcase screen SHALL have a control that goes back to the gallery, and the platform's back navigation SHALL also go back to the gallery. The gallery SHALL list only showcases of features that a user of an application sees or does; it SHALL NOT list settings such as HTTP headers, the layer's alignment or the tile cache size.
@@ -476,3 +480,18 @@ A tap on a pin SHALL show the race's name. A control SHALL switch the projection
 #### Scenario: Change style
 - **WHEN** the projection is `vertical-perspective` and the developer chooses Positron
 - **THEN** the map shows Positron as a globe with the projection `vertical-perspective`, and the pins stay on their places
+
+### Requirement: Public web demo
+A build of the demo for web SHALL be published at `https://greensopinion.github.io/mapigrade/demo/` from the newest release tag whose pin is a hosted build, or from `main` when a maintainer deploys by hand. A workflow SHALL build and deploy it on each push of a release tag, and SHALL fail without changing the published demo when the tag's pin has no browser modules. The page SHALL NOT be cross-origin isolated. The demo SHALL use only tile and style hosts whose terms allow a public demo and that answer its requests from the page's origin. The READMEs of `mapigrade`, `flutter_mapigrade` and the demo SHALL link to it and name the browsers it supports.
+
+#### Scenario: Release deploys the demo
+- **WHEN** a maintainer pushes a release tag whose pin is a hosted build
+- **THEN** the workflow deploys the demo of that tag, and the page opens the gallery in desktop Chrome, Safari and Firefox
+
+#### Scenario: Release without browser modules
+- **WHEN** a maintainer pushes a release tag whose pin is a release pin
+- **THEN** the workflow fails with a message that the release has no browser modules, and the published demo doesn't change
+
+#### Scenario: Markers aligned in the public demo
+- **WHEN** a user pans the pitch-and-markers showcase of the public demo in Chrome
+- **THEN** the markers stay on their coordinates while the map moves
