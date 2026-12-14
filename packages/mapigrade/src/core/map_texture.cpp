@@ -27,6 +27,9 @@ std::atomic<int64_t (*)()> test_clock{nullptr};
 // The default of 2 s is longer than the wake to the first full frame on the
 // reference devices (design D306 of the full-frame-after-wake change).
 constexpr int64_t kWakeFullFrameTimeoutMs = 2'000;
+// FFI default 2.5 (design D489 of the adopt-ffi-0-202612-3 change). Keep it
+// equal to the web controller's value.
+constexpr double kLodZoomTolerance = 1;
 std::atomic<int64_t> wake_full_frame_timeout_ms{-1};
 // Design D474 of the limit-session-waits change.
 constexpr int64_t kServiceWaitTimeoutMs = 5'000;
@@ -627,6 +630,15 @@ std::optional<Camera> MapTexture::CameraForTesting() {
     return std::nullopt;
   }
   return CameraOf(snapshot.view.camera);
+}
+
+std::optional<double> MapTexture::LodZoomToleranceForTesting() {
+  mln_map_snapshot snapshot{};
+  snapshot.size = sizeof(snapshot);
+  if (mln_map_get_snapshot(map_, &snapshot, nullptr) != MLN_STATUS_OK) {
+    return std::nullopt;
+  }
+  return snapshot.tile.lod_zoom_tolerance;
 }
 
 void MapTexture::Resize(const Viewport& viewport) {
@@ -1251,6 +1263,8 @@ bool MapTexture::Init() {
   // adopt-ffi-0-202612-3 change).
   options.fields |= MLN_MAP_OPTION_BEARING_LIMIT;
   options.bearing_limit.kind = MLN_BEARING_LIMIT_KIND_FREE;
+  options.fields |= MLN_MAP_OPTION_LOD_ZOOM_TOLERANCE;
+  options.lod_zoom_tolerance = kLodZoomTolerance;
   if (!AwaitInit("mln_map_set_options", 5'000'000'000, [&](AsyncCall call) {
         return mln_map_set_options(map_, &options, call.completion,
                                    call.diagnostic);

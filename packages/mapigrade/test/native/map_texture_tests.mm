@@ -4230,6 +4230,20 @@ void LayerMapKeepsItsBearingAtLowZoom() {
   map_texture_dispose(handle);
 }
 
+void MapsHaveTheReducedTileDetail() {
+  for (bool owned : {false, true}) {
+    int64_t handle =
+        owned ? CreateOwnedMap(CenterCamera(0, 0, 3)) : CreateBufferMap();
+    auto owner = last_owner.lock();
+    map_texture_resize(handle, 200, 200, 2.0);
+    if (!owned) map_texture_set_camera(handle, 0, 0, 3, 0, 1);
+    REQUIRE(Settled(handle, 1));
+    CHECK(owner->LodZoomToleranceForTesting() == 1.0);
+    owner.reset();
+    map_texture_dispose(handle);
+  }
+}
+
 void OwnedMapKeepsPitchAndBearingAtLowZoom() {
   map_texture_limits limits = WideLimits();
   limits.max_pitch = 60;
@@ -5954,7 +5968,7 @@ int main(int argc, char** argv) {
       {"OwnedMapRejectsInvalidStart", OwnedMapRejectsInvalidStart},
       {"CameraCommandsAreRefusedWhenDartOwnsTheCamera",
        CameraCommandsAreRefusedWhenDartOwnsTheCamera},
-      {"JumpReportsCompleted", JumpReportsCompleted}, {"LayerMapKeepsItsBearingAtLowZoom", LayerMapKeepsItsBearingAtLowZoom}, {"OwnedMapKeepsPitchAndBearingAtLowZoom", OwnedMapKeepsPitchAndBearingAtLowZoom},
+      {"JumpReportsCompleted", JumpReportsCompleted}, {"LayerMapKeepsItsBearingAtLowZoom", LayerMapKeepsItsBearingAtLowZoom}, {"OwnedMapKeepsPitchAndBearingAtLowZoom", OwnedMapKeepsPitchAndBearingAtLowZoom}, {"MapsHaveTheReducedTileDetail", MapsHaveTheReducedTileDetail},
       {"CancelledEaseReportsCancelled", CancelledEaseReportsCancelled},
       {"LimitsKeepJumpWithinBounds", LimitsKeepJumpWithinBounds},
       {"FitBoundsWithoutRoomIsCancelled", FitBoundsWithoutRoomIsCancelled},

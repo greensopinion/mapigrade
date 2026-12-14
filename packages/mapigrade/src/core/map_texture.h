@@ -132,6 +132,7 @@ class MapTexture : public std::enable_shared_from_this<MapTexture> {
 
   // For tests, any thread: the map's camera as of the last command that ran.
   std::optional<Camera> CameraForTesting();
+  std::optional<double> LodZoomToleranceForTesting();
 
   // Any thread except the map thread. While paused, the map thread submits no
   // GPU work; pausing returns after a render in progress has ended. Resuming

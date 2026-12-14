@@ -69,6 +69,10 @@ Future<MapTextureController> createMapTextureController({
 /// downloads (design D455).
 void setMaximumCacheSize(int bytes) {}
 
+// FFI default 2.5 (design D489 of the adopt-ffi-0-202612-3 change). Keep it
+// equal to the native core's value.
+const _lodZoomTolerance = 1.0;
+
 // The `RuntimeEventFlag` bits of the events that a map reports.
 const _eventStyleLoaded = 16;
 const _eventLoadingFailed = 128;
@@ -310,6 +314,7 @@ class WebMapTextureController implements MapTextureController {
     // MapLibre's default locks the bearing to 0 at low zoom (design D482 of
     // the adopt-ffi-0-202612-3 change).
     mapOptions['bearingLimit'] = {'kind': 'free'}.jsify();
+    mapOptions['lodZoomTolerance'] = _lodZoomTolerance.toJS;
     await _map.setOptions(mapOptions).toDart;
     if (_ownsCamera) {
       final camera = initialCamera!;
@@ -1610,6 +1615,11 @@ class WebMapTextureController implements MapTextureController {
   /// The overlay sources that the map added to the style.
   @visibleForTesting
   int overlaySourceAddsForTesting = 0;
+
+  /// The tile detail tolerance that the map uses.
+  @visibleForTesting
+  double get lodZoomToleranceForTesting =>
+      _map.getSnapshot().tile.lodZoomTolerance;
 
   /// The IDs of the style's layers, from bottom to top.
   @visibleForTesting

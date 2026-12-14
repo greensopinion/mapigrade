@@ -271,6 +271,15 @@ extension type MapSnapshotJs._(JSObject _) implements JSObject {
 
   /// The map's view.
   external MapViewJs get view;
+
+  /// How the map selects tiles.
+  external MapTileSettingsJs get tile;
+}
+
+/// A `MapTileSettings`.
+extension type MapTileSettingsJs._(JSObject _) implements JSObject {
+  /// How much of a pitched view keeps the map's zoom.
+  external double get lodZoomTolerance;
 }
 
 /// A `RenderSnapshot`.
