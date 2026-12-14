@@ -30,7 +30,11 @@
 # run //bindings/typescript:build <preset>`, the files of the preset's npm
 # runtime package (bindings/typescript/scripts/pack.ts), its licenses/, and
 # binding.js, the binding's browser entry bundled into one ES module with
-# `deno bundle`. Upstream releases have no browser build.
+# `deno bundle`. Upstream releases have these files in npm packages instead
+# (scripts/fetch_web_ffi.sh).
+#
+# We haven't run this script for an FFI commit with the API of 0.202612.3 or
+# later.
 #
 # The tag is maplibre-native-ffi-<short commit> unless --tag names another, as
 # for a rebuild of a commit whose tag exists. <out> is

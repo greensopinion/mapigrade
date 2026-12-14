@@ -1,6 +1,10 @@
 ## Unreleased
 
+- On web, PMTiles files load only from a server that supports HTTP range requests. On Android, iOS and macOS, this applies to PMTiles files that the map loads over HTTP. The development server of `flutter run` doesn't support range requests, so it can fail to load PMTiles assets.
+- A map renders again after the device or the browser took its GPU device away, for example when iOS rejected the map's GPU work in the background.
+- Fixed: in Safari, maps stopped after Safari restarted its networking process.
 - Fixed: on macOS, the app could crash when a map was removed or hidden, or when the app was hidden or its window was minimized.
+- Uses MapLibre Native FFI [0.202612.3](https://github.com/maplibre/maplibre-native-ffi/releases/tag/v0.202612.3), which MapLibre published. Android builds download it from Maven Central, and iOS and macOS builds from its GitHub release.
 
 ## 1.0.2
 

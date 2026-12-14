@@ -30,7 +30,7 @@ jobs:
         run: |
           scripts/fetch_web_ffi.sh
           if [[ ! -d packages/mapigrade/assets/web/webgpu || ! -d packages/mapigrade/assets/web/webgl ]]; then
-            echo "::error::The pin of ${GITHUB_REF_NAME} is a release pin, which has no browser modules; the deployed demo stays as it was."
+            echo "::error::The pinned build of ${GITHUB_REF_NAME} has no browser modules; the deployed demo stays as it was."
             exit 1
           fi
       # Without cross-origin isolation, which Pages can't set, Flutter uses

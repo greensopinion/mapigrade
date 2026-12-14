@@ -127,6 +127,7 @@ MapigradeMap(
 
 - `StyleSource.url` takes an `https://` URL, or an `asset://<asset key>` URL for a Flutter asset. `StyleSource.json` takes a style document.
 - URLs in a style can also refer to Flutter assets, including PMTiles files: `pmtiles://asset://assets/tiles.pmtiles`.
+- On web, PMTiles files load only from a server that supports HTTP range requests. The development server of `flutter run` doesn't, so it can fail to load PMTiles assets.
 - On Android, exclude PMTiles assets from compression in `android/app/build.gradle.kts`. Otherwise each read decompresses the file from its start:
 
   ```kotlin
@@ -401,8 +402,8 @@ The app calls nothing for any of the following.
 
 On web, the map renders into a canvas element of its own, which `MapigradeMap` shows with a platform view, and Flutter draws the map's children and markers above it. The map uses WebGPU where the browser has a WebGPU adapter, except in Safari, and WebGL2 otherwise. We tested in Chrome, Safari and Firefox on a Mac.
 
-- **Browser modules:** versions 1.0.0 and later contain the browser build of MapLibre Native FFI, except a version whose CHANGELOG states that it has no map on web. Without it, `Mapigrade.isSupported` is false on web, and an app for web still builds.
-- **Download size:** when the app creates its first map, the browser downloads the modules of one backend: about 7.7 MB, or about 3 MB with gzip compression.
+- **Browser modules:** versions 1.0.0 and later contain the browser build of MapLibre Native FFI. An app's build downloads nothing more for web.
+- **Download size:** when the app creates its first map, the browser downloads the modules of one backend: about 9 MB, or about 3.5 MB with gzip compression.
 - **Server:** serve `.wasm` files with the content type `application/wasm`. With another content type, the browser compiles the modules more slowly.
 - **Header rules:** the map sends the headers of `HttpHeaderRule`s with each matching request. A server of another origin must allow the headers in its CORS preflight response, and a request with such headers fails when the server redirects it.
 - **`User-Agent`:** the map doesn't send `defaultUserAgent`, because the browser sets `User-Agent`. The browser can also replace a `User-Agent` that a header rule sets.
@@ -446,8 +447,8 @@ llvm-symbolizer --obj=libmaplibre-native-c.named.so 0xa6e3d8
 
 The package contains no native libraries of MapLibre Native FFI. The first build on a machine downloads them:
 
-- **Android:** the archive `maplibre-native-c-<preset>.tar.gz` of each of four Android presets, 22 to 24 MB each, from a GitHub release of this repository. Gradle checks each against the checksum that the package states.
-- **iOS and macOS:** `MaplibreNativeC.xcframework.zip`, 63 MB, from a GitHub release of this repository. Swift Package Manager checks it against the checksum that the package states.
+- **Android:** the AAR `org.maplibre.nativeffi:maplibre-native-ffi-runtime-android`, 64 MB, from Maven Central.
+- **iOS and macOS:** `MaplibreNativeC.xcframework.zip`, 57 MB, from the GitHub release of [MapLibre Native FFI](https://github.com/maplibre/maplibre-native-ffi). Swift Package Manager checks it against the checksum that the package states.
 
 Gradle and Swift Package Manager cache the downloads for later builds.
 

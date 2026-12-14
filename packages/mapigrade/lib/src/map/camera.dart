@@ -151,8 +151,18 @@ final class GeoBounds {
   String toString() => 'GeoBounds($southWest, $northEast)';
 }
 
-/// The limits of a `MapigradeMap`'s camera: gestures, camera commands and
-/// the initial camera keep the camera within them.
+/// The limits of a `MapigradeMap`'s camera.
+///
+/// Camera commands and the initial camera stay within them. A gesture can move
+/// the camera a little past the zoom, pitch and bounds limits, against an
+/// increasing resistance, and the camera returns to the limit when the gesture
+/// ends. Meanwhile `MapigradeCameraController` reports the camera past the
+/// limit, with a negative pitch when a gesture tilts past a [minPitch] of 0.
+/// Clamp the reported values where your code needs them within the limits.
+///
+/// An equal minimum and maximum don't hold the camera still during a gesture.
+/// For a fixed zoom or pitch, also turn the gesture off with
+/// `MapigradeGestures`.
 @immutable
 final class CameraLimits {
   /// Limits with the given ranges and, with [bounds], an area that the
@@ -184,8 +194,8 @@ final class CameraLimits {
   /// The minimum pitch in degrees.
   final double minPitch;
 
-  /// The maximum pitch in degrees; by default 85, the highest pitch that
-  /// [CameraLimits] allows.
+  /// The maximum pitch in degrees at every zoom; by default 85, the highest
+  /// pitch that [CameraLimits] allows.
   final double maxPitch;
 
   /// The area that the camera's center stays within, or null for none.

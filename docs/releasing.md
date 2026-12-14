@@ -8,7 +8,7 @@ Both packages always have the same version, and `flutter_mapigrade` depends on `
 
 Check that `main` can be released:
 
-- `packages/mapigrade/maplibre_ffi.lock` has a release pin of a MapLibre Native FFI release, not `unstable-native-snapshot` or a hosted build; `packages/mapigrade/test/ffi_pins_test.dart` fails for a stable version with a hosted pin. With a hosted pin, only a prerelease can be published; see "Publish a prerelease with a hosted pin". The one exception is 1.0.x with the hosted build `maplibre-native-ffi-6d1a5ed-2`. We published 1.0.0 with that build so that it has a map on web (design D468 of the release-1-0-0 change), and a patch release must not remove that map. The test accepts no other hosted build for 1.0.x, and no hosted build for a later stable version. To update the pin, follow "Switch the pin" in [ffi-builds.md](ffi-builds.md#switch-the-pin).
+- `packages/mapigrade/maplibre_ffi.lock` has a release pin of a MapLibre Native FFI release, not `unstable-native-snapshot` or a hosted build; `packages/mapigrade/test/ffi_pins_test.dart` fails for a stable version with a hosted pin. With a hosted pin, only a prerelease can be published; see "Publish a prerelease with a hosted pin". The one exception is 1.0.x with the hosted build `maplibre-native-ffi-6d1a5ed-2`. We published 1.0.0 with that build so that it has a map on web (design D468 of the release-1-0-0 change), because a release pin had no browser modules then. The test accepts no other hosted build for 1.0.x, and no hosted build for a later stable version. To update the pin, follow "Switch the pin" in [ffi-builds.md](ffi-builds.md#switch-the-pin).
 - Neither `packages/mapigrade/pubspec.yaml` nor `packages/flutter_mapigrade/pubspec.yaml` has `publish_to: none`.
 - The last pull request that changed `mapigrade`'s native code passed the `consumer-build` workflow. That workflow builds an application from the published archives of both packages.
 
@@ -37,7 +37,7 @@ dart pub global run pana packages/mapigrade
 
 pana resolves `flutter_mapigrade`'s dependency on `mapigrade` from pub.dev, so it can check `flutter_mapigrade` only after the new version of `mapigrade` is published (see Publish).
 
-With a hosted pin, the published archive contains the browser modules of `packages/mapigrade/assets/web/`, which git ignores. In the clean clone, run `scripts/fetch_web_ffi.sh` before `flutter pub publish --dry-run`, and check that the file list contains `assets/web/webgpu/` and `assets/web/webgl/`, and that `packages/mapigrade/lib/src/texture/web/browser_modules.dart` sets `browserModulesBundled` to true. With a release pin, the archive has no browser modules: state in the CHANGELOG entry that the version has no map on web, because the README refers to it.
+The published archive contains the browser modules of `packages/mapigrade/assets/web/`, which git ignores. In the clean clone, run `scripts/fetch_web_ffi.sh` before `flutter pub publish --dry-run`, and check that the file list contains `assets/web/webgpu/` and `assets/web/webgl/`, and that `packages/mapigrade/lib/src/texture/web/browser_modules.dart` sets `browserModulesBundled` to true.
 
 When the release changes code in `packages/mapigrade/darwin/` or `packages/mapigrade/src/`, also build the example for iOS in release mode in that clone (`flutter build ios --no-codesign` in `packages/mapigrade/example`): a macOS build doesn't find code that the iOS SDK can't compile, as in 0.2.0-beta.4.
 
@@ -81,7 +81,7 @@ flutter pub publish
 
 Each dry run must report no warnings. After publishing, check each package's page on pub.dev: the version, the changelog and, after pub.dev finishes its analysis, the score and the platforms. Both packages must list Android, iOS and macOS. Tag the published commit `v<version>` and push the tag.
 
-The tag starts the `Deploy the web demo` workflow (`.github/workflows/deploy-demo.yml`). When it has finished, open https://greensopinion.github.io/mapigrade/demo/ in Chrome, open a showcase, and check that the map shows and moves when you drag it. With a release pin, the workflow fails because the release has no browser modules, and the deployed demo stays as it was.
+The tag starts the `Deploy the web demo` workflow (`.github/workflows/deploy-demo.yml`). When it has finished, open https://greensopinion.github.io/mapigrade/demo/ in Chrome, open a showcase, and check that the map shows and moves when you drag it.
 
 Add a `## Unreleased` section at the top of each `CHANGELOG.md` with the first change after the release.
 

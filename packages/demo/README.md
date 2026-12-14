@@ -33,7 +33,7 @@ flutter run -d <emulator id>             # Android emulator
 flutter run --release -d <device id>     # a device; `flutter devices` lists the ids
 ```
 
-To run it in Chrome, run `scripts/fetch_web_ffi.sh` at the repository root and then `flutter run -d chrome` here; the script fetches the browser modules only for a hosted pin, and without them the demo states that the map isn't supported.
+To run it in Chrome, run `scripts/fetch_web_ffi.sh` at the repository root and then `flutter run -d chrome` here; the script fetches the browser modules, and without them the demo states that the map isn't supported.
 
 Frame rates are only meaningful in a release or profile build on a device. On a device with none of the ABIs `arm64-v8a`, `armeabi-v7a` and `x86_64` the demo states that the map isn't supported.
 

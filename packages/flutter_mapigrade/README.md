@@ -139,6 +139,7 @@ FlutterMap(
 - Place the widgets that don't move with the map, such as zoom buttons or a scale bar, after the `MapigradeLayer` among the `FlutterMap` children. Place a widget that changes the camera, or that reads it to decide what to do, there too.
 - `StyleSource.url` takes an `https://` URL, or an `asset://<asset key>` URL for a Flutter asset. `StyleSource.json` takes a style document.
 - URLs in a style can also refer to Flutter assets, including PMTiles files: `pmtiles://asset://assets/tiles.pmtiles`.
+- On web, PMTiles files load only from a server that supports HTTP range requests. The development server of `flutter run` doesn't, so it can fail to load PMTiles assets.
 - On Android, exclude PMTiles assets from compression in `android/app/build.gradle.kts`. Otherwise each read decompresses the file from its start:
 
   ```kotlin
@@ -401,8 +402,8 @@ On web, the map renders into a canvas element of its own, which the layer shows 
 
 Neither package contains the native libraries of MapLibre Native FFI. The first build on a machine downloads them:
 
-- **Android:** the archive `maplibre-native-c-<preset>.tar.gz` of each of four Android presets, 22 to 24 MB each, from a GitHub release of this repository. Gradle checks each against the checksum that the package states.
-- **iOS and macOS:** `MaplibreNativeC.xcframework.zip`, 63 MB, from a GitHub release of this repository. Swift Package Manager checks it against the checksum that the package states.
+- **Android:** the AAR `org.maplibre.nativeffi:maplibre-native-ffi-runtime-android`, 64 MB, from Maven Central.
+- **iOS and macOS:** `MaplibreNativeC.xcframework.zip`, 57 MB, from the GitHub release of [MapLibre Native FFI](https://github.com/maplibre/maplibre-native-ffi). Swift Package Manager checks it against the checksum that the package states.
 
 Gradle and Swift Package Manager cache the downloads for later builds.
 

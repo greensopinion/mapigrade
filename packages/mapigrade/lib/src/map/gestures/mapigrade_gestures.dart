@@ -56,7 +56,8 @@ final class MapigradeGestures {
   final bool twoFingerTapZoom;
 
   /// Whether a bearing within 7 degrees of north when a gesture ends eases
-  /// to north.
+  /// to north, and whether a twist or a drag turns the map more slowly within 12 degrees
+  /// of north.
   final bool snapToNorth;
 
   /// Whether the arrow keys, `+` and `-` move the camera while the map has
