@@ -88,6 +88,12 @@ bool IsDispatchWorker(thread_act_t thread) {
     // program counter is at start_wqthread.
     base_return = arm_thread_state64_get_lr(state);
     if (base_return == 0) base_return = arm_thread_state64_get_pc(state);
+    // The system can create a worker long before it first runs; until then its
+    // program counter is 0.
+    if (base_return == 0) {
+      thread_resume(thread);
+      return true;
+    }
     uintptr_t fp = arm_thread_state64_get_fp(state);
     for (int i = 0; i < 1024 && fp != 0; ++i) {
       // A frame record: the caller's frame pointer and the return address.
@@ -112,6 +118,14 @@ bool IsDispatchWorker(thread_act_t thread) {
 #else
   return false;
 #endif
+}
+
+bool HasExited(thread_act_t thread) {
+  thread_basic_info_data_t info;
+  mach_msg_type_number_t count = THREAD_BASIC_INFO_COUNT;
+  return thread_info(thread, THREAD_BASIC_INFO,
+                     reinterpret_cast<thread_info_t>(&info),
+                     &count) != KERN_SUCCESS;
 }
 
 }  // namespace
@@ -140,17 +154,21 @@ extern "C" char* map_texture_process_thread_names_for_testing(void) {
   thread_act_t self = mach_thread_self();
   mach_port_deallocate(mach_task_self(), self);
   std::string names;
+  bool first = true;
   for (mach_msg_type_number_t i = 0; i < count; ++i) {
     char name[64] = {};
     pthread_t thread = pthread_from_mach_thread_np(threads[i]);
     if (thread != nullptr) pthread_getname_np(thread, name, sizeof(name));
-    if (name[0] == '\0' && threads[i] != self &&
-        IsDispatchWorker(threads[i])) {
-      names += "(dispatch worker)";
-    } else {
-      names += name;
+    std::string entry = name;
+    if (entry.empty() && threads[i] != self && IsDispatchWorker(threads[i])) {
+      entry = "(dispatch worker)";
     }
-    if (i + 1 < count) names += '\n';
+    // A thread can exit after task_threads() has listed it.
+    if (!entry.empty() || !HasExited(threads[i])) {
+      if (!first) names += '\n';
+      first = false;
+      names += entry;
+    }
     mach_port_deallocate(mach_task_self(), threads[i]);
   }
   vm_deallocate(mach_task_self(), reinterpret_cast<vm_address_t>(threads),
