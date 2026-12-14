@@ -132,6 +132,56 @@ Future<T> _await<T>(WidgetTester tester, Future<T> future, String what) async {
   return value as T;
 }
 
+/// Two fingers on the map.
+class _Fingers {
+  _Fingers(this._a, this._b, this._time);
+
+  final TestGesture _a, _b;
+  final Duration _time;
+
+  /// Puts two fingers down and moves them through the positions that [at]
+  /// gives for 0 to 1. They stay down, and still for long enough that nothing
+  /// glides.
+  static Future<_Fingers> drag(
+    WidgetTester tester,
+    (Offset, Offset) Function(double t) at,
+  ) async {
+    const steps = 30;
+    final a = await tester.startGesture(at(0).$1, pointer: 1);
+    final b = await tester.startGesture(at(0).$2, pointer: 2);
+    for (var i = 1; i <= steps; ++i) {
+      final time = Duration(milliseconds: 16 * i);
+      await a.moveTo(at(i / steps).$1, timeStamp: time);
+      await b.moveTo(at(i / steps).$2, timeStamp: time);
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await _settle(tester);
+    return _Fingers(a, b, const Duration(milliseconds: 16 * steps + 500));
+  }
+
+  Future<void> lift() async {
+    await _a.up(timeStamp: _time);
+    await _b.up(timeStamp: _time);
+  }
+}
+
+/// Two fingers that move up by [distance] together, or down if negative.
+(Offset, Offset) Function(double) _tilt(double distance) => (t) {
+  final y = 200 + distance / 2 - distance * t;
+  return (Offset(130, y), Offset(230, y));
+};
+
+/// Records the camera changes and rests of [map].
+class _Changes {
+  _Changes(_Map map) {
+    addTearDown(map.camera.cameraChanges.listen(changes.add).cancel);
+    addTearDown(map.camera.rests.listen(rests.add).cancel);
+  }
+
+  final changes = <CameraChange>[];
+  final rests = <MapigradeCamera>[];
+}
+
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   recordMapEvents();
@@ -370,6 +420,46 @@ void main() {
       expect(camera.center!.longitude, lessThanOrEqualTo(0.01 + 1e-9));
     });
 
+    // Designs D482 and D483 of the adopt-ffi-0-202612-3 change.
+    testWidgets('a jump sets the pitch and the bearing at low zoom', (
+      tester,
+    ) async {
+      final map = _Map();
+      await _show(tester, map, _app(map));
+      await _await(
+        tester,
+        map.camera.jumpTo(
+          const MapigradeCamera(zoom: 2, pitch: 50, bearing: 90),
+        ),
+        'the jump',
+      );
+      await _settle(tester);
+      final camera = map.frame(tester).camera;
+      expect(camera.zoom, closeTo(2, 0.001));
+      expect(camera.pitch, closeTo(50, 0.001));
+      expect(camera.bearing, closeTo(90, 0.001));
+    });
+
+    testWidgets('an ease past a limit stops at the limit', (tester) async {
+      final map = _Map();
+      await _show(tester, map, _app(map, limits: CameraLimits(maxZoom: 16)));
+      final recorded = _Changes(map);
+      await _await(
+        tester,
+        map.camera.easeTo(
+          const MapigradeCamera(zoom: 18),
+          duration: const Duration(milliseconds: 500),
+        ),
+        'the ease',
+      );
+      await _settle(tester);
+      expect(recorded.changes.length, greaterThan(2));
+      for (final change in recorded.changes) {
+        expect(change.camera.zoom, lessThanOrEqualTo(16 + 1e-9));
+      }
+      expect(map.frame(tester).camera.zoom, closeTo(16, 1e-6));
+    });
+
     testWidgets('an ease reports command changes and one rest', (tester) async {
       final map = _Map();
       await _show(tester, map, _app(map));
@@ -591,6 +681,192 @@ void main() {
         closeTo(zoom + math.log(200 / 115) / math.ln2, 0.01),
       );
     });
+
+    // Design D484 of the adopt-ffi-0-202612-3 change.
+    testWidgets('a pinch past the minimum zoom returns to it', (tester) async {
+      final map = _Map();
+      await _show(
+        tester,
+        map,
+        _app(
+          map,
+          initial: const MapigradeCamera(center: _center, zoom: 4),
+          limits: CameraLimits(minZoom: 4),
+        ),
+      );
+      final recorded = _Changes(map);
+      final fingers = await _Fingers.drag(
+        tester,
+        (t) => (Offset(180, 60 + 110 * t), Offset(180, 340 - 110 * t)),
+      );
+      expect(map.frame(tester).camera.zoom, lessThan(3.9));
+      for (final change in recorded.changes) {
+        expect(change.camera.zoom, greaterThanOrEqualTo(3.25));
+      }
+      expect(recorded.rests, isEmpty);
+      recorded.changes.clear();
+      await fingers.lift();
+      await _until(tester, () => recorded.rests.isNotEmpty, 'the rest');
+      await _settle(tester);
+      expect(recorded.rests, hasLength(1));
+      expect(recorded.rests.single.zoom, closeTo(4, 1e-6));
+      expect(recorded.changes, isNotEmpty);
+      expect(
+        recorded.changes.map((c) => c.source),
+        everyElement(CameraChangeSource.gesture),
+      );
+    });
+
+    for (final (limits, maximum) in [
+      (CameraLimits(maxPitch: 60), 60.0),
+      (null, 85.0),
+    ]) {
+      testWidgets('a tilt past the maximum pitch $maximum returns to it', (
+        tester,
+      ) async {
+        final map = _Map();
+        await _show(
+          tester,
+          map,
+          _app(
+            map,
+            initial: MapigradeCamera(
+              center: _center,
+              zoom: 14,
+              pitch: maximum - 5,
+            ),
+            limits: limits,
+          ),
+        );
+        final recorded = _Changes(map);
+        final fingers = await _Fingers.drag(tester, _tilt(200));
+        expect(map.frame(tester).camera.pitch, greaterThan(maximum + 1));
+        for (final change in recorded.changes) {
+          expect(change.camera.pitch, lessThanOrEqualTo(maximum + 12));
+        }
+        await fingers.lift();
+        await _until(tester, () => recorded.rests.isNotEmpty, 'the rest');
+        await _settle(tester);
+        expect(map.frame(tester).camera.pitch, closeTo(maximum, 1e-6));
+      });
+    }
+
+    // Design D485 of the adopt-ffi-0-202612-3 change.
+    testWidgets('a twist meets resistance near north while the snap to north '
+        'is on', (tester) async {
+      Future<(double held, double lifted)> twist({required bool snap}) async {
+        final map = _Map();
+        await _show(
+          tester,
+          map,
+          _app(
+            map,
+            initial: const MapigradeCamera(
+              center: _center,
+              zoom: 14,
+              bearing: 40,
+            ),
+            gestures: MapigradeGestures(glides: false, snapToNorth: snap),
+          ),
+        );
+        // Clockwise by 50 degrees, of which the recognizer uses 14 to tell a
+        // twist from a pinch. The rest turns the bearing towards north.
+        final fingers = await _Fingers.drag(tester, (t) {
+          final angle = 50 * t * math.pi / 180;
+          final arm = Offset(math.cos(angle), math.sin(angle)) * 100;
+          return (const Offset(180, 200) - arm, const Offset(180, 200) + arm);
+        });
+        final held = map.frame(tester).camera.bearing!;
+        await fingers.lift();
+        await _settle(tester);
+        final lifted = map.frame(tester).camera.bearing!;
+        await tester.pumpWidget(const SizedBox());
+        return (held, lifted);
+      }
+
+      final (free, freeLifted) = await twist(snap: false);
+      final (resisted, _) = await twist(snap: true);
+      expect(free, inInclusiveRange(2, 12));
+      expect(resisted - free, greaterThan(0.5));
+      expect(freeLifted, closeTo(free, 0.5));
+    });
+
+    // Design D484 of the adopt-ffi-0-202612-3 change: the positions of a frame
+    // whose camera a gesture holds past a limit.
+    for (final (name, limits, at, held)
+        in <
+          (
+            String,
+            CameraLimits,
+            (Offset, Offset) Function(double),
+            bool Function(MapigradeCamera),
+          )
+        >[
+          (
+            'past the bounds',
+            CameraLimits(
+              bounds: GeoBounds(
+                const LatLng(-0.001, -0.001),
+                const LatLng(0.001, 0.001),
+              ),
+            ),
+            (t) => (Offset(80 + 180 * t, 150), Offset(80 + 180 * t, 250)),
+            (c) => c.center!.longitude < -0.0011,
+          ),
+          (
+            'at a negative pitch',
+            CameraLimits(),
+            _tilt(-200),
+            (c) => c.pitch! < -1,
+          ),
+        ]) {
+      testWidgets('markers and the projection while a gesture holds the '
+          'camera $name', (tester) async {
+        const coordinate = LatLng(0.002, 0.001);
+        const marker = Key('marker');
+        final map = _Map();
+        await _show(
+          tester,
+          map,
+          _app(
+            map,
+            limits: limits,
+            children: [
+              MapigradeMarkers(
+                markers: const [
+                  MapigradeMarker(
+                    coordinate: coordinate,
+                    child: SizedBox(key: marker, width: 20, height: 20),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        );
+        final fingers = await _Fingers.drag(tester, at);
+        final frame = map.frame(tester);
+        expect(held(frame.camera), isTrue, reason: '${frame.camera}');
+        final projected = frame.project(coordinate)!;
+        final theirs = map
+            .texture(tester)
+            .projectForTesting(coordinate.latitude, coordinate.longitude)!;
+        expect((projected - theirs).distance, lessThan(0.1));
+        expect(
+          (tester.getCenter(find.byKey(marker)) - projected).distance,
+          lessThan(1),
+        );
+        for (final p in const [
+          Offset(20, 20),
+          Offset(180, 200),
+          Offset(340, 380),
+        ]) {
+          final back = frame.project(frame.unproject(p)!)!;
+          expect((back - p).distance, lessThan(1), reason: '$p');
+        }
+        await fingers.lift();
+        await _settle(tester);
+      });
+    }
 
     testWidgets('a tap reports the coordinate that the displayed frame draws '
         'at its position', (tester) async {

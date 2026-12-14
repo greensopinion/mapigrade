@@ -280,6 +280,38 @@ void main() {
     expect(shown.camera.longitude, closeTo(target.longitude, 1e-9));
   });
 
+  // MapLibre's default locks the bearing to 0 at low zoom (design D482 of the
+  // adopt-ffi-0-202612-3 change).
+  testWidgets('the map turns with the FlutterMap at low zoom', (tester) async {
+    final mapController = MapController();
+    MapTextureController? controller;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Center(
+          child: SizedBox.fromSize(
+            size: mapSize,
+            child: FlutterMap(
+              mapController: mapController,
+              options: const MapOptions(initialCenter: center, initialZoom: 12),
+              children: [
+                MapTextureLayer(
+                  style: StyleSource.json(redStyle),
+                  onController: (c) => controller = c,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await firstFrame(tester, () => controller);
+    mapController.moveAndRotate(center, 4, 30);
+    final shown = await controller!.frames
+        .firstWhere((f) => (f.camera.zoom - 3).abs() < 1e-9)
+        .timeout(const Duration(seconds: 5));
+    expect(shown.camera.bearing % 360, closeTo(330, 1e-6));
+  });
+
   /// A [mapSize] FlutterMap at [center] with only the layer, with [alignment]
   /// or, if null, the layer's default.
   Widget layerApp(
