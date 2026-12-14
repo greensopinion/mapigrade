@@ -26,7 +26,11 @@ const demoStyleUrl = 'https://demotiles.maplibre.org/style.json';
 // A style that loads once. MapLibre can load a style URL twice, from its cache
 // and then from the network, and draws the map again after the second load
 // (design D4 of the fix-flaky-tests change), so the idle tests don't use one.
-const idleStyleUrl = 'asset://assets/style.json';
+// On web it has no PMTiles source, because the web server of `flutter drive`
+// answers range requests with the whole file, which MapLibre refuses.
+const idleStyleUrl = kIsWeb
+    ? 'asset://assets/polyline_style.json'
+    : 'asset://assets/style.json';
 const unreachableStyleUrl = 'https://invalid.example.invalid/style.json';
 
 String colorStyle(String color) => jsonEncode({
