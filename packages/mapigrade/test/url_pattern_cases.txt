@@ -1,0 +1,70 @@
+# The cases of url_pattern_test.dart and native/core/url_pattern_test.cpp.
+# Each line: whether the pattern matches, the pattern, the URL, with one space
+# between them. "" is an empty string.
+
+# Literal text, compared with the complete URL and case-sensitively.
+yes https://tiles.example.com/a https://tiles.example.com/a
+no https://tiles.example.com/a https://tiles.example.com/A
+no https://tiles.example.com/a https://tiles.example.com/ab
+no https://tiles.example.com/a xhttps://tiles.example.com/a
+no https://tiles.example.com/ab https://tiles.example.com/a
+yes "" ""
+no "" a
+no a ""
+
+# ** matches any characters.
+yes https://tiles.example.com/** https://tiles.example.com/v1/1/2/3.pbf
+yes https://tiles.example.com/** https://tiles.example.com/v2/1/2/3.pbf?key=a/b
+yes https://tiles.example.com/** https://tiles.example.com/
+no https://tiles.example.com/** https://tiles.example.com
+no https://tiles.example.com/** https://fonts.example.org/a.pbf
+no https://tiles.example.com/** HTTPS://tiles.example.com/a
+no https://tiles.example.com/** https://TILES.example.com/a
+yes https://tiles.example.com/v2/** https://tiles.example.com/v2/1/2/3.pbf
+no https://tiles.example.com/v2/** https://tiles.example.com/v1/1/2/3.pbf
+yes https://a.example.com/** https://a.example.com/x
+no https://a.example.com/** https://b.example.com/x
+yes **.pbf https://tiles.example.com/1/2/3.pbf
+no **.pbf https://tiles.example.com/1/2/3.png
+yes ** ""
+yes ** https://tiles.example.com/
+yes a***c a/b/c
+yes **/b/**/d a/b/c/b/d
+no **a**a**b aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+
+# * matches any characters except /.
+yes https://*.example.com/** https://a.example.com/x
+yes https://*.example.com/** https://a.b.example.com/x
+no https://*.example.com/** https://attacker.example/x.example.com/x
+no https://*.example.com/** https://example.com/x
+yes http://127.0.0.1:*/** http://127.0.0.1:8080/tiles/1/2/3.pbf
+no http://127.0.0.1:*/** http://127.0.0.2:8080/tiles/1/2/3.pbf
+yes https://a/*/b https://a/x/b
+no https://a/*/b https://a/x/y/b
+yes https://a/* https://a/
+no https://a/* https://a/b/c
+yes a* a
+yes *a*b* xxaxabxx
+
+# ? matches one character except /.
+yes https://a/? https://a/b
+no https://a/? https://a/
+no https://a/? https://a//
+no https://a/? https://a/bc
+
+# \ makes the next character literal, and is literal itself at the end.
+yes https://a/b\?c=* https://a/b?c=d
+no https://a/b\?c=* https://a/bxc=d
+yes a\*b a*b
+no a\*b axb
+yes a\\b a\b
+yes a\b ab
+no a\b a\b
+yes a\ a\
+no a\ a
+
+# The comparison is byte by byte: é is two bytes in UTF-8.
+yes https://a/é https://a/é
+no https://a/? https://a/é
+yes https://a/?? https://a/é
+yes https://a/* https://a/é

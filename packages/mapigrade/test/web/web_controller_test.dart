@@ -69,6 +69,11 @@ Future<(MapTextureController, List<MapEvent>)> _loadedMap(
   return (map, events);
 }
 
+/// Moves the camera of [map], so that it renders a frame: an idle map renders
+/// none when its markers change.
+void _zoomTo(MapTextureController map, double zoom) =>
+    map.cameraCommand(99, 0, NativeCamera(fields: 2, zoom: zoom));
+
 void main() {
   setUpWebTests();
 
@@ -281,6 +286,35 @@ void main() {
     });
   });
 
+  // Design D482 of the adopt-ffi-0-202612-3 change.
+  testWidgets('the bearing and the pitch are free at low zoom', (tester) async {
+    final (layer, _) = await _loadedMap(tester);
+    layer.setCamera(
+      const MapCamera(latitude: 0, longitude: 0, zoom: 3, bearing: 330),
+    );
+    final rotated = await pumpChosenFrame(
+      tester,
+      layer,
+      where: (f) => f.seq == 1,
+    );
+    expect(rotated.camera.bearing % 360, closeTo(330, 1e-6));
+    layer.dispose();
+
+    final (map, _) = await _loadedMap(
+      tester,
+      initialCamera: const NativeCamera(
+        fields: 1 | 2 | 4 | 8,
+        zoom: 2,
+        bearing: 90,
+        pitch: 50,
+      ),
+    );
+    final tilted = map.selectedFrame!;
+    expect(tilted.camera.bearing, closeTo(90, 1e-6));
+    expect(tilted.view!.pitch, closeTo(50, 1e-6));
+    map.dispose();
+  });
+
   group('markers on the drawn ground (task 2.7)', () {
     final markers = [
       _sanFrancisco,
@@ -301,6 +335,7 @@ void main() {
           style: _style(terrain: terrain),
         );
         final version = map.setMarkers(1, markers);
+        _zoomTo(map, 12.1);
         // With terrain, frames before the DEM tile loaded draw no elevation.
         final frame = await pumpChosenFrame(
           tester,
@@ -355,6 +390,7 @@ void main() {
           '"layers":[{"id":"background","type":"background"}]}',
     );
     map.setMarkers(1, [front, back]);
+    _zoomTo(map, 1.05);
     final frame = await pumpChosenFrame(
       tester,
       map,

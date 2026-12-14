@@ -47,17 +47,23 @@ extension type WebObjectJs._(JSObject _) implements JSObject {
 
 /// A `RuntimeHandle`.
 extension type RuntimeHandleJs._(JSObject _) implements JSObject {
-  /// Creates a map with the `MapOptions` [options].
+  /// Creates a map with the `MapCreateOptions` [options].
   external MapHandleJs createMap(JSObject options);
 
   /// Sets the event handler `{callback}`.
   external JSPromise<JSAny?> setEventHandler(JSObject handler);
 
-  /// Sets the `HttpHeaderTransform` [transform].
-  external JSPromise<JSAny?> setHttpHeaderTransform(JSObject transform);
+  /// Sets the `ResourceTransform` `{callback}`.
+  external JSPromise<JSAny?> setResourceTransform(JSObject transform);
 
   /// Releases the runtime in any state.
   external void dispose();
+}
+
+/// A `ResourceTransformRequestHandle`, which [complete] ends.
+extension type ResourceTransformRequestJs._(JSObject _) implements JSObject {
+  /// Answers the request with the `ResourceTransformResponse` [response].
+  external void complete(JSObject response);
 }
 
 /// A `MapHandle`.
@@ -68,10 +74,38 @@ extension type MapHandleJs._(JSObject _) implements JSObject {
   /// Completes when the map has been created.
   external JSPromise<JSAny?> get ready;
 
-  /// Attaches a render session to the `RenderTarget` [target].
-  external RenderSessionJs attach(
+  /// Attaches the `RenderTarget` [target]. Completes when the attach has
+  /// completed, in driver work.
+  external JSPromise<JSAny?> attachTarget(
     JSObject target,
     JSAny? device,
+    JSObject options,
+  );
+
+  /// Detaches the target, in driver work.
+  external JSPromise<JSAny?> detachTarget();
+
+  /// Detaches the target without its pending work.
+  external JSObject abandonTarget(bool keepGraphics);
+
+  /// Runs the driver work that the map has, also after its dispose.
+  external void serviceDriverWork();
+
+  /// The results of the frames that ended since the last call.
+  external JSArray<RenderFrameResultJs> drainFrameResults();
+
+  /// Asks for a frame with the `FrameDemand` [demand].
+  external void demandFrame(JSObject demand);
+
+  /// Why rendering failed.
+  external String getRenderFailure();
+
+  /// The state of the target.
+  external RenderSnapshotJs getRenderSnapshot();
+
+  /// See `MapHandle.queryRenderedFeatures`.
+  external JSPromise<JSArray<JSObject>> queryRenderedFeatures(
+    JSObject geometry,
     JSObject options,
   );
 
@@ -81,19 +115,20 @@ extension type MapHandleJs._(JSObject _) implements JSObject {
   /// Applies the `CameraUpdate` [update].
   external JSPromise<CommandCompletionJs> updateCamera(JSObject update);
 
-  /// Fits the camera to [bounds] with the `CameraFitUpdate` [update].
-  external JSPromise<CommandCompletionJs> fitCameraToLatLngBounds(
-    JSObject bounds,
+  /// Fits the camera to the `CameraFitArea` [area] with the
+  /// `CameraFitUpdate` [update].
+  external JSPromise<CommandCompletionJs> fitCamera(
+    JSObject area,
     JSObject update,
   );
 
   /// Cancels the running camera transitions.
   external JSPromise<CommandCompletionJs> cancelCameraTransitions();
 
-  /// Sets the `BoundOptions` [options].
-  external JSPromise<CommandCompletionJs> setBounds(JSObject options);
+  /// Sets the `MapOptions` [options].
+  external JSPromise<CommandCompletionJs> setOptions(JSObject options);
 
-  /// Resizes the map to the `LogicalExtent` [extent].
+  /// Resizes the map and its target to the `LogicalExtent` [extent].
   external JSPromise<CommandCompletionJs> resize(JSObject extent);
 
   /// The map's state now.
@@ -102,8 +137,8 @@ extension type MapHandleJs._(JSObject _) implements JSObject {
   /// Creates the map's gesture recognizer with `GestureOptions`.
   external GestureRecognizerJs gestureRecognizerCreate(JSObject options);
 
-  /// A projection of the `MapView` [view].
-  external MapProjectionJs projectionCreate(JSObject view);
+  /// A converter for the `MapView` [view].
+  external ViewConverterJs viewConverterCreate(JSObject view);
 
   /// See `MapHandle.addStyleSourceJson`.
   external JSPromise<CommandCompletionJs> addStyleSourceJson(
@@ -142,17 +177,18 @@ extension type MapHandleJs._(JSObject _) implements JSObject {
   /// See `MapHandle.getStyleImage`.
   external JSPromise<JSAny?> getStyleImage(String imageId);
 
-  /// See `MapHandle.setGeoJsonSourceData`.
+  /// Sets the data of a GeoJSON source to the `JsonDocument` [data].
   external JSPromise<CommandCompletionJs> setGeoJsonSourceData(
     String sourceId,
-    JSAny? data,
+    JSObject data,
   );
 
   /// See `MapHandle.listStyleLayers`.
   external JSPromise<JSArray<StyleLayerInfoJs>> listStyleLayers();
 
-  /// See `MapHandle.listStyleSources`.
-  external JSPromise<JSArray<StyleSourceInfoJs>> listStyleSources();
+  /// The style's sources: an object of source objects by ID, without the
+  /// data of GeoJSON sources.
+  external JSPromise<JSAny?> listStyleSources();
 
   /// See `MapHandle.setFeatureState`.
   external JSPromise<CommandCompletionJs> setFeatureState(
@@ -201,12 +237,20 @@ extension type MapHandleJs._(JSObject _) implements JSObject {
 /// A `MapHandleDiscarding`: commands that throw when the map refuses them,
 /// and report nothing else.
 extension type MapHandleDiscardingJs._(JSObject _) implements JSObject {
-  /// Loads the style at [url]. A failed load raises a loading-failed event.
-  external void setStyleUrl(String url);
-
-  /// Loads the style [json], parsed.
-  external void setStyleJson(JSAny? json);
+  /// Loads the `JsonDocument` [style]. A failed load raises a loading-failed
+  /// event.
+  external void setStyle(JSObject style);
 }
+
+/// The `JsonDocument` at [url].
+JSObject jsonDocumentAt(String url) => JSObject()
+  ..['kind'] = 'url'.toJS
+  ..['value'] = url.toJS;
+
+/// The `JsonDocument` of the parsed JSON [value].
+JSObject jsonDocumentOf(JSAny? value) => JSObject()
+  ..['kind'] = 'text'.toJS
+  ..['value'] = value;
 
 /// A `CommandCompletion`.
 extension type CommandCompletionJs._(JSObject _) implements JSObject {
@@ -229,34 +273,13 @@ extension type MapSnapshotJs._(JSObject _) implements JSObject {
   external MapViewJs get view;
 }
 
-/// A `RenderSessionHandle`.
-extension type RenderSessionJs._(JSObject _) implements JSObject {
-  /// Completes when the attach has completed.
-  external JSPromise<JSAny?> get ready;
+/// A `RenderSnapshot`.
+extension type RenderSnapshotJs._(JSObject _) implements JSObject {
+  /// A `RenderState`.
+  external int get state;
 
-  /// Runs the driver work that the session has.
-  external void serviceDriverWork();
-
-  /// The results of the frames that ended since the last call.
-  external JSArray<RenderFrameResultJs> drainFrameResults();
-
-  /// Asks for a frame with the `FrameDemand` [demand].
-  external void demandFrame(JSObject demand);
-
-  /// Resizes the session's map and target to the `LogicalExtent` [extent].
-  external JSPromise<JSAny?> resize(JSObject extent);
-
-  /// Why the session failed.
-  external String getFailure();
-
-  /// See `RenderSessionHandle.queryRenderedFeatures`.
-  external JSPromise<JSArray<JSObject>> queryRenderedFeatures(
-    JSObject geometry,
-    JSObject options,
-  );
-
-  /// Releases the session in any state.
-  external void dispose();
+  /// The `Status` that rendering failed with.
+  external int get failureStatus;
 }
 
 /// A `RenderFrameResult`.
@@ -273,14 +296,15 @@ extension type RenderFrameResultJs._(JSObject _) implements JSObject {
   /// The view that the frame drew.
   external MapViewJs get view;
 
-  /// The frame's projection.
-  external FrameProjectionJs get frameProjection;
+  /// How the frame drew world positions.
+  external FrameTransformJs get frameTransform;
 
   /// A `RenderMode`: 0 partial, 1 full.
   external int get mode;
 }
 
-/// A `MapView`. It is passed back to [MapHandleJs.projectionCreate] as it is.
+/// A `MapView`. It is passed back to
+/// [MapHandleJs.viewConverterCreate] as it is.
 extension type MapViewJs._(JSObject _) implements JSObject {
   /// The view's camera.
   external CameraJs get camera;
@@ -352,8 +376,8 @@ extension type EdgeInsetsJs._(JSObject _) implements JSObject {
   external double get right;
 }
 
-/// A `FrameProjection`.
-extension type FrameProjectionJs._(JSObject _) implements JSObject {
+/// A `FrameTransform`.
+extension type FrameTransformJs._(JSObject _) implements JSObject {
   /// The clip matrix, by columns.
   external Mat4Js get matrix;
 
@@ -403,37 +427,36 @@ extension type ScreenPointJs._(JSObject _) implements JSObject {
   external double get y;
 }
 
-/// A `MapProjectionHandle`.
-extension type MapProjectionJs._(JSObject _) implements JSObject {
+/// A `ViewConverterHandle`.
+extension type ViewConverterJs._(JSObject _) implements JSObject {
   /// The logical positions of the `LatLng`s [coordinates].
   external JSArray<ScreenPointJs> pixelsForLatLngs(
     JSArray<JSObject> coordinates,
   );
 
-  /// The logical position of the `LatLng` [coordinate].
-  external ScreenPointJs pixelForLatLng(JSObject coordinate);
+  /// The coordinates at the `ScreenPoint`s [points], with longitudes within
+  /// ±180° when [wrapped].
+  external JSArray<LatLngJs> latLngsForPixels(
+    JSArray<JSObject> points,
+    bool wrapped,
+  );
 
-  /// The coordinate at the `ScreenPoint` [point].
-  external LatLngJs latLngForPixel(JSObject point);
+  /// The values of the `LatLng` [coordinate] that [fields], a set of
+  /// `ViewLocationInfoField` bits, selects.
+  external ViewLocationInfoJs getLocationInfo(JSObject coordinate, int fields);
 
-  /// Whether the globe hides the `LatLng` [coordinate] from the camera;
-  /// false on a frame that doesn't draw a globe.
-  external bool isLocationOccluded(JSObject coordinate);
-
-  /// The terrain's elevation at the `LatLng` [coordinate].
-  external TerrainElevationJs getTerrainElevation(JSObject coordinate);
-
-  /// Releases the projection.
-  external void release();
+  /// Releases the converter.
+  external void dispose();
 }
 
-/// A `MapProjectionTerrainElevationResult`.
-extension type TerrainElevationJs._(JSObject _) implements JSObject {
-  /// Whether the map drew terrain there.
-  external bool get hasElevation;
+/// A `ViewLocationInfo`.
+extension type ViewLocationInfoJs._(JSObject _) implements JSObject {
+  /// Whether the globe hides the coordinate from the camera.
+  external bool? get occluded;
 
-  /// Meters above sea level, with the terrain's exaggeration.
-  external double get elevationMeters;
+  /// Meters above sea level, with the terrain's exaggeration; null where the
+  /// frame drew no terrain.
+  external double? get elevationMeters;
 }
 
 /// A `GestureRecognizerHandle`.
@@ -441,14 +464,11 @@ extension type GestureRecognizerJs._(JSObject _) implements JSObject {
   /// Passes the `GestureInput` [input] at [timeMs].
   external GestureResultJs handle(JSObject input, double timeMs);
 
-  /// Ticks the recognizer at [timeMs].
-  external GestureResultJs tick(double timeMs);
-
   /// Replaces the `GestureOptions`.
   external void setOptions(JSObject options);
 
   /// Releases the recognizer.
-  external void release();
+  external void dispose();
 }
 
 /// A `GestureResult`.
@@ -520,15 +540,6 @@ extension type StyleLayerInfoJs._(JSObject _) implements JSObject {
 
   /// The layer's type.
   external String get type;
-}
-
-/// An entry of `MapHandle.listStyleSources`.
-extension type StyleSourceInfoJs._(JSObject _) implements JSObject {
-  /// The source's ID.
-  external String get id;
-
-  /// The source's attribution, or empty.
-  external String get attribution;
 }
 
 /// A `MaplibreError` of the binding.

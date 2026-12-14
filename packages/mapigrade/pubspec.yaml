@@ -91,12 +91,12 @@ flutter:
       platforms: [web]
     - path: assets/web/webgl/snippets/maplibre-native-ffi-typescript-web-422a22e80b58369d/js/
       platforms: [web]
-    - path: assets/web/webgl/snippets/mln-rs-engine-8b6fc1fbf023d084/
+    - path: assets/web/webgl/snippets/mln-rs-engine-a12e780902d18d03/
       platforms: [web]
     - path: assets/web/webgpu/
       platforms: [web]
     - path: assets/web/webgpu/snippets/maplibre-native-ffi-typescript-web-422a22e80b58369d/js/
       platforms: [web]
-    - path: assets/web/webgpu/snippets/mln-rs-engine-8b6fc1fbf023d084/
+    - path: assets/web/webgpu/snippets/mln-rs-engine-a12e780902d18d03/
       platforms: [web]
     # END browser modules

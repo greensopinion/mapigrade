@@ -75,20 +75,23 @@ class RenderTarget {
 
   // Map thread. Starts the attachment of a render session to `map` with
   // `options`, on the target's GPU device, which the target makes at the
-  // first attachment; the map thread services the session until
-  // `call.completion` runs. The map's scale factor must equal
+  // first attachment and after ReleaseDevice(); the map thread services the
+  // map until `call.completion` runs. The map's scale factor must equal
   // `size.extent.scale_factor`.
   virtual mln_status Attach(mln_map map, const TargetSize& size,
-                            const mln_render_session_attach_options& options,
-                            mln_render_session* out_session,
+                            const mln_render_attach_options& options,
                             const AsyncCall& call) = 0;
 
   // Map thread, from MapTexture::ReplaceSessionTarget(). Starts the
   // replacement of the session's target, ordered with the session's other
   // driver work.
-  virtual mln_status SetTarget(mln_render_session session,
-                               const TargetSize& size,
+  virtual mln_status SetTarget(mln_map map, const TargetSize& size,
                                const AsyncCall& call) = 0;
+
+  // Map thread, while the map has no session, after a session lost its target:
+  // disposes the GPU device, so that the next Attach() wraps the platform's
+  // device again.
+  virtual void ReleaseDevice() = 0;
 
   // The platform thread, after the map thread has stopped. Unregisters the
   // Flutter textures.
@@ -145,7 +148,7 @@ class BufferRenderTarget : public RenderTarget {
   virtual bool CopyToBuffer(int index) = 0;
 
   // The kinds of producer sync that the target can wait for, as
-  // mln_render_session_attach_options.producer_sync_kinds.
+  // mln_render_attach_options.producer_sync_kinds.
   virtual mln_gpu_sync_kind_flags ProducerSyncKinds() const {
     return MLN_GPU_SYNC_KIND_FLAG_CPU_COMPLETE;
   }

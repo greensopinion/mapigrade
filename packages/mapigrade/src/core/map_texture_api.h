@@ -128,7 +128,7 @@ typedef struct map_texture_camera {
   double field_of_view;
 } map_texture_camera;
 
-// The limits of a map that owns its camera; mln_bound_options. With
+// The limits of a map that owns its camera, as in mln_map_options. With
 // `has_bounds` zero the center isn't limited.
 typedef struct map_texture_limits {
   double min_zoom;
@@ -176,7 +176,7 @@ typedef struct map_texture_frame_view {
   double padding_right;
   double roll;
   double field_of_view;
-  // mln_frame_projection.matrix, column-major: the 16 doubles of columns x, y,
+  // mln_frame_transform.matrix, column-major: the 16 doubles of columns x, y,
   // z and w in order. All zero for a frame that rendered nothing.
   double matrix[16];
   // An mln_clip_depth_range.
@@ -186,7 +186,7 @@ typedef struct map_texture_frame_view {
   int32_t camera_source;
   // mln_render_frame_result.map_update_generation.
   int64_t map_update_generation;
-  // mln_frame_projection.globe: 1 if the frame drew the map as a globe, alone
+  // mln_frame_transform.globe: 1 if the frame drew the map as a globe, alone
   // or blending into Mercator, in which case `matrix` is the Mercator one and
   // doesn't place points on the globe; else 0.
   int32_t globe;
@@ -283,7 +283,7 @@ typedef struct map_texture_stats {
   // Renders deferred because rendering was paused, for example while an iOS
   // app is in the background.
   int64_t paused_renders;
-  // Calls to mln_render_session_reduce_memory_use() that succeeded.
+  // Calls to mln_map_reduce_memory_use() that succeeded.
   int64_t memory_reductions;
   // Time from one render_update start to the next, counted when the two are
   // less than 100 ms apart (continuous rendering).

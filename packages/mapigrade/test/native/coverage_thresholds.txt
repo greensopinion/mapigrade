@@ -27,6 +27,7 @@ overlay.h          100.0      100.0      99.6
 overlay_state.h    100.0      100.0     100.0
 projection.h       100.0      100.0     100.0
 render_gate.h      100.0      100.0     100.0
+url_pattern.h      100.0      100.0     100.0
 window_swap.h      100.0      100.0     100.0
 
 map_texture.cpp    excluded  links the FFI; map_texture_tests tests it

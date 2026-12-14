@@ -151,11 +151,9 @@ class MapTexture : public std::enable_shared_from_this<MapTexture> {
   // renders the latest camera. Repeated calls with the same value do nothing.
   void SetSleep(SleepKind kind);
 
-  // Work of a surface target on the map thread: `session` is the render
-  // session (MLN_HANDLE_NULL while the map has none) and `size` the size the
-  // map renders at.
-  using TargetTask =
-      std::function<void(mln_render_session session, const TargetSize& size)>;
+  // Work of a surface target on the map thread: `attached` is whether the map
+  // has a render session and `size` the size the map renders at.
+  using TargetTask = std::function<void(bool attached, const TargetSize& size)>;
 
   // Any thread except the map thread. Runs `task` on the map thread, ordered
   // with the other commands, and then renders the pending frame with the latest
@@ -355,16 +353,20 @@ class MapTexture : public std::enable_shared_from_this<MapTexture> {
   // Map thread: detaches the session without releasing the target's buffers
   // or surfaces, so that a new session can be attached. A detach that is
   // refused or doesn't complete successfully abandons the session. After the
-  // return the session uses none of the target's graphics objects.
+  // return the session uses none of the target's graphics objects. If the
+  // session lost its target, the target's GPU device is released too.
   void DetachSession();
+  // Map thread: detaches the target from the map; returns whether the detach
+  // completed successfully.
+  bool DetachTarget();
   // Map thread: ends a session whose pending work can't complete, which a
   // detach would wait for.
   void AbandonSession();
   // Map thread, before the session ends: releases the frames acquired from it.
   void ReleaseSessionFrames();
-  // Map thread, after a detach or an abandon: disposes the session and ends
-  // its frame demand.
-  void DisposeSession();
+  // Map thread, after a detach or an abandon: discards the session's frame
+  // results and ends its frame demand.
+  void FinishSession();
   // Map thread: a session renders at the scale factor of its map at the
   // attachment, so a new scale factor detaches the session, resizes the map
   // and attaches a new session at size_.
@@ -372,6 +374,9 @@ class MapTexture : public std::enable_shared_from_this<MapTexture> {
   // Map thread: if the session lost its target, replaces it with a new one;
   // returns whether it did.
   bool RecoverLostTarget();
+  // Map thread: whether the session failed because its GPU device or surface
+  // was lost.
+  bool TargetLost();
   bool Init();
   void Teardown();
   void Signal();
@@ -563,7 +568,9 @@ class MapTexture : public std::enable_shared_from_this<MapTexture> {
   mln_runtime runtime_ = MLN_HANDLE_NULL;
   mln_map map_ = MLN_HANDLE_NULL;
   FrameGround ground_;
-  mln_render_session session_ = MLN_HANDLE_NULL;
+  // Whether the map has a render session: a target that the map thread
+  // attached and hasn't detached or abandoned.
+  bool attached_ = false;
   // Whether the map sleeps, as of the last kSleep or kWake command, and
   // whether it keeps the frame Dart displays.
   bool asleep_ = false;

@@ -88,12 +88,12 @@ bool Check(bool ok, const char* what) {
   return ok;
 }
 
-// Services the session's driver work until `waiter` completes, as the map
+// Services the map's driver work until `waiter` completes, as the map
 // thread does, or until the timeout.
-bool ServiceUntil(mln_render_session session, Waiter& waiter) {
+bool ServiceUntil(mln_map map, Waiter& waiter) {
   auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
   while (!waiter.Done() && std::chrono::steady_clock::now() < deadline) {
-    mln_render_session_service_driver_work(session, nullptr);
+    mln_map_service_driver_work(map, nullptr);
     if (!waiter.Done()) waiter.WaitFor(std::chrono::seconds(0));
   }
   return waiter.Done();
@@ -128,7 +128,7 @@ int main() {
       return 1;
     }
 
-    mln_map_options map_options{};
+    mln_map_create_options map_options{};
     map_options.size = sizeof(map_options);
     map_options.initial_extent.width = 256;
     map_options.initial_extent.height = 256;
@@ -147,15 +147,18 @@ int main() {
                   created.status == MLN_STATUS_OK,
               "map creation completes");
 
-    mln_render_session session = MLN_HANDLE_NULL;
+    bool target_attached = false;
     if (map_ready) {
       Waiter styled;
       mln_completion style_done = styled.Completion();
-      mln_buffer_view json{kStyle, std::strlen(kStyle)};
-      status = mln_map_set_style_json(map, json, &style_done, &diagnostic);
+      mln_json_document style{};
+      style.size = sizeof(style);
+      style.kind = MLN_JSON_DOCUMENT_KIND_TEXT;
+      style.data.text = {kStyle, std::strlen(kStyle)};
+      status = mln_map_set_style(map, &style, &style_done, &diagnostic);
       Check(status == MLN_STATUS_OK && styled.WaitFor(std::chrono::seconds(30)) &&
                 styled.status == MLN_STATUS_OK,
-            "mln_map_set_style_json", status, diagnostic);
+            "mln_map_set_style", status, diagnostic);
 
       MTLTextureDescriptor* texture_descriptor = [MTLTextureDescriptor
           texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm
@@ -166,7 +169,7 @@ int main() {
           MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
       texture_descriptor.storageMode = MTLStorageModePrivate;
       texture = [device newTextureWithDescriptor:texture_descriptor];
-      mln_metal_borrowed_texture ring[1] = {{(__bridge void*)texture}};
+      void* ring[1] = {(__bridge void*)texture};
       mln_render_target target{};
       target.size = sizeof(target);
       target.kind = MLN_RENDER_TARGET_KIND_METAL_BORROWED_TEXTURES;
@@ -175,7 +178,7 @@ int main() {
       target.data.metal_borrowed_textures.physical_height = 256;
       target.data.metal_borrowed_textures.textures = ring;
       target.data.metal_borrowed_textures.texture_count = 1;
-      mln_render_session_attach_options options{};
+      mln_render_attach_options options{};
       options.size = sizeof(options);
       options.driver = MLN_RENDER_DRIVER_CALLER_GRAPHICS_THREAD;
       Waiter attached;
@@ -187,35 +190,33 @@ int main() {
       status =
           mln_gpu_device_wrap(&device_descriptor, &gpu_device, &diagnostic);
       Check(status == MLN_STATUS_OK, "mln_gpu_device_wrap", status, diagnostic);
-      status = mln_map_attach(map, &target, gpu_device, &options, &session,
-                              &attach_done, &diagnostic);
-      if (!Check(status == MLN_STATUS_OK, "mln_map_attach", status,
-                 diagnostic) ||
-          !Check(ServiceUntil(session, attached) &&
-                     attached.status == MLN_STATUS_OK,
-                 "the attachment completes")) {
-        session = MLN_HANDLE_NULL;
-      }
+      status = mln_map_attach_target(map, &target, gpu_device, &options,
+                                     &attach_done, &diagnostic);
+      target_attached =
+          Check(status == MLN_STATUS_OK, "mln_map_attach_target", status,
+                diagnostic) &&
+          Check(ServiceUntil(map, attached) && attached.status == MLN_STATUS_OK,
+                "the attachment completes");
     }
 
-    if (session != MLN_HANDLE_NULL) {
+    if (target_attached) {
       mln_frame_demand demand{};
       demand.size = sizeof(demand);
       demand.flags = MLN_FRAME_DEMAND_FORCE;
       demand.token = 1;
-      status = mln_render_session_demand_frame(session, &demand, &diagnostic);
-      Check(status == MLN_STATUS_OK, "mln_render_session_demand_frame",
-            status, diagnostic);
+      status = mln_map_demand_frame(map, &demand, &diagnostic);
+      Check(status == MLN_STATUS_OK, "mln_map_demand_frame", status,
+            diagnostic);
       bool rendered = false;
       auto deadline =
           std::chrono::steady_clock::now() + std::chrono::seconds(30);
       while (!rendered && std::chrono::steady_clock::now() < deadline) {
-        mln_render_session_service_driver_work(session, nullptr);
+        mln_map_service_driver_work(map, nullptr);
         mln_render_frame_batch batch = MLN_HANDLE_NULL;
         mln_render_frame_batch_view view{};
         view.size = sizeof(view);
-        if (mln_render_session_drain_frame_results(session, &batch, &view,
-                                                   nullptr) != MLN_STATUS_OK ||
+        if (mln_map_drain_frame_results(map, &batch, &view, nullptr) !=
+                MLN_STATUS_OK ||
             batch == MLN_HANDLE_NULL) {
           continue;
         }
@@ -231,18 +232,17 @@ int main() {
             rendered = true;
           }
         }
-        mln_render_frame_batch_release(batch);
+        mln_handle_dispose(batch, nullptr);
       }
       Check(rendered, "the frame demand renders a frame");
 
       Waiter detached;
       mln_completion detach_done = detached.Completion();
-      status = mln_render_session_detach(session, &detach_done, &diagnostic);
-      Check(status == MLN_STATUS_OK && ServiceUntil(session, detached),
-            "mln_render_session_detach", status, diagnostic);
-      mln_render_session_dispose(session, nullptr);
+      status = mln_map_detach_target(map, &detach_done, &diagnostic);
+      Check(status == MLN_STATUS_OK && ServiceUntil(map, detached),
+            "mln_map_detach_target", status, diagnostic);
     }
-    if (gpu_device != MLN_HANDLE_NULL) mln_gpu_device_release(gpu_device);
+    if (gpu_device != MLN_HANDLE_NULL) mln_handle_dispose(gpu_device, nullptr);
 
     if (map != MLN_HANDLE_NULL) {
       Waiter released;

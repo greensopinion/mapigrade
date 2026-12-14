@@ -1,5 +1,8 @@
 #include "fake_projection.h"
 
+#include <algorithm>
+#include <cmath>
+
 namespace fake_projection {
 
 State& Fake() {
@@ -21,30 +24,22 @@ mln_screen_point PixelFor(mln_lat_lng coordinate) {
 
 }  // namespace
 
-mln_status mln_map_projection_create(mln_map map, const mln_map_view*,
-                                     mln_map_projection* out_projection,
+mln_status mln_view_converter_create(mln_map map, const mln_map_view*,
+                                     mln_view_converter* out_converter,
                                      mln_diagnostic*) noexcept {
   if (Fake().create != MLN_STATUS_OK) return Fake().create;
   Fake().maps.push_back(map);
-  *out_projection = Fake().maps.size();
+  *out_converter = Fake().maps.size();
   return MLN_STATUS_OK;
 }
 
-void mln_map_projection_release(mln_map_projection projection) noexcept {
-  Fake().released.push_back(projection);
-}
-
-mln_status mln_map_projection_pixel_for_lat_lng(mln_map_projection,
-                                                mln_lat_lng coordinate,
-                                                mln_screen_point* out_point,
-                                                mln_diagnostic*) noexcept {
-  if (Fake().pixel_for_lat_lng != MLN_STATUS_OK) return Fake().pixel_for_lat_lng;
-  *out_point = PixelFor(coordinate);
+mln_status mln_handle_dispose(uint64_t converter, mln_diagnostic*) noexcept {
+  Fake().released.push_back(converter);
   return MLN_STATUS_OK;
 }
 
-mln_status mln_map_projection_pixels_for_lat_lngs(
-    mln_map_projection, const mln_lat_lng* coordinates, size_t coordinate_count,
+mln_status mln_view_converter_pixels_for_lat_lngs(
+    mln_view_converter, const mln_lat_lng* coordinates, size_t coordinate_count,
     mln_screen_point* out_points, mln_diagnostic*) noexcept {
   if (Fake().pixels_for_lat_lngs != MLN_STATUS_OK) {
     return Fake().pixels_for_lat_lngs;
@@ -55,32 +50,34 @@ mln_status mln_map_projection_pixels_for_lat_lngs(
   return MLN_STATUS_OK;
 }
 
-mln_status mln_map_projection_lat_lng_for_pixel(mln_map_projection,
-                                                mln_screen_point point,
-                                                mln_lat_lng* out_coordinate,
-                                                mln_diagnostic*) noexcept {
-  if (Fake().lat_lng_for_pixel != MLN_STATUS_OK) return Fake().lat_lng_for_pixel;
-  double x = point.x < Fake().globe_edge_x ? point.x : Fake().globe_edge_x;
-  *out_coordinate = {point.y / 3, x / 2};
+mln_status mln_view_converter_lat_lngs_for_pixels(
+    mln_view_converter, const mln_screen_point* points, size_t point_count,
+    bool wrapped, mln_lat_lng* out_coordinates, mln_diagnostic*) noexcept {
+  if (Fake().lat_lngs_for_pixels != MLN_STATUS_OK) {
+    return Fake().lat_lngs_for_pixels;
+  }
+  for (size_t i = 0; i < point_count; ++i) {
+    double x = std::min(points[i].x, Fake().globe_edge_x);
+    double longitude = wrapped ? std::remainder(x / 2, 360) : x / 2;
+    out_coordinates[i] = {points[i].y / 3, longitude};
+  }
   return MLN_STATUS_OK;
 }
 
-mln_status mln_map_projection_get_terrain_elevation(
-    mln_map_projection, mln_lat_lng coordinate,
-    mln_map_projection_terrain_elevation_result* out_result,
+mln_status mln_view_converter_get_location_info(
+    mln_view_converter, const mln_lat_lng* coordinate,
+    mln_view_location_info_fields fields, mln_view_location_info* out_result,
     mln_diagnostic*) noexcept {
-  if (Fake().terrain_elevation != MLN_STATUS_OK) return Fake().terrain_elevation;
-  out_result->has_elevation = Fake().has_elevation;
-  out_result->elevation_meters = Fake().has_elevation ? 100 + coordinate.latitude : 0;
-  return MLN_STATUS_OK;
-}
-
-mln_status mln_map_projection_is_location_occluded(mln_map_projection,
-                                                   mln_lat_lng coordinate,
-                                                   bool* out_occluded,
-                                                   mln_diagnostic*) noexcept {
-  ++Fake().occlusion_queries;
-  if (Fake().location_occluded != MLN_STATUS_OK) return Fake().location_occluded;
-  *out_occluded = coordinate.latitude < 0;
+  if ((fields & MLN_VIEW_LOCATION_INFO_OCCLUDED) != 0) {
+    ++Fake().occlusion_queries;
+    out_result->fields |= MLN_VIEW_LOCATION_INFO_OCCLUDED;
+    out_result->occluded = coordinate->latitude < 0;
+  }
+  if (Fake().location_info != MLN_STATUS_OK) return Fake().location_info;
+  if ((fields & MLN_VIEW_LOCATION_INFO_TERRAIN_ELEVATION) != 0 &&
+      Fake().has_elevation) {
+    out_result->fields |= MLN_VIEW_LOCATION_INFO_TERRAIN_ELEVATION;
+    out_result->elevation_meters = 100 + coordinate->latitude;
+  }
   return MLN_STATUS_OK;
 }

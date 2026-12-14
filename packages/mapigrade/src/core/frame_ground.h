@@ -7,6 +7,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <limits>
 #include <map>
 #include <mutex>
@@ -76,15 +77,15 @@ class FrameGround {
     entry.view = view;
     entry.positions.clear();
     if (markers_.empty()) return;
-    mln_map_projection projection = ProjectionLocked(entry);
-    if (projection == MLN_HANDLE_NULL) return;
+    mln_view_converter converter = ConverterLocked(entry);
+    if (converter == MLN_HANDLE_NULL) return;
     for (const auto& [list, markers] : markers_) {
       Positions& out = entry.positions[list];
       out.version = markers.version;
       size_t count = markers.coordinates.size();
       std::vector<mln_screen_point> points(count);
-      if (mln_map_projection_pixels_for_lat_lngs(
-              projection, markers.coordinates.data(), count, points.data(),
+      if (mln_view_converter_pixels_for_lat_lngs(
+              converter, markers.coordinates.data(), count, points.data(),
               nullptr) != MLN_STATUS_OK) {
         entry.positions.erase(list);
         continue;
@@ -92,10 +93,9 @@ class FrameGround {
       out.points.resize(count);
       bool failed = false;
       for (size_t i = 0; i < count && !failed; ++i) {
-        out.points[i] = {points[i].x, points[i].y,
-                         ElevationLocked(projection, markers.coordinates[i])};
-        failed = !HideIfOccludedLocked(entry, projection,
-                                       markers.coordinates[i], &out.points[i]);
+        out.points[i] = {points[i].x, points[i].y, 0};
+        failed = !ReadLocationLocked(entry, converter, markers.coordinates[i],
+                                     &out.points[i]);
       }
       if (failed) entry.positions.erase(list);
     }
@@ -132,16 +132,17 @@ class FrameGround {
     std::lock_guard lock(mutex_);
     Entry* entry = FindLocked(frame_id);
     if (entry == nullptr) return false;
-    mln_map_projection projection = ProjectionLocked(*entry);
-    if (projection == MLN_HANDLE_NULL) return false;
+    mln_view_converter converter = ConverterLocked(*entry);
+    if (converter == MLN_HANDLE_NULL) return false;
     mln_lat_lng coordinate{latitude, longitude};
     mln_screen_point point{};
-    if (mln_map_projection_pixel_for_lat_lng(projection, coordinate, &point,
-                                             nullptr) != MLN_STATUS_OK) {
+    if (mln_view_converter_pixels_for_lat_lngs(converter, &coordinate, 1,
+                                               &point, nullptr) !=
+        MLN_STATUS_OK) {
       return false;
     }
-    *out = {point.x, point.y, ElevationLocked(projection, coordinate)};
-    return HideIfOccludedLocked(*entry, projection, coordinate, out);
+    *out = {point.x, point.y, 0};
+    return ReadLocationLocked(*entry, converter, coordinate, out);
   }
 
   // Any thread. The coordinate on frame `frame_id`'s ground at a logical
@@ -152,19 +153,21 @@ class FrameGround {
     std::lock_guard lock(mutex_);
     Entry* entry = FindLocked(frame_id);
     if (entry == nullptr) return false;
-    mln_map_projection projection = ProjectionLocked(*entry);
-    if (projection == MLN_HANDLE_NULL) return false;
+    mln_view_converter converter = ConverterLocked(*entry);
+    if (converter == MLN_HANDLE_NULL) return false;
+    mln_screen_point point{x, y};
     mln_lat_lng coordinate{};
-    if (mln_map_projection_lat_lng_for_pixel(
-            projection, mln_screen_point{x, y}, &coordinate, nullptr) !=
-        MLN_STATUS_OK) {
+    if (mln_view_converter_lat_lngs_for_pixels(converter, &point, 1,
+                                               /*wrapped=*/true, &coordinate,
+                                               nullptr) != MLN_STATUS_OK) {
       return false;
     }
     // Outside a globe, the FFI gives a coordinate on the globe's edge.
     if (IsGlobe(entry->view)) {
       mln_screen_point back{};
-      if (mln_map_projection_pixel_for_lat_lng(projection, coordinate, &back,
-                                               nullptr) != MLN_STATUS_OK ||
+      if (mln_view_converter_pixels_for_lat_lngs(converter, &coordinate, 1,
+                                                 &back, nullptr) !=
+              MLN_STATUS_OK ||
           std::hypot(back.x - x, back.y - y) > 1) {
         return false;
       }
@@ -174,12 +177,12 @@ class FrameGround {
     return true;
   }
 
-  int ProjectionsCreatedForTesting() {
+  int ConvertersCreatedForTesting() {
     std::lock_guard lock(mutex_);
-    return projections_created_;
+    return converters_created_;
   }
 
-  // Releases the kept projections, before the map is released.
+  // Disposes the kept converters, before the map is released.
   void Clear() {
     std::lock_guard lock(mutex_);
     for (Entry& entry : frames_) {
@@ -203,7 +206,7 @@ class FrameGround {
     uint64_t frame_id = 0;
     mln_map map = MLN_HANDLE_NULL;
     mln_map_view view{};
-    mln_map_projection projection = MLN_HANDLE_NULL;
+    mln_view_converter converter = MLN_HANDLE_NULL;
     std::map<int64_t, Positions> positions;
   };
 
@@ -214,67 +217,63 @@ class FrameGround {
     return displayed_.frame_id == frame_id ? &displayed_ : nullptr;
   }
 
-  mln_map_projection ProjectionLocked(Entry& entry) {
-    if (entry.projection == MLN_HANDLE_NULL) {
+  mln_view_converter ConverterLocked(Entry& entry) {
+    if (entry.converter == MLN_HANDLE_NULL) {
       // The FFI writes only into a variable that holds the null handle.
-      mln_map_projection projection = MLN_HANDLE_NULL;
-      if (mln_map_projection_create(entry.map, &entry.view, &projection,
+      mln_view_converter converter = MLN_HANDLE_NULL;
+      if (mln_view_converter_create(entry.map, &entry.view, &converter,
                                     nullptr) == MLN_STATUS_OK) {
-        entry.projection = projection;
-        ++projections_created_;
+        entry.converter = converter;
+        ++converters_created_;
       }
     }
-    return entry.projection;
+    return entry.converter;
+  }
+
+  // An empty projection name means Mercator.
+  static bool IsMercator(const char* name) {
+    return name[0] == '\0' || std::strcmp(name, "mercator") == 0;
   }
 
   static bool IsGlobe(const mln_map_view& view) {
-    return view.projection.from != MLN_PROJECTION_TYPE_MERCATOR ||
-           view.projection.to != MLN_PROJECTION_TYPE_MERCATOR;
+    return !IsMercator(view.projection.from) || !IsMercator(view.projection.to);
   }
 
-  // Sets `point`'s x and y to NaN when the globe hides `coordinate`. False if
-  // the query fails.
-  static bool HideIfOccludedLocked(const Entry& entry,
-                                   mln_map_projection projection,
-                                   mln_lat_lng coordinate, GroundPoint* point) {
-    if (!IsGlobe(entry.view)) return true;
-    bool occluded = false;
-    if (mln_map_projection_is_location_occluded(projection, coordinate,
-                                                &occluded, nullptr) !=
-        MLN_STATUS_OK) {
+  // Sets `point`'s elevation to the drawn ground's at `coordinate`, and its x
+  // and y to NaN when the globe hides the coordinate. False if the query fails.
+  static bool ReadLocationLocked(const Entry& entry,
+                                 mln_view_converter converter,
+                                 mln_lat_lng coordinate, GroundPoint* point) {
+    mln_view_location_info_fields fields =
+        MLN_VIEW_LOCATION_INFO_TERRAIN_ELEVATION;
+    if (IsGlobe(entry.view)) fields |= MLN_VIEW_LOCATION_INFO_OCCLUDED;
+    mln_view_location_info info{};
+    info.size = sizeof(info);
+    if (mln_view_converter_get_location_info(converter, &coordinate, fields,
+                                             &info, nullptr) != MLN_STATUS_OK) {
       return false;
     }
-    if (occluded) {
+    if ((info.fields & MLN_VIEW_LOCATION_INFO_TERRAIN_ELEVATION) != 0) {
+      point->elevation = info.elevation_meters;
+    }
+    if ((info.fields & MLN_VIEW_LOCATION_INFO_OCCLUDED) != 0 && info.occluded) {
       point->x = std::numeric_limits<double>::quiet_NaN();
       point->y = std::numeric_limits<double>::quiet_NaN();
     }
     return true;
   }
 
-  static double ElevationLocked(mln_map_projection projection,
-                                mln_lat_lng coordinate) {
-    mln_map_projection_terrain_elevation_result result{};
-    result.size = sizeof(result);
-    if (mln_map_projection_get_terrain_elevation(projection, coordinate,
-                                                 &result, nullptr) !=
-            MLN_STATUS_OK ||
-        !result.has_elevation) {
-      return 0;
-    }
-    return result.elevation_meters;
-  }
-
   static void ReleaseLocked(Entry& entry) {
-    if (entry.projection != MLN_HANDLE_NULL) {
-      mln_map_projection_release(entry.projection);
-      entry.projection = MLN_HANDLE_NULL;
+    if (entry.converter != MLN_HANDLE_NULL) {
+      mln_handle_dispose(entry.converter, nullptr);
+      entry.converter = MLN_HANDLE_NULL;
     }
   }
 
   std::mutex mutex_;
   std::map<int64_t, Markers> markers_;
   int64_t next_version_ = 0;
-  int projections_created_ = 0;
+  int converters_created_ = 0;
   std::array<Entry, kFrames> frames_{};
   uint64_t displayed_id_ = 0;
   // The displayed frame, after a newer frame took its entry in `frames_`.

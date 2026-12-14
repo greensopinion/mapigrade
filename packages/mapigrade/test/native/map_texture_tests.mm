@@ -14,6 +14,11 @@
 // check to ffi_wrappers.mm.
 #import <ImageIO/ImageIO.h>
 #import <Metal/Metal.h>
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <poll.h>
+#include <sys/socket.h>
+#include <unistd.h>
 
 #include <algorithm>
 #include <array>
@@ -79,18 +84,20 @@ id<MTLDevice> Device() {
   return device;
 }
 
-// The GPU device of the test's targets, which wraps Device(), for the life of
+mln_gpu_device NewGpuDevice() {
+  mln_gpu_device_descriptor descriptor{};
+  descriptor.size = sizeof(descriptor);
+  descriptor.kind = MLN_GPU_DEVICE_KIND_METAL;
+  descriptor.data.metal.device = (__bridge void*)Device();
+  mln_gpu_device wrapped = MLN_HANDLE_NULL;
+  mln_gpu_device_wrap(&descriptor, &wrapped, nullptr);
+  return wrapped;
+}
+
+// The GPU device of the surface targets, which wraps Device(), for the life of
 // the process.
 mln_gpu_device GpuDevice() {
-  static mln_gpu_device device = [] {
-    mln_gpu_device_descriptor descriptor{};
-    descriptor.size = sizeof(descriptor);
-    descriptor.kind = MLN_GPU_DEVICE_KIND_METAL;
-    descriptor.data.metal.device = (__bridge void*)Device();
-    mln_gpu_device wrapped = MLN_HANDLE_NULL;
-    mln_gpu_device_wrap(&descriptor, &wrapped, nullptr);
-    return wrapped;
-  }();
+  static mln_gpu_device device = NewGpuDevice();
   return device;
 }
 
@@ -107,7 +114,7 @@ id<MTLTexture> NewRenderTexture(const TargetSize& size) {
 
 // A borrowed ring of `textures`, which `ring` stores; the call copies them.
 mln_render_target RingTarget(const TargetSize& size, id<MTLTexture> const* textures,
-                             size_t count, mln_metal_borrowed_texture* ring) {
+                             size_t count, void** ring) {
   mln_render_target target{};
   target.size = sizeof(target);
   target.kind = MLN_RENDER_TARGET_KIND_METAL_BORROWED_TEXTURES;
@@ -115,7 +122,7 @@ mln_render_target RingTarget(const TargetSize& size, id<MTLTexture> const* textu
   borrowed.logical_size = size.logical_size();
   borrowed.physical_width = size.physical_width;
   borrowed.physical_height = size.physical_height;
-  for (size_t i = 0; i < count; ++i) ring[i].texture = (__bridge void*)textures[i];
+  for (size_t i = 0; i < count; ++i) ring[i] = (__bridge void*)textures[i];
   borrowed.textures = ring;
   borrowed.texture_count = count;
   return target;
@@ -156,6 +163,38 @@ mln_completion DroppingCompletion(const mln_completion& inner) {
 
 void DiscardDroppingCompletion(const mln_completion& dropped) {
   delete static_cast<mln_completion*>(dropped.user_data);
+}
+
+// A completion that passes the result of its operation to `inner` with the
+// status `status`. Free it with DiscardFailingCompletion if the FFI rejects the
+// call, whose caller then releases the user data of `inner`.
+struct FailingUserData {
+  mln_completion inner;
+  mln_status status;
+};
+
+mln_completion FailingCompletion(const mln_completion& inner,
+                                 mln_status status) {
+  mln_completion failing = inner;
+  failing.user_data = new FailingUserData{inner, status};
+  failing.callback = [](void* user_data, const mln_completion_result* result) {
+    auto* wrapped = static_cast<FailingUserData*>(user_data);
+    static const char message[] = "the test failed the operation";
+    mln_completion_result passed = *result;
+    passed.status = wrapped->status;
+    passed.diagnostic = {message, sizeof(message) - 1};
+    wrapped->inner.callback(wrapped->inner.user_data, &passed);
+  };
+  failing.release_user_data = [](void* user_data) {
+    auto* wrapped = static_cast<FailingUserData*>(user_data);
+    wrapped->inner.release_user_data(wrapped->inner.user_data);
+    delete wrapped;
+  };
+  return failing;
+}
+
+void DiscardFailingCompletion(const mln_completion& failing) {
+  delete static_cast<FailingUserData*>(failing.user_data);
 }
 
 // A surface target with six slots that share one texture, on a borrowed ring
@@ -220,45 +259,54 @@ class FakeSurfaceTarget : public SurfaceRenderTarget {
   }
 
   mln_status Attach(mln_map map, const TargetSize& size,
-                    const mln_render_session_attach_options& options,
-                    mln_render_session* out_session,
+                    const mln_render_attach_options& options,
                     const AsyncCall& call) override {
     attached_size = size;
     texture_ = NewRenderTexture(size);
-    mln_metal_borrowed_texture ring[1];
+    void* ring[1];
     mln_render_target target = RingTarget(size, &texture_, 1, ring);
     if (drop_attach_completion) {
       mln_completion dropped = DroppingCompletion(*call.completion);
-      mln_status status = mln_map_attach(map, &target, GpuDevice(), &options,
-                                         out_session, &dropped, call.diagnostic);
+      mln_status status = mln_map_attach_target(
+          map, &target, GpuDevice(), &options, &dropped, call.diagnostic);
       if (status != MLN_STATUS_OK) DiscardDroppingCompletion(dropped);
       return status;
     }
-    return mln_map_attach(map, &target, GpuDevice(), &options, out_session,
-                          call.completion, call.diagnostic);
+    if (mln_status failure = attach_completion_status.exchange(MLN_STATUS_OK);
+        failure != MLN_STATUS_OK) {
+      mln_completion failing = FailingCompletion(*call.completion, failure);
+      mln_status status = mln_map_attach_target(
+          map, &target, GpuDevice(), &options, &failing, call.diagnostic);
+      if (status != MLN_STATUS_OK) DiscardFailingCompletion(failing);
+      return status;
+    }
+    return mln_map_attach_target(map, &target, GpuDevice(), &options,
+                                 call.completion, call.diagnostic);
   }
 
-  mln_status SetTarget(mln_render_session session, const TargetSize& size,
+  void ReleaseDevice() override { ++device_releases; }
+
+  mln_status SetTarget(mln_map map, const TargetSize& size,
                        const AsyncCall& call) override {
     ++set_targets;
     if (refuse_set_target) return MLN_STATUS_INVALID_STATE;
     attached_size = size;
     texture_ = NewRenderTexture(size);
-    mln_metal_borrowed_texture ring[1];
+    void* ring[1];
     mln_render_target target = RingTarget(size, &texture_, 1, ring);
     if (fail_service_after_set_target) {
       ffi_wrappers::FailServiceCalls(MLN_STATUS_NATIVE_ERROR, 1);
     }
     if (drop_set_target_completion) {
       mln_completion dropped = DroppingCompletion(*call.completion);
-      mln_status status = mln_render_session_set_target(
-          session, &target, &dropped, call.diagnostic);
+      mln_status status =
+          mln_map_set_target(map, &target, &dropped, call.diagnostic);
       if (status != MLN_STATUS_OK) DiscardDroppingCompletion(dropped);
       return status;
     }
     if (!log_calls && set_target_completion_status == MLN_STATUS_OK) {
-      return mln_render_session_set_target(session, &target, call.completion,
-                                           call.diagnostic);
+      return mln_map_set_target(map, &target, call.completion,
+                                call.diagnostic);
     }
     if (log_calls) Log("set_target");
     // Logs the completion, and applies the failure that the test set, before
@@ -289,8 +337,8 @@ class FakeSurfaceTarget : public SurfaceRenderTarget {
       wrapped->inner.release_user_data(wrapped->inner.user_data);
       delete wrapped;
     };
-    mln_status status = mln_render_session_set_target(
-        session, &target, &completion, call.diagnostic);
+    mln_status status =
+        mln_map_set_target(map, &target, &completion, call.diagnostic);
     // The caller releases its own completion's user data.
     if (status != MLN_STATUS_OK) delete wrapped;
     return status;
@@ -366,6 +414,9 @@ class FakeSurfaceTarget : public SurfaceRenderTarget {
   // completed: the FFI runs the operation, and the completion that the core
   // passed is released without its callback.
   std::atomic<bool> drop_attach_completion{false};
+  // Unless MLN_STATUS_OK, the next attach completes with this status.
+  std::atomic<mln_status> attach_completion_status{MLN_STATUS_OK};
+  std::atomic<int> device_releases{0};
   std::atomic<bool> drop_set_target_completion{false};
   std::vector<std::string> Calls() {
     std::lock_guard lock(mutex);
@@ -403,22 +454,31 @@ class FakeBufferTarget : public BufferRenderTarget {
   int64_t texture_id(int slot) const override { return 50 + slot; }
 
   mln_status Attach(mln_map map, const TargetSize& size,
-                    const mln_render_session_attach_options& options,
-                    mln_render_session* out_session,
+                    const mln_render_attach_options& options,
                     const AsyncCall& call) override {
     Ring ring{};
     mln_render_target target =
         RingTarget(size, current_.data(), current_.size(), ring.data());
-    return mln_map_attach(map, &target, GpuDevice(), &options, out_session,
-                          call.completion, call.diagnostic);
+    {
+      std::lock_guard lock(mutex);
+      attach_devices.push_back(WrapDevice());
+      session_end_calls_at_attach = ffi_wrappers::SessionEndCalls();
+    }
+    return mln_map_attach_target(map, &target, gpu_device_, &options,
+                                 call.completion, call.diagnostic);
   }
-  mln_status SetTarget(mln_render_session session, const TargetSize& size,
+  void ReleaseDevice() override {
+    if (gpu_device_ == MLN_HANDLE_NULL) return;
+    ffi_wrappers::Note("release device");
+    device_release_status = mln_handle_dispose(gpu_device_, nullptr);
+    gpu_device_ = MLN_HANDLE_NULL;
+  }
+  mln_status SetTarget(mln_map map, const TargetSize& size,
                        const AsyncCall& call) override {
     Ring ring{};
     mln_render_target target =
         RingTarget(size, current_.data(), current_.size(), ring.data());
-    return mln_render_session_set_target(session, &target, call.completion,
-                                         call.diagnostic);
+    return mln_map_set_target(map, &target, call.completion, call.diagnostic);
   }
   void Unregister() override {}
 
@@ -445,17 +505,19 @@ class FakeBufferTarget : public BufferRenderTarget {
   // Map thread, when it acquires a frame: counts frames in a slot that the
   // test records as held by Dart.
   int FrameSlot(mln_acquired_frame frame, bool* out_current) override {
-    mln_metal_texture_frame metal{};
-    metal.size = sizeof(metal);
+    mln_acquired_frame_texture texture{};
+    texture.size = sizeof(texture);
     mln_acquired_frame_info info{};
     info.size = sizeof(info);
-    if (mln_acquired_frame_get_metal_texture(frame, &metal, nullptr) !=
-            MLN_STATUS_OK ||
+    if (mln_acquired_frame_get_texture(frame,
+                                       MLN_ACQUIRED_FRAME_TEXTURE_KIND_METAL,
+                                       &texture, nullptr) != MLN_STATUS_OK ||
         mln_acquired_frame_get_info(frame, &info, nullptr) != MLN_STATUS_OK ||
         info.slot >= current_.size()) {
       return -1;
     }
-    *out_current = metal.texture == (__bridge void*)current_[info.slot];
+    *out_current =
+        texture.data.metal.texture == (__bridge void*)current_[info.slot];
     std::lock_guard lock(mutex);
     if (held.count(static_cast<int>(info.slot)) > 0) ++renders_into_held;
     frame_slots[frame] = static_cast<int>(info.slot);
@@ -479,6 +541,7 @@ class FakeBufferTarget : public BufferRenderTarget {
       has_fallback = false;
     }
     for (auto& texture : current_) texture = nil;
+    ReleaseDevice();
   }
   void WillSleep(SleepKind kind, int displayed_slot) override {
     ++will_sleep;
@@ -504,14 +567,25 @@ class FakeBufferTarget : public BufferRenderTarget {
   std::atomic<bool> has_fallback{false};
   // ffi_wrappers::SessionEndCalls() at the last ReleaseBuffersLocked.
   std::vector<std::string> session_end_calls_at_release;
+  // The GPU device of each attachment, and ffi_wrappers::SessionEndCalls() at
+  // the last one.
+  std::vector<mln_gpu_device> attach_devices;
+  std::vector<std::string> session_end_calls_at_attach;
+  std::atomic<mln_status> device_release_status{MLN_STATUS_NOT_FOUND};
   std::vector<std::string> SessionEndCallsAtRelease() {
     std::lock_guard lock(mutex);
     return session_end_calls_at_release;
   }
 
  private:
-  using Ring = std::array<mln_metal_borrowed_texture, map_texture::kBufferCount>;
+  using Ring = std::array<void*, map_texture::kBufferCount>;
 
+  mln_gpu_device WrapDevice() {
+    if (gpu_device_ == MLN_HANDLE_NULL) gpu_device_ = NewGpuDevice();
+    return gpu_device_;
+  }
+
+  mln_gpu_device gpu_device_ = MLN_HANDLE_NULL;
   std::array<id<MTLTexture>, map_texture::kBufferCount> current_{};
   std::array<id<MTLTexture>, map_texture::kBufferCount> prepared_{};
 };
@@ -737,7 +811,7 @@ void FakeSurfaceTarget::WillWake() {
   auto owner = last_owner.lock();
   if (!owner) return;
   owner->RunTargetTask(
-      [this](mln_render_session, const TargetSize&) { can_present = true; },
+      [this](bool, const TargetSize&) { can_present = true; },
       /*wait=*/false);
 }
 
@@ -842,9 +916,9 @@ void NoRenderWithoutSurface() {
   FakeSurfaceTarget* target = last_target;
   std::thread::id task_thread;
   owner->RunTargetTask(
-      [&](mln_render_session session, const TargetSize& size) {
+      [&](bool attached, const TargetSize& size) {
         task_thread = std::this_thread::get_id();
-        CHECK(session == MLN_HANDLE_NULL);
+        CHECK(!attached);
         CHECK(size.physical_width == 200);
         target->can_present = true;
       },
@@ -866,7 +940,7 @@ void TaskWaitEndsAtDispose() {
   FinishReleases();
   // The map thread has stopped, so the task never runs; the wait ends.
   bool ran = false;
-  owner->RunTargetTask([&](mln_render_session, const TargetSize&) { ran = true; },
+  owner->RunTargetTask([&](bool, const TargetSize&) { ran = true; },
                        true);
   CHECK(!ran);
 }
@@ -1109,7 +1183,7 @@ void SurfaceTargetTaskFreesQueuedFrame() {
   REQUIRE(Settled(handle, 1));
   int64_t rendered = Stats(handle).rendered_frames;
   auto owner = last_owner.lock();
-  owner->RunTargetTask([](mln_render_session, const TargetSize&) {}, true);
+  owner->RunTargetTask([](bool, const TargetSize&) {}, true);
   QueueRenderUpdate(handle);
   CHECK(WaitFor([handle, rendered] {
     return Stats(handle).rendered_frames > rendered;
@@ -1792,10 +1866,10 @@ void TargetTaskReplacesSessionTarget() {
     std::vector<std::string> calls_at_return;
     auto outcome = map_texture::TargetReplacement::kRefused;
     owner->RunTargetTask(
-        [&](mln_render_session session, const TargetSize& size) {
+        [&](bool attached, const TargetSize& size) {
           // The task's own calls, after the end of the demand.
           target->log_calls = true;
-          CHECK(session != MLN_HANDLE_NULL);
+          CHECK(attached);
           CHECK(size.physical_width == 200);
           outcome = texture->ReplaceSessionTarget();
           calls_at_return = target->Calls();
@@ -1810,7 +1884,7 @@ void TargetTaskReplacesSessionTarget() {
 
     target->refuse_set_target = true;
     owner->RunTargetTask(
-        [&](mln_render_session, const TargetSize&) {
+        [&](bool, const TargetSize&) {
           outcome = texture->ReplaceSessionTarget();
         },
         /*wait=*/true);
@@ -1858,7 +1932,7 @@ void FailedTargetReplacementEndsSession() {
     auto replace = [&] {
       auto outcome = map_texture::TargetReplacement::kCompleted;
       owner->RunTargetTask(
-          [&](mln_render_session, const TargetSize&) {
+          [&](bool, const TargetSize&) {
             outcome = texture->ReplaceSessionTarget();
           },
           /*wait=*/true);
@@ -1947,7 +2021,7 @@ void TargetReplacementThatNeverCompletesEndsSession() {
     auto outcome = map_texture::TargetReplacement::kCompleted;
     target->drop_set_target_completion = true;
     owner->RunTargetTask(
-        [&](mln_render_session, const TargetSize&) {
+        [&](bool, const TargetSize&) {
           outcome = texture->ReplaceSessionTarget();
         },
         /*wait=*/true);
@@ -2019,6 +2093,68 @@ void AttachThatNeverCompletesFails() {
     CHECK(RendersThroughNewSession(handle, 1, 0));
     CHECK(EventsOfType(MAP_TEXTURE_EVENT_RENDER_ERROR).size() == 1);
   }
+  map_texture_dispose(handle);
+}
+
+// Design D487 of the adopt-ffi-0-202612-3 change: the map refuses an attach
+// until a target whose attach failed is detached.
+void FailedAttachIsDetached() {
+  int64_t handle = CreateMap();
+  FakeSurfaceTarget* target = last_target;
+  {
+    SurfaceDart dart(handle);
+    target->attach_completion_status = MLN_STATUS_NATIVE_ERROR;
+    map_texture_resize(handle, 100, 100, 2.0);
+    CHECK(WaitFor([] { return ffi_wrappers::SessionEndCalls().size() == 2; }));
+    CHECK((ffi_wrappers::SessionEndCalls() ==
+           std::vector<std::string>{"detach", "drain"}));
+    auto errors = EventsOfType(MAP_TEXTURE_EVENT_RENDER_ERROR);
+    REQUIRE(errors.size() == 1);
+    CHECK(errors[0].message == "attach failed: the test failed the operation");
+    CHECK(Stats(handle).session_attachments == 0);
+    CHECK(target->device_releases == 0);
+
+    map_texture_resize(handle, 120, 100, 2.0);
+    CHECK(RendersThroughNewSession(handle, 1, 0));
+    CHECK(EventsOfType(MAP_TEXTURE_EVENT_RENDER_ERROR).size() == 1);
+  }
+  map_texture_dispose(handle);
+}
+
+// Design D486 of the adopt-ffi-0-202612-3 change: a map whose GPU device was
+// lost detaches the failed target, disposes the device, and attaches with a
+// new one.
+void LostDeviceIsReplaced() {
+  int64_t handle = CreateBufferMap();
+  FakeBufferTarget* target = last_buffer_target;
+  map_texture_resize(handle, 100, 100, 2.0);
+  CHECK(ReadySettled(1));
+  Choose(handle, NewestReady());
+  size_t style_loads = StyleLoads();
+
+  ffi_wrappers::LoseTarget();
+  map_texture_set_camera(handle, 0, 0, 7, 0, 1);
+  CHECK(WaitFor([] {
+    auto frames = ReadyEvents();
+    return !frames.empty() && frames.back().zoom == 7;
+  }));
+  CHECK(Stats(handle).session_attachments == 2);
+  {
+    std::lock_guard lock(target->mutex);
+    CHECK((target->session_end_calls_at_attach ==
+           std::vector<std::string>{"detach", "drain"}));
+    REQUIRE(target->attach_devices.size() == 2);
+    CHECK(target->attach_devices[0] != target->attach_devices[1]);
+  }
+  // The frame that Flutter displays stays displayable until a new one is
+  // chosen.
+  CHECK(target->has_fallback);
+  CHECK(SelectNewest(handle) == MAP_TEXTURE_OK);
+  CHECK(target->device_release_status == MLN_STATUS_OK);
+  auto log = ffi_wrappers::FrameLog();
+  CHECK(std::count(log.begin(), log.end(), "release device") == 1);
+  CHECK(StyleLoads() == style_loads);
+  CHECK(EventsOfType(MAP_TEXTURE_EVENT_RENDER_ERROR).empty());
   map_texture_dispose(handle);
 }
 
@@ -2202,10 +2338,10 @@ void PublishedFrameKeepsItsProjection() {
   map_texture_set_camera(handle, 10, 20, 4, 30, 1);
   map_texture_resize(handle, 100, 100, 2.0);
   CHECK(ReadySettled(1));
-  auto projections = ffi_wrappers::RenderedProjections();
-  REQUIRE(!projections.empty());
-  if (!projections.empty()) {
-    const mln_frame_projection& expected = projections.back();
+  auto transforms = ffi_wrappers::RenderedTransforms();
+  REQUIRE(!transforms.empty());
+  if (!transforms.empty()) {
+    const mln_frame_transform& expected = transforms.back();
     map_texture::FrameProjection published =
         owner->SlotFrameForTesting(NewestReady().slot).projection;
     const mln_vec4* columns[] = {&expected.matrix.x, &expected.matrix.y,
@@ -2313,7 +2449,7 @@ std::vector<uint64_t> CacheSizes() {
 
 bool StyleLoaded() {
   auto names = CallNames();
-  return !names.empty() && names.back() == "mln_map_set_style_url";
+  return !names.empty() && names.back() == "mln_map_set_style (URL)";
 }
 
 // Run this test before any test sets a maximum size, because the maximum size
@@ -2334,7 +2470,7 @@ void CacheSizeIsSetBeforeMapAndStyle() {
   CHECK((CallNames() == std::vector<std::string>{
                             "mln_runtime_create", kSetCacheSize,
                             "mln_runtime_create_map",
-                            "mln_map_set_style_url"}));
+                            "mln_map_set_style (URL)"}));
   CHECK((CacheSizes() == std::vector<uint64_t>{200 << 20}));
   map_texture_dispose(handle);
 }
@@ -2399,7 +2535,7 @@ std::vector<std::string> InitCallNames() {
   return names;
 }
 
-void HeaderRulesAreCopiedAndRegistered() {
+void FirstMatchingHeaderRuleApplies() {
   // Strings the caller overwrites after the call.
   char url1[] = "https://tiles.example.com/v2/**";
   char name1[] = "X-Access-Key";
@@ -2414,42 +2550,177 @@ void HeaderRulesAreCopiedAndRegistered() {
   for (char* text : {url1, name1, value1, name2, value2, url2, value3}) {
     std::memset(text, 'x', std::strlen(text));
   }
-  auto rules = ffi_wrappers::HeaderRules();
-  REQUIRE(rules.size() == 2);
-  if (rules.size() == 2) {
-    for (const auto& rule : rules) {
-      CHECK(rule.kinds == MLN_RESOURCE_KIND_FLAG_ALL);
-      CHECK(rule.flags == MLN_URL_MATCH_GLOB);
-    }
-    CHECK(rules[0].url == "https://tiles.example.com/v2/**");
-    CHECK((rules[0].headers == std::vector<ffi_wrappers::Header>{
-                                   {"X-Access-Key", "k2"}, {"X-Other", "o"}}));
-    CHECK(rules[1].url == "https://tiles.example.com/**");
-    CHECK((rules[1].headers ==
-           std::vector<ffi_wrappers::Header>{{"X-Access-Key", "k1"}}));
-  }
+  using Headers = std::vector<ffi_wrappers::Header>;
+  CHECK((ffi_wrappers::HeadersFor("https://tiles.example.com/v2/1/2/3.pbf") ==
+         Headers{{"X-Access-Key", "k2"}, {"X-Other", "o"}}));
+  CHECK((ffi_wrappers::HeadersFor("https://tiles.example.com/v1/1/2/3.pbf") ==
+         Headers{{"X-Access-Key", "k1"}}));
+  CHECK(ffi_wrappers::HeadersFor("https://fonts.example.org/a.pbf").empty());
   CHECK((InitCallNames() == std::vector<std::string>{
                                 "mln_runtime_create",
-                                "mln_runtime_set_http_header_transform",
+                                "mln_runtime_set_resource_transform",
                                 "mln_runtime_create_map"}));
   map_texture_dispose(handle);
 }
 
-void RuleWithoutHeadersIsRegistered() {
-  int64_t handle = CreateMapWithRules({"https://a.example.com/**"}, {0});
+void RuleWithoutHeadersAddsNone() {
+  int64_t handle = CreateMapWithRules(
+      {"https://a.example.com/**", "**", "X-Other", "o"}, {0, 1});
   CHECK(handle > 0);
-  auto rules = ffi_wrappers::HeaderRules();
-  CHECK(rules.size() == 1 && rules[0].headers.empty());
+  CHECK(ffi_wrappers::HeadersFor("https://a.example.com/x").empty());
+  CHECK(ffi_wrappers::HeadersFor("https://b.example.com/x").size() == 1);
   map_texture_dispose(handle);
 }
 
 void NoHeaderTransformWithoutRules() {
   int64_t handle = CreateMap(/*style=*/false);
-  CHECK(ffi_wrappers::HeaderRules().empty());
   CHECK((InitCallNames() == std::vector<std::string>{
                                 "mln_runtime_create",
                                 "mln_runtime_create_map"}));
   map_texture_dispose(handle);
+}
+
+// An HTTP server on 127.0.0.1 that records each request's head. It answers
+// with an empty style, or keeps the requests waiting until it is destroyed.
+class LocalServer {
+ public:
+  explicit LocalServer(bool answers) : answers_(answers) {
+    listener_ = socket(AF_INET, SOCK_STREAM, 0);
+    sockaddr_in address{};
+    address.sin_family = AF_INET;
+    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    socklen_t size = sizeof(address);
+    auto* generic = reinterpret_cast<sockaddr*>(&address);
+    CHECK(bind(listener_, generic, size) == 0);
+    CHECK(listen(listener_, 8) == 0);
+    CHECK(getsockname(listener_, generic, &size) == 0);
+    port_ = ntohs(address.sin_port);
+    thread_ = std::thread([this] { Serve(); });
+  }
+  ~LocalServer() {
+    stopped_ = true;
+    thread_.join();
+    for (int connection : waiting_) close(connection);
+    close(listener_);
+  }
+
+  std::string Url(const std::string& path) const {
+    return "http://127.0.0.1:" + std::to_string(port_) + path;
+  }
+  std::vector<std::string> Requests() {
+    std::lock_guard lock(mutex_);
+    return requests_;
+  }
+
+ private:
+  void Serve() {
+    while (!stopped_) {
+      pollfd poll_listener{listener_, POLLIN, 0};
+      if (poll(&poll_listener, 1, 20) <= 0) continue;
+      int connection = accept(listener_, nullptr, nullptr);
+      if (connection < 0) continue;
+      std::string head;
+      char buffer[1024];
+      while (head.find("\r\n\r\n") == std::string::npos) {
+        ssize_t count = read(connection, buffer, sizeof(buffer));
+        if (count <= 0) break;
+        head.append(buffer, count);
+      }
+      {
+        std::lock_guard lock(mutex_);
+        requests_.push_back(head);
+      }
+      if (!answers_) {
+        waiting_.push_back(connection);
+        continue;
+      }
+      const std::string body = R"({"version": 8, "sources": {}, "layers": []})";
+      const std::string response =
+          "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
+          "Connection: close\r\nContent-Length: " +
+          std::to_string(body.size()) + "\r\n\r\n" + body;
+      write(connection, response.data(), response.size());
+      close(connection);
+    }
+  }
+
+  const bool answers_;
+  int listener_ = -1;
+  int port_ = 0;
+  std::atomic<bool> stopped_{false};
+  std::mutex mutex_;
+  std::vector<std::string> requests_;
+  std::vector<int> waiting_;
+  std::thread thread_;
+};
+
+// How often `text` is in `head`, compared without letter case.
+int CountIn(std::string head, std::string text) {
+  for (std::string* s : {&head, &text}) {
+    std::transform(s->begin(), s->end(), s->begin(), ::tolower);
+  }
+  int count = 0;
+  for (size_t at = head.find(text); at != std::string::npos;
+       at = head.find(text, at + 1)) {
+    ++count;
+  }
+  return count;
+}
+
+void RuleReplacesUserAgentOfMatchingRequests() {
+  LocalServer server(/*answers=*/true);
+  int64_t handle = CreateMapWithRules(
+      {"http://127.0.0.1:*/ruled/**", "User-Agent", "TilesClient/2.0", "X-Key",
+       "k1"},
+      {2});
+  map_texture_load_style_url(handle, server.Url("/ruled/style.json").c_str());
+  CHECK(WaitFor([&] { return server.Requests().size() == 1; }));
+  map_texture_load_style_url(handle, server.Url("/other/style.json").c_str());
+  CHECK(WaitFor([&] { return server.Requests().size() == 2; }));
+  auto requests = server.Requests();
+  REQUIRE(requests.size() == 2);
+  CHECK(CountIn(requests[0], "\r\nUser-Agent:") == 1);
+  CHECK(CountIn(requests[0], "\r\nUser-Agent: TilesClient/2.0\r\n") == 1);
+  CHECK(CountIn(requests[0], "\r\nX-Key: k1\r\n") == 1);
+  CHECK(CountIn(requests[1], "\r\nUser-Agent:") == 1);
+  CHECK(CountIn(requests[1], "TilesClient") == 0);
+  CHECK(CountIn(requests[1], "X-Key") == 0);
+  map_texture_dispose(handle);
+}
+
+// Dart refuses a rule with a header that MapLibre manages. From the C ABI,
+// such a rule makes the requests that it matches fail.
+void ManagedHeaderOfARuleFailsItsRequests() {
+  LocalServer server(/*answers=*/true);
+  int64_t handle = CreateMapWithRules(
+      {"http://127.0.0.1:*/**", "Host", "secret", "X-Key", "k1"}, {2});
+  CHECK(handle > 0);
+  map_texture_load_style_url(handle, server.Url("/style.json").c_str());
+  CHECK(WaitFor([] { return !LoadFailures().empty(); }));
+  for (const auto& message : LoadFailures()) {
+    CHECK(message.find("secret") == std::string::npos);
+  }
+  CHECK(server.Requests().empty());
+  map_texture_dispose(handle);
+}
+
+// The runtime calls the transform for a request until it releases the rules,
+// also while the map is disposed (design D488 of the adopt-ffi-0-202612-3
+// change).
+void DisposeWhileARequestWaits() {
+  LocalServer server(/*answers=*/false);
+  for (int i = 0; i < 20; ++i) {
+    int64_t handle =
+        CreateMapWithRules({"http://127.0.0.1:*/**", "X-Key", "k1"}, {1});
+    map_texture_load_style_url(handle, server.Url("/style.json").c_str());
+    // Half of the maps are disposed while their request may still start.
+    if (i % 2 == 0) {
+      size_t requests = i / 2;
+      CHECK(WaitFor([&] { return server.Requests().size() > requests; }));
+    }
+    map_texture_dispose(handle);
+    FinishReleases();
+  }
 }
 
 int64_t CreateMapWithUserAgent(const char* user_agent) {
@@ -2480,18 +2751,6 @@ void EmptyAssetPathKeepsDefault() {
   int64_t handle = CreateMap(/*style=*/false);
   CHECK(ffi_wrappers::LastAssetPath() == "<null>");
   map_texture_dispose(handle);
-}
-
-// The runtime validates the rules when the map thread registers them, so the
-// creation fails with the runtime's message.
-void RejectedHeaderFailsCreate() {
-  std::string error;
-  int64_t result = CreateMapWithRules(
-      {"https://a.example.com/**", "X-Ok", "1", "Host", "secret"}, {2},
-      &error);
-  CHECK(result == MAP_TEXTURE_ERROR_CREATE_FAILED);
-  CHECK(error.find("Host") != std::string::npos);
-  CHECK(error.find("secret") == std::string::npos);
 }
 
 void InvalidRuleArraysFailCreate() {
@@ -2551,7 +2810,7 @@ void StartStepsAreTraced() {
   CHECK((TracedStart() == std::vector<std::string>{
                               "render target", "map thread", "paths",
                               "mln_runtime_create", "mln_runtime_create_map",
-                              "done"}));
+                              "mln_map_set_options", "done"}));
   map_texture_dispose(handle);
   map_texture_set_trace_for_testing(0);
 }
@@ -2640,7 +2899,7 @@ void DisposeReturnsWhileMapThreadIsBlocked() {
   auto blocked = std::make_shared<std::atomic<bool>>(true);
   auto entered = std::make_shared<std::atomic<bool>>(false);
   last_owner.lock()->RunTargetTask(
-      [blocked, entered](mln_render_session, const TargetSize&) {
+      [blocked, entered](bool, const TargetSize&) {
         entered->store(true);
         auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
         while (blocked->load() && std::chrono::steady_clock::now() < deadline) {
@@ -2677,7 +2936,7 @@ void DisposeEngineMapsReturnsWhileMapThreadIsBlocked() {
   auto blocked = std::make_shared<std::atomic<bool>>(true);
   auto entered = std::make_shared<std::atomic<bool>>(false);
   last_owner.lock()->RunTargetTask(
-      [blocked, entered](mln_render_session, const TargetSize&) {
+      [blocked, entered](bool, const TargetSize&) {
         entered->store(true);
         auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
         while (blocked->load() && std::chrono::steady_clock::now() < deadline) {
@@ -3959,6 +4218,48 @@ void JumpReportsCompleted() {
   map_texture_dispose(handle);
 }
 
+// Designs D482 and D483 of the adopt-ffi-0-202612-3 change: MapLibre's defaults
+// lock the bearing and lower the maximum pitch at low zoom.
+void LayerMapKeepsItsBearingAtLowZoom() {
+  int64_t handle = CreateBufferMap();
+  map_texture_set_camera(handle, 10, 20, 3, 330, 1);
+  map_texture_resize(handle, 100, 100, 2.0);
+  CHECK(ReadySettled(1));
+  double bearing = NewestReady().bearing;
+  CHECK(std::abs(std::remainder(bearing - 330, 360)) < 1e-6);
+  map_texture_dispose(handle);
+}
+
+void OwnedMapKeepsPitchAndBearingAtLowZoom() {
+  map_texture_limits limits = WideLimits();
+  limits.max_pitch = 60;
+  int64_t handle = CreateOwnedMap(CenterCamera(0, 0, 8), limits);
+  auto owner = last_owner.lock();
+  SurfaceDart dart(handle);
+  map_texture_resize(handle, 200, 200, 2.0);
+  REQUIRE(Settled(handle, 1));
+  auto jump = [handle, &owner](int64_t request, double zoom) {
+    map_texture_camera target = CenterCamera(0, 0, zoom);
+    target.fields |= MAP_TEXTURE_CAMERA_PITCH | MAP_TEXTURE_CAMERA_BEARING;
+    target.pitch = 50;
+    target.bearing = 90;
+    CHECK(map_texture_camera_command(handle, request, 0, &target, -1) ==
+          MAP_TEXTURE_OK);
+    CHECK(WaitFor([request] { return !TransitionEnds(request).empty(); }));
+    auto camera = owner->CameraForTesting();
+    REQUIRE(camera.has_value());
+    CHECK(std::abs(camera->zoom - zoom) < 1e-9);
+    CHECK(std::abs(camera->pitch - 50) < 1e-6);
+    CHECK(std::abs(camera->bearing - 90) < 1e-6);
+  };
+  jump(51, 2);
+  // Limits set later leave the bearing free and the maximum pitch fixed.
+  CHECK(map_texture_set_limits(handle, &limits) == MAP_TEXTURE_OK);
+  jump(52, 1);
+  owner.reset();
+  map_texture_dispose(handle);
+}
+
 void CancelledEaseReportsCancelled() {
   int64_t handle = CreateOwnedMap(CenterCamera(0, 0, 3));
   SurfaceDart dart(handle);
@@ -4151,12 +4452,12 @@ void FrameReportsItsMatrix() {
   int64_t handle = CreateOwnedMap(camera, WideLimits(), true);
   map_texture_resize(handle, 100, 100, 2.0);
   CHECK(ReadySettled(1));
-  auto projections = ffi_wrappers::RenderedProjections();
-  REQUIRE(!projections.empty());
+  auto transforms = ffi_wrappers::RenderedTransforms();
+  REQUIRE(!transforms.empty());
   map_texture_frame frame{};
   CHECK(SelectNewest(handle, &frame) == MAP_TEXTURE_OK);
-  if (!projections.empty()) {
-    const mln_frame_projection& expected = projections.back();
+  if (!transforms.empty()) {
+    const mln_frame_transform& expected = transforms.back();
     const mln_vec4* columns[] = {&expected.matrix.x, &expected.matrix.y,
                                  &expected.matrix.z, &expected.matrix.w};
     for (int c = 0; c < 4; ++c) {
@@ -4343,6 +4644,64 @@ void FrameLookupsFollowTerrain() {
   map_texture_dispose(handle);
 }
 
+// The lookups of a frame at a negative pitch, where the camera looks from the
+// other side. Only a gesture that tilts past a flat map reaches one (design
+// D484 of the adopt-ffi-0-202612-3 change).
+void FrameLookupsFollowANegativePitch() {
+  map_texture_camera camera = CenterCamera(10, 20, 6);
+  camera.fields |= MAP_TEXTURE_CAMERA_BEARING;
+  camera.bearing = 30;
+  int64_t handle = CreateOwnedMap(camera);
+  auto owner = last_owner.lock();
+  SurfaceDart dart(handle);
+  map_texture_resize(handle, 200, 200, 2.0);
+  REQUIRE(Settled(handle, 1));
+  map_texture_gesture_options options{};
+  options.pan = options.zoom = options.rotate = options.pitch = 1;
+  options.momentum_model = MLN_MOMENTUM_DECAY_MODEL_CURVE;
+  CHECK(map_texture_gesture_create(handle, &options) == MAP_TEXTURE_OK);
+  auto rotate = [](int32_t type, double y) {
+    map_texture_gesture_input input = Pointer(type, 100, y);
+    input.pointer_kind = MLN_POINTER_KIND_MOUSE;
+    input.drag_action = MLN_GESTURE_DRAG_ROTATE;
+    return input;
+  };
+  Gesture(handle, rotate(MLN_GESTURE_INPUT_POINTER_DOWN, 20), 0);
+  for (int i = 1; i <= 10; ++i) {
+    Gesture(handle, rotate(MLN_GESTURE_INPUT_POINTER_MOVE, 20 + 16 * i),
+            16.0 * i);
+    Sleep(16);
+  }
+  REQUIRE(WaitFor([] { return NewestReady().view.pitch < -1; }));
+  // The drag holds the camera, so the map is not at rest.
+  REQUIRE(WaitFor([handle] {
+    return NewestReady().frame_id == Stats(handle).rendered_frames;
+  }));
+  Event ready = NewestReady();
+  const double coordinates[][2] = {{10, 20}, {10.5, 20.5}, {9.6, 19.7}};
+  for (const auto& c : coordinates) {
+    double x = 0, y = 0, elevation = 0;
+    CHECK(map_texture_frame_project(handle, ready.frame_id, c[0], c[1], &x, &y,
+                                    &elevation) == MAP_TEXTURE_OK);
+    CHECK(elevation == 0);
+    std::array<double, 16> matrix;
+    std::copy(std::begin(ready.view.matrix), std::end(ready.view.matrix),
+              matrix.begin());
+    auto drawn = map_texture::MatrixScreenPosition(
+        matrix, 200, 200, (20.0 + 180) / 360,
+        map_texture::Mercator(c[0], c[1]));
+    REQUIRE(drawn.has_value());
+    CHECK(std::abs(drawn->x - x) < 1e-3 && std::abs(drawn->y - y) < 1e-3);
+    double latitude = 0, longitude = 0;
+    CHECK(map_texture_frame_unproject(handle, ready.frame_id, x, y, &latitude,
+                                      &longitude) == MAP_TEXTURE_OK);
+    CHECK(std::abs(latitude - c[0]) < 1e-6);
+    CHECK(std::abs(longitude - c[1]) < 1e-6);
+  }
+  owner.reset();
+  map_texture_dispose(handle);
+}
+
 // A frame's lookups end when its entry is reused by a later frame.
 void FrameLookupsEndForOldFrames() {
   int64_t handle = CreateOwnedMap(CenterCamera(0, 0, 3));
@@ -4451,8 +4810,8 @@ void MarkerPositionsFollowTheList() {
   map_texture_dispose(handle);
 }
 
-// Without marker lists and lookups, frames make no projection.
-void FramesWithoutMarkersMakeNoProjection() {
+// Without marker lists and lookups, frames make no view converter.
+void FramesWithoutMarkersMakeNoConverter() {
   int64_t handle = CreateOwnedMap(CenterCamera(0, 0, 3));
   auto owner = last_owner.lock();
   SurfaceDart dart(handle);
@@ -4465,7 +4824,7 @@ void FramesWithoutMarkersMakeNoProjection() {
   CHECK(WaitFor([] { return !TransitionEnds(31).empty(); }));
   REQUIRE(Settled(handle, 1));
   CHECK(Stats(handle).rendered_frames >= 2);
-  CHECK(owner->ground().ProjectionsCreatedForTesting() == 0);
+  CHECK(owner->ground().ConvertersCreatedForTesting() == 0);
   map_texture_dispose(handle);
 }
 
@@ -4697,9 +5056,9 @@ void SurfaceMapSleepsAndWakesWithItsWindow() {
 
 using SessionEndCalls = std::vector<std::string>;
 
-// A sleep detaches the session, and disposes it once the detach has
-// completed.
-void SleepDetachesAndDisposesSession() {
+// A sleep detaches the session, and discards its frame results once the detach
+// has completed.
+void SleepDetachesSession() {
   WakeAtEnd wake_at_end;
   int64_t handle = CreateMap();
   SurfaceDart dart(handle);
@@ -4709,14 +5068,14 @@ void SleepDetachesAndDisposesSession() {
   map_texture_set_asleep_for_testing(1);
   CHECK(WaitFor([handle] { return Stats(handle).sleeps == 1; }));
   CHECK((ffi_wrappers::SessionEndCalls() ==
-         SessionEndCalls{"detach", "dispose"}));
+         SessionEndCalls{"detach", "drain"}));
   CHECK(RenderErrors().empty());
   map_texture_dispose(handle);
 }
 
 // Designs D333 and D334 of the service-session-after-abandon change: a sleep
 // whose detach `arrange` makes fail abandons the session and services it
-// once before it disposes the session and releases the buffers, reports
+// once before it discards the frame results and releases the buffers, reports
 // `errors`, and the map renders after the wake through a new session.
 void CheckSleepAbandonsSession(void (*arrange)(),
                                const std::vector<std::string>& errors) {
@@ -4733,7 +5092,7 @@ void CheckSleepAbandonsSession(void (*arrange)(),
   ffi_wrappers::SetDetachStatus(MLN_STATUS_OK);
   ffi_wrappers::SetDetachCompletionStatus(MLN_STATUS_OK);
   ffi_wrappers::FailServiceAfterDetach(false);
-  SessionEndCalls expected{"detach", "abandon", "service", "dispose"};
+  SessionEndCalls expected{"detach", "abandon", "service", "drain"};
   CHECK(target->SessionEndCallsAtRelease() == expected);
   CHECK(ffi_wrappers::SessionEndCalls() == expected);
   CHECK(RenderErrors() == errors);
@@ -5325,6 +5684,25 @@ void InlineAttributionIsEmittedOnce() {
   map_texture_dispose(handle);
 }
 
+void AttributionsKeepTheOrderOfTheStylesSources() {
+  int64_t handle = CreateMapWithStyle(
+      R"({"version": 8, "sources": {)"
+      R"("z": {"type": "geojson", "attribution": "Z \u00a9 \"1\"",)"
+      R"( "data": {"type": "FeatureCollection", "features": []}},)"
+      R"( "none": {"type": "geojson",)"
+      R"( "data": {"type": "FeatureCollection", "features": []}},)"
+      R"( "a": {"type": "geojson", "attribution": "A",)"
+      R"( "data": {"type": "FeatureCollection", "features": []}}},)"
+      R"( "layers": [{"id": "z", "type": "line", "source": "z"},)"
+      R"( {"id": "none", "type": "line", "source": "none"},)"
+      R"( {"id": "a", "type": "line", "source": "a"}]})");
+  SurfaceDart dart(handle);
+  REQUIRE(Settled(handle, 1));
+  CHECK(AttributionMessages() ==
+        std::vector<std::string>{"[\"Z \u00a9 \\\"1\\\"\",\"A\"]"});
+  map_texture_dispose(handle);
+}
+
 // A TileJSON file with an attribution, written once to a temporary directory.
 // Returns its URL.
 std::string AttributedTileJsonUrl() {
@@ -5428,7 +5806,7 @@ int main(int argc, char** argv) {
        ResizeWithFailedTargetReplacementAttachesNewSession},
       {"TargetReplacementThatNeverCompletesEndsSession",
        TargetReplacementThatNeverCompletesEndsSession},
-      {"AttachThatNeverCompletesFails", AttachThatNeverCompletesFails},
+      {"AttachThatNeverCompletesFails", AttachThatNeverCompletesFails}, {"FailedAttachIsDetached", FailedAttachIsDetached}, {"LostDeviceIsReplaced", LostDeviceIsReplaced},
       {"DisposeEndsWaitForPendingReplacement",
        DisposeEndsWaitForPendingReplacement},
       {"SurfaceResetSlotsReleasesImages", SurfaceResetSlotsReleasesImages},
@@ -5438,7 +5816,7 @@ int main(int argc, char** argv) {
        BufferMapSleepReleasesSessionAndBuffers},
       {"SurfaceMapSleepsAndWakesWithItsWindow",
        SurfaceMapSleepsAndWakesWithItsWindow},
-      {"SleepDetachesAndDisposesSession", SleepDetachesAndDisposesSession},
+      {"SleepDetachesSession", SleepDetachesSession},
       {"RefusedDetachAbandonsSession", RefusedDetachAbandonsSession},
       {"DetachThatDoesNotCompleteAbandonsSession",
        DetachThatDoesNotCompleteAbandonsSession},
@@ -5514,13 +5892,13 @@ int main(int argc, char** argv) {
       {"ZeroCacheSizeIsApplied", ZeroCacheSizeIsApplied},
       {"CacheSizeFailureIsReportedAndMapRenders",
        CacheSizeFailureIsReportedAndMapRenders},
-      {"HeaderRulesAreCopiedAndRegistered", HeaderRulesAreCopiedAndRegistered},
-      {"RuleWithoutHeadersIsRegistered", RuleWithoutHeadersIsRegistered},
+      {"FirstMatchingHeaderRuleApplies", FirstMatchingHeaderRuleApplies},
+      {"RuleWithoutHeadersAddsNone", RuleWithoutHeadersAddsNone}, {"RuleReplacesUserAgentOfMatchingRequests", RuleReplacesUserAgentOfMatchingRequests}, {"DisposeWhileARequestWaits", DisposeWhileARequestWaits},
       {"NoHeaderTransformWithoutRules", NoHeaderTransformWithoutRules},
       {"EmptyAssetPathKeepsDefault", EmptyAssetPathKeepsDefault},
       {"UserAgentSetsRuntimeOption", UserAgentSetsRuntimeOption},
       {"NoUserAgentKeepsDefault", NoUserAgentKeepsDefault},
-      {"RejectedHeaderFailsCreate", RejectedHeaderFailsCreate},
+      {"ManagedHeaderOfARuleFailsItsRequests", ManagedHeaderOfARuleFailsItsRequests},
       {"InvalidRuleArraysFailCreate", InvalidRuleArraysFailCreate},
       {"FailedInitReportsMessage", FailedInitReportsMessage},
       {"StartStepsAreTraced", StartStepsAreTraced},
@@ -5576,7 +5954,7 @@ int main(int argc, char** argv) {
       {"OwnedMapRejectsInvalidStart", OwnedMapRejectsInvalidStart},
       {"CameraCommandsAreRefusedWhenDartOwnsTheCamera",
        CameraCommandsAreRefusedWhenDartOwnsTheCamera},
-      {"JumpReportsCompleted", JumpReportsCompleted},
+      {"JumpReportsCompleted", JumpReportsCompleted}, {"LayerMapKeepsItsBearingAtLowZoom", LayerMapKeepsItsBearingAtLowZoom}, {"OwnedMapKeepsPitchAndBearingAtLowZoom", OwnedMapKeepsPitchAndBearingAtLowZoom},
       {"CancelledEaseReportsCancelled", CancelledEaseReportsCancelled},
       {"LimitsKeepJumpWithinBounds", LimitsKeepJumpWithinBounds},
       {"FitBoundsWithoutRoomIsCancelled", FitBoundsWithoutRoomIsCancelled},
@@ -5584,18 +5962,18 @@ int main(int argc, char** argv) {
       {"TapIsReportedByRecognizer", TapIsReportedByRecognizer},
       {"FrameReportsItsMatrix", FrameReportsItsMatrix},
       {"FrameReportsAGlobe", FrameReportsAGlobe},
-      {"FrameLookupsFollowTerrain", FrameLookupsFollowTerrain},
+      {"FrameLookupsFollowTerrain", FrameLookupsFollowTerrain}, {"FrameLookupsFollowANegativePitch", FrameLookupsFollowANegativePitch},
       {"FrameLookupsEndForOldFrames", FrameLookupsEndForOldFrames},
       {"MarkerPositionsFollowTheList", MarkerPositionsFollowTheList},
-      {"FramesWithoutMarkersMakeNoProjection",
-       FramesWithoutMarkersMakeNoProjection},
+      {"FramesWithoutMarkersMakeNoConverter",
+       FramesWithoutMarkersMakeNoConverter},
       {"StylePropertiesRoundTrip", StylePropertiesRoundTrip},
       {"StyleFailuresAreReportedWithTheirStatus",
        StyleFailuresAreReportedWithTheirStatus},
       {"StyleSetBeforeStyleLoadsIsInvalidState",
        StyleSetBeforeStyleLoadsIsInvalidState},
       {"StyleLoadDiscardsLayerProperty", StyleLoadDiscardsLayerProperty},
-      {"InlineAttributionIsEmittedOnce", InlineAttributionIsEmittedOnce},
+      {"InlineAttributionIsEmittedOnce", InlineAttributionIsEmittedOnce}, {"AttributionsKeepTheOrderOfTheStylesSources", AttributionsKeepTheOrderOfTheStylesSources},
       {"TileJsonAttributionIsEmittedAfterItLoads",
        TileJsonAttributionIsEmittedAfterItLoads},
       {"StyleSwitchEmitsNewAttributionOnce", StyleSwitchEmitsNewAttributionOnce},

@@ -230,7 +230,7 @@ class AndroidSurfaceTarget : public SurfaceRenderTarget {
     auto owner = owner_.lock();
     if (!owner) return;
     owner->RunTargetTask(
-        [this](mln_render_session, const TargetSize&) {
+        [this](bool, const TargetSize&) {
           DestroyWindowSurface();
         },
         /*wait=*/true);
@@ -304,8 +304,7 @@ class AndroidSurfaceTarget : public SurfaceRenderTarget {
   }
 
   mln_status Attach(mln_map map, const TargetSize& size,
-                    const mln_render_session_attach_options& options,
-                    mln_render_session* out_session,
+                    const mln_render_attach_options& options,
                     const AsyncCall& call) override {
     if (!EnsureDisplay()) return MLN_STATUS_NATIVE_ERROR;
     EGLSurface surface = window_.surface();
@@ -323,11 +322,11 @@ class AndroidSurfaceTarget : public SurfaceRenderTarget {
     }
     mln_render_target target = Target(size, surface);
     window_.Attached();
-    return mln_map_attach(map, &target, gpu_device_, &options, out_session,
-                          call.completion, call.diagnostic);
+    return mln_map_attach_target(map, &target, gpu_device_, &options,
+                                 call.completion, call.diagnostic);
   }
 
-  mln_status SetTarget(mln_render_session session, const TargetSize& size,
+  mln_status SetTarget(mln_map map, const TargetSize& size,
                        const AsyncCall& call) override {
     EGLSurface surface = window_.surface();
     if (surface == EGL_NO_SURFACE) return MLN_STATUS_NATIVE_ERROR;
@@ -336,20 +335,23 @@ class AndroidSurfaceTarget : public SurfaceRenderTarget {
     // crashed an Adreno driver (design D517 of the
     // fix-adreno-terrain-resize-crash change).
     if (window_.session_has_surface()) {
-      return mln_render_session_resize(session, size.extent, call.completion,
-                                       call.diagnostic);
+      return mln_map_resize(map, size.extent, call.completion, call.diagnostic);
     }
     ++target_replacements;
     mln_render_target target = Target(size, surface);
-    return mln_render_session_set_target(session, &target, call.completion,
-                                         call.diagnostic);
+    return mln_map_set_target(map, &target, call.completion, call.diagnostic);
+  }
+
+  void ReleaseDevice() override {
+    if (gpu_device_ == MLN_HANDLE_NULL) return;
+    mln_handle_dispose(gpu_device_, nullptr);
+    gpu_device_ = MLN_HANDLE_NULL;
   }
 
   bool CanPresent() const override { return window_.surface() != EGL_NO_SURFACE; }
 
   void ReleaseSurfaces() override {
-    if (gpu_device_ != MLN_HANDLE_NULL) mln_gpu_device_release(gpu_device_);
-    gpu_device_ = MLN_HANDLE_NULL;
+    ReleaseDevice();
     if (display_ == EGL_NO_DISPLAY) return;
     // The session's context was released with the session.
     eglMakeCurrent(display_, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
@@ -431,9 +433,8 @@ class AndroidSurfaceTarget : public SurfaceRenderTarget {
   void SendWindow(WindowRef window, uint64_t generation) {
     if (auto owner = owner_.lock()) {
       owner->RunTargetTask(
-          [this, window, generation](mln_render_session session,
-                                     const TargetSize&) {
-            ReplaceWindow(window, generation, session);
+          [this, window, generation](bool attached, const TargetSize&) {
+            ReplaceWindow(window, generation, attached);
           },
           /*wait=*/false);
     }
@@ -446,8 +447,7 @@ class AndroidSurfaceTarget : public SurfaceRenderTarget {
   // report-failed-target-replacement change). A window of an older
   // `generation` is skipped: the window task of a later reader follows (design
   // D358 of the skip-closed-android-windows change).
-  void ReplaceWindow(WindowRef window, uint64_t generation,
-                     mln_render_session session) {
+  void ReplaceWindow(WindowRef window, uint64_t generation, bool attached) {
     CheckWindow(window_.window());
     if (generation != window_generation_) return;
     if (!EnsureDisplay()) return;
@@ -470,7 +470,7 @@ class AndroidSurfaceTarget : public SurfaceRenderTarget {
     CheckWindow(window);
     window_.Begin(surface, std::move(window));
     auto owner = owner_.lock();
-    if (session == MLN_HANDLE_NULL || !owner) {
+    if (!attached || !owner) {
       DestroyRetired(window_.Finish());
       return;
     }
@@ -606,7 +606,7 @@ class AndroidSurfaceTarget : public SurfaceRenderTarget {
   // The share group's root, which the GPU device wraps; current only while
   // the map thread sets a window surface's swap interval.
   EGLContext context_ = EGL_NO_CONTEXT;
-  // Made at the first attachment.
+  // Made at the first attachment and after ReleaseDevice().
   mln_gpu_device gpu_device_ = MLN_HANDLE_NULL;
   PresentationTimeFn presentation_time_ = nullptr;
 };

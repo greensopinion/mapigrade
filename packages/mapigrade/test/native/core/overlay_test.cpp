@@ -373,6 +373,22 @@ TEST(JsonStringMemberIsFound) {
   CHECK(!JsonStringMember(R"({"id" "a"})", "id"));
 }
 
+TEST(StyleSourcesHaveTheirIdAndAttribution) {
+  using map_texture::StyleSourcesOf;
+  auto sources = StyleSourcesOf(
+      R"({"z": {"type": "vector", "attribution": "<a href=\"https://z\">Z</a>"},)"
+      R"( "none": {"type": "geojson"}, "a\"1": {"attribution": "\u00a9 A"},)"
+      R"( "empty": {"attribution": ""}})");
+  CHECK(sources.size() == 4);
+  CHECK(sources[0].id == "z" &&
+        sources[0].attribution == R"(<a href="https://z">Z</a>)");
+  CHECK(sources[1].id == "none" && sources[1].attribution.empty());
+  CHECK(sources[2].id == "a\"1" && sources[2].attribution == "\xC2\xA9 A");
+  CHECK(sources[3].id == "empty" && sources[3].attribution.empty());
+  CHECK(StyleSourcesOf("{}").empty());
+  CHECK(StyleSourcesOf("[]").empty());
+}
+
 TEST(JsonObjectArrayRejectsTruncatedAndTrailingText) {
   using map_texture::SplitJsonObjectArray;
   for (const char* text : {"[", "[ ] x", "[{},", "[{", R"([{"a": "b}])",
