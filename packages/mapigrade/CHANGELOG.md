@@ -11,6 +11,7 @@
 - A twist or a drag turns the map more slowly within 12 degrees of north. `MapigradeGestures(snapToNorth: false)` turns this off together with the snap.
 - On web, PMTiles files load only from a server that supports HTTP range requests. On Android, iOS and macOS, this applies to PMTiles files that the map loads over HTTP. The development server of `flutter run` doesn't support range requests, so it can fail to load PMTiles assets.
 - A map renders again after the device or the browser took its GPU device away, for example when iOS rejected the map's GPU work in the background.
+- In pitched views, the distant part of the map has a different amount of detail. Over terrain, more of the view shows the detail of the map's zoom level, such as buildings, and maps can render more slowly than in 1.0.2. Without terrain, the part near the horizon shows less detail, and maps render faster.
 - Fixed: in Safari, maps stopped after Safari restarted its networking process.
 - Fixed: buildings that rise into view from below disappeared over terrain in pitched views.
 - Fixed: on macOS, the app could crash when a map was removed or hidden, or when the app was hidden or its window was minimized.

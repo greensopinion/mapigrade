@@ -315,6 +315,12 @@ void main() {
     map.dispose();
   });
 
+  testWidgets('the map has the reduced tile detail', (tester) async {
+    final (map, _) = await _loadedMap(tester);
+    expect((map as WebMapTextureController).lodZoomToleranceForTesting, 1);
+    map.dispose();
+  });
+
   group('markers on the drawn ground (task 2.7)', () {
     final markers = [
       _sanFrancisco,
