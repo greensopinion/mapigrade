@@ -4,17 +4,27 @@
 # hosted-ffi-builds change), and then writes the xcframework URL and checksum
 # into Package.swift (scripts/update_ffi_pins.sh) and the notice files of the
 # pinned build into packages/mapigrade/notices/ (scripts/fetch_ffi_release.sh
-# and scripts/copy_ffi_notices.sh).
+# and scripts/copy_ffi_notices.sh), and the browser modules into
+# packages/mapigrade/assets/web/ (scripts/fetch_web_ffi.sh).
 #
 #   scripts/pin_ffi.sh release v0.202612.0
+#   scripts/pin_ffi.sh release v0.202612.3 --accept-npm-age 0.202612.3
 #   scripts/pin_ffi.sh hosted maplibre-native-ffi-abc1234
 #
 # The values come from the release's SHA256SUMS, and for a hosted build from
 # its ffi-build.json; the download of every tarball and of the xcframework zip
 # is checked against SHA256SUMS. A hosted build that exists already needs no FFI
 # build. The script doesn't commit; it prints the files to commit. When a step
-# fails, it restores the lock, Package.swift and notices/, names the asset, and
-# exits with status 1.
+# fails, it restores the files that it changed, names the asset, and exits with
+# status 1.
+#
+# For a release, scripts/check_ffi_npm_packages.py first checks the npm
+# packages with the release's browser modules: their hashes, provenance,
+# install scripts and dependencies, and that the registry published them at
+# least 21 days ago (design D480 of the adopt-ffi-0-202612-3 change).
+# --accept-npm-age skips the last check, and only for the version that it
+# names. Ask before you use it: the wait gives others time to find a
+# compromised package.
 #
 # The script writes MAPLIBRE_FFI_PINNED_PRESETS, the presets whose libraries
 # applications contain (design D269 of the hosted-ffi-builds change). For a
@@ -29,20 +39,34 @@
 # hosted build from a local server before it's uploaded; don't commit a lock
 # made with it.
 #
-# Requires: curl, shasum, python3, and gh (the mln-rs commit of a release).
+# FFI_NPM_REGISTRY replaces the URL of the npm registry, for tests of this
+# script.
+#
+# Requires: curl, shasum, Python 3.11, and gh (the mln-rs commit of a release
+# and the provenance of its npm packages).
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 lock="$repo_root/packages/mapigrade/maplibre_ffi.lock"
 package_swift="$repo_root/packages/mapigrade/darwin/mapigrade/Package.swift"
 notices="$repo_root/packages/mapigrade/notices"
+pubspec="$repo_root/packages/mapigrade/pubspec.yaml"
+browser_modules="$repo_root/packages/mapigrade/lib/src/texture/web/browser_modules.dart"
+web="$repo_root/packages/mapigrade/assets/web"
 
-if [[ $# -ne 2 || ( "$1" != release && "$1" != hosted ) ]]; then
-  echo "usage: $0 release <tag> | hosted <tag>" >&2
+usage() {
+  echo "usage: $0 release <tag> [--accept-npm-age <version>] | hosted <tag>" >&2
   exit 2
-fi
+}
+if [[ $# -lt 2 || ( "$1" != release && "$1" != hosted ) ]]; then usage; fi
 kind=$1
 tag=$2
+shift 2
+accept_npm_age=""
+if [[ $# -gt 0 ]]; then
+  if [[ "$kind" != release || $# -ne 2 || "$1" != --accept-npm-age || -z "$2" ]]; then usage; fi
+  accept_npm_age=$2
+fi
 if [[ "$kind" == release ]]; then
   assets_url="https://github.com/maplibre/maplibre-native-ffi/releases/download/$tag"
 else
@@ -52,18 +76,24 @@ fi
 work="$(mktemp -d)"
 cp "$lock" "$work/lock.orig"
 cp "$package_swift" "$work/Package.swift.orig"
+cp "$pubspec" "$work/pubspec.orig"
+cp "$browser_modules" "$work/browser_modules.orig"
 cp -R "$notices" "$work/notices.orig"
+if [[ -d "$web" ]]; then cp -R "$web" "$work/web.orig"; fi
 restore() {
   cp "$work/lock.orig" "$lock"
   cp "$work/Package.swift.orig" "$package_swift"
-  rm -rf "$notices"
+  cp "$work/pubspec.orig" "$pubspec"
+  cp "$work/browser_modules.orig" "$browser_modules"
+  rm -rf "$notices" "$web"
   cp -R "$work/notices.orig" "$notices"
+  if [[ -d "$work/web.orig" ]]; then cp -R "$work/web.orig" "$web"; fi
 }
 done=false
 cleanup() {
   if [[ "$done" != true ]]; then
     restore
-    echo "pin_ffi.sh failed; the lock, Package.swift and notices/ are unchanged" >&2
+    echo "pin_ffi.sh failed; the files of the pin are unchanged" >&2
   fi
   rm -rf "$work"
 }
@@ -145,12 +175,44 @@ EOF
   hosted_tag=""
   android_checksums=""
   repo=https://github.com/maplibre/maplibre-native-ffi.git
-  commit=""   # from the release's artifact.json (commit, or gitSha before 0.202611.0), after the download
-  mln_rs=""
 fi
 
 xcframework_url="$assets_url/MaplibreNativeC.xcframework.zip"
 xcframework_checksum=$(sum_of MaplibreNativeC.xcframework.zip)
+
+release_dir="$repo_root/third_party/maplibre-native-ffi-release/${version:-$hosted_tag}"
+# The cached SHA256SUMS of an earlier fetch must equal the one just read.
+if [[ -f "$release_dir/SHA256SUMS" ]] && ! cmp -s "$release_dir/SHA256SUMS" "$work/SHA256SUMS"; then
+  echo "$release_dir/SHA256SUMS differs from the SHA256SUMS of $tag; delete $release_dir and run again" >&2
+  exit 1
+fi
+
+npm_integrity=""
+if [[ "$kind" == release ]]; then
+  mkdir -p "$release_dir"
+  # The release states its commit in the artifact.json of each tarball.
+  first_preset=${pinned_presets%% *}
+  first_tarball="maplibre-native-c-$first_preset.tar.gz"
+  if [[ ! -f "$release_dir/$first_tarball" ]]; then
+    download "$first_tarball"
+    mv "$work/$first_tarball" "$release_dir/$first_tarball"
+  fi
+  if [[ "$(shasum -a 256 "$release_dir/$first_tarball" | cut -d' ' -f1)" != "$(sum_of "$first_tarball")" ]]; then
+    echo "$release_dir/$first_tarball doesn't match SHA256SUMS of $tag; delete it and run again" >&2
+    exit 1
+  fi
+  # commit, or gitSha before 0.202611.0.
+  commit=$(tar -xzOf "$release_dir/$first_tarball" \
+    "maplibre-native-c-$first_preset/share/maplibre-native-c/artifact.json" |
+    python3 -I -c 'import json,sys; a = json.load(sys.stdin); print(a.get("commit") or a["gitSha"])')
+  npm_integrity=$(python3 -I "$repo_root/scripts/check_ffi_npm_packages.py" \
+    --version "$version" --tag "$tag" --commit "$commit" --output "$release_dir" \
+    --accept-npm-age "$accept_npm_age")
+  # A release from before the mln-rs port has no mln-rs submodule.
+  if ! mln_rs=$(gh api "repos/maplibre/maplibre-native-ffi/contents/third_party/mln-rs?ref=$commit" --jq .sha 2>/dev/null); then
+    mln_rs=""
+  fi
+fi
 
 write_lock() {
   python3 -I - "$lock" "$@" <<'EOF'
@@ -161,7 +223,7 @@ for pair in pairs:
     key, value = pair.split("=", 1)
     # The lists are in double quotes; every other value is a single word or
     # empty, written bare, because Gradle and the tests read the lines as text.
-    if key.endswith("PRESETS") or key.endswith("CHECKSUMS"):
+    if key.endswith("PRESETS") or key.endswith("CHECKSUMS") or key.endswith("INTEGRITY"):
         quoted = '"' + value + '"'
     elif re.fullmatch(r"[A-Za-z0-9._:/@+-]*", value):
         quoted = value
@@ -183,31 +245,13 @@ write_lock \
   "MAPLIBRE_FFI_XCFRAMEWORK_URL=$xcframework_url" \
   "MAPLIBRE_FFI_XCFRAMEWORK_CHECKSUM=$xcframework_checksum" \
   "MAPLIBRE_FFI_ANDROID_CHECKSUMS=$android_checksums" \
+  "MAPLIBRE_FFI_NPM_INTEGRITY=$npm_integrity" \
   "MAPLIBRE_FFI_REPO=$repo" \
   "MAPLIBRE_FFI_COMMIT=$commit" \
   "MAPLIBRE_MLN_RS_COMMIT=$mln_rs" \
   "MAPLIBRE_FFI_PINNED_PRESETS=$pinned_presets"
 
-# The cached SHA256SUMS of an earlier fetch must equal the one just read.
-release_dir="$repo_root/third_party/maplibre-native-ffi-release/${version:-$hosted_tag}"
-if [[ -f "$release_dir/SHA256SUMS" ]] && ! cmp -s "$release_dir/SHA256SUMS" "$work/SHA256SUMS"; then
-  echo "$release_dir/SHA256SUMS differs from the SHA256SUMS of $tag; delete $release_dir and run again" >&2
-  exit 1
-fi
 "$repo_root/scripts/fetch_ffi_release.sh"
-
-if [[ "$kind" == release ]]; then
-  first_preset=${pinned_presets%% *}
-  commit=$(tar -xzOf "$release_dir/maplibre-native-c-$first_preset.tar.gz" \
-    "maplibre-native-c-$first_preset/share/maplibre-native-c/artifact.json" |
-    python3 -I -c 'import json,sys; a = json.load(sys.stdin); print(a.get("commit") or a["gitSha"])')
-  # A release from before the mln-rs port has no mln-rs submodule.
-  if ! mln_rs=$(gh api "repos/maplibre/maplibre-native-ffi/contents/third_party/mln-rs?ref=$commit" --jq .sha 2>/dev/null); then
-    mln_rs=""
-  fi
-  write_lock "MAPLIBRE_FFI_COMMIT=$commit" "MAPLIBRE_MLN_RS_COMMIT=$mln_rs"
-fi
-
 "$repo_root/scripts/update_ffi_pins.sh" >/dev/null
 "$repo_root/scripts/copy_ffi_notices.sh" >/dev/null
 "$repo_root/scripts/fetch_web_ffi.sh"
@@ -216,4 +260,6 @@ done=true
 echo "Pinned the MapLibre Native FFI $kind $tag (commit ${commit:0:7}${mln_rs:+, mln-rs ${mln_rs:0:7}})."
 echo "Commit these files together:"
 (cd "$repo_root" && git status --short -- packages/mapigrade/maplibre_ffi.lock \
-  packages/mapigrade/darwin/mapigrade/Package.swift packages/mapigrade/notices)
+  packages/mapigrade/darwin/mapigrade/Package.swift packages/mapigrade/notices \
+  packages/mapigrade/pubspec.yaml \
+  packages/mapigrade/lib/src/texture/web/browser_modules.dart)

@@ -5,8 +5,12 @@
 # the browser archives maplibre-native-ffi-web-<backend>.tar.gz of
 # MAPLIBRE_FFI_HOSTED_TAG into third_party/maplibre-native-ffi-release/<tag>/,
 # checks them against the build's SHA256SUMS, and unpacks them. With a release
-# pin, or a hosted build without browser archives, it removes
-# packages/mapigrade/assets/web/, and the package has no map on web.
+# pin, it downloads the release's npm packages from the npm registry into
+# third_party/maplibre-native-ffi-release/<version>/, checks them against
+# MAPLIBRE_FFI_NPM_INTEGRITY, and writes the same files from them (design D479
+# and D481 of the adopt-ffi-0-202612-3 change). It runs neither an npm client
+# nor code of the packages. With a hosted build without browser archives, it
+# removes packages/mapigrade/assets/web/, and the package has no map on web.
 #
 #   scripts/fetch_web_ffi.sh
 #   scripts/fetch_web_ffi.sh --from third_party/maplibre-native-ffi-hosted/<tag>/assets
@@ -14,6 +18,9 @@
 # --from takes the archives and SHA256SUMS from a directory, such as the
 # output of scripts/build_hosted_ffi.sh before its upload, in place of the
 # download.
+#
+# FFI_NPM_REGISTRY replaces the URL of the npm registry, for tests of this
+# script.
 #
 # The notice files of the browser modules go into assets/web/licenses/: a
 # notice file that only one backend has, or that both have with the same bytes,
@@ -24,7 +31,8 @@
 # both backends.
 #
 # The script fails, and leaves assets/web/ unchanged, when an archive doesn't
-# match SHA256SUMS or when the versions of a notice file don't merge.
+# match its checksum, when the npm package of the binding imports a module of
+# another package, or when the versions of a notice file don't merge.
 # Git ignores assets/web/; flutter pub publish includes it. Flutter bundles an
 # asset directory's files without its subdirectories, so the script writes one
 # web-only asset entry per directory of assets/web/ between the BEGIN and END
@@ -33,7 +41,7 @@
 # into packages/mapigrade/lib/src/texture/web/browser_modules.dart, which
 # Mapigrade.isSupported reads. Commit both files with the pin.
 #
-# Requires: curl and shasum.
+# Requires: curl, shasum and python3.
 set -euo pipefail
 
 # Writes the asset entries for the directories under assets/web/ into the
@@ -78,16 +86,97 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-if [[ "$MAPLIBRE_FFI_PIN" != hosted && -z "$from" ]]; then
-  rm -rf "$web_dir"
-  write_asset_entries
-  echo "The release pin has no browser modules; removed $web_dir"
-  exit 0
-fi
+stage="$(mktemp -d)"
+trap 'rm -rf "$stage"' EXIT
+
+# Prints the SHA-512 hash of a file as the npm registry states it.
+npm_integrity() {
+  python3 -I -c 'import base64, hashlib, sys
+digest = hashlib.sha512(open(sys.argv[1], "rb").read()).digest()
+print("sha512-" + base64.b64encode(digest).decode())' "$1"
+}
+
+# Writes the modules and notices of a release pin into $stage/<backend>/.
+stage_npm_packages() {
+  local registry="${FFI_NPM_REGISTRY:-https://registry.npmjs.org}"
+  local binding=@maplibre/native-ffi
+  local dir="$repo_root/third_party/maplibre-native-ffi-release/$MAPLIBRE_FFI_VERSION"
+  local unpacked="$stage/npm" package base archive expected entry backend
+  mkdir -p "$dir" "$unpacked"
+  for package in "$binding" "${backends[@]/#/$binding-runtime-}"; do
+    expected=""
+    for entry in $MAPLIBRE_FFI_NPM_INTEGRITY; do
+      if [[ "${entry%%:*}" == "$package" ]]; then expected="${entry#*:}"; fi
+    done
+    if [[ -z "$expected" ]]; then
+      echo "MAPLIBRE_FFI_NPM_INTEGRITY in maplibre_ffi.lock has no hash for $package" >&2
+      exit 1
+    fi
+    base="${package#*/}"
+    archive="$dir/$base-$MAPLIBRE_FFI_VERSION.tgz"
+    if [[ ! -f "$archive" ]]; then
+      echo "Downloading $package $MAPLIBRE_FFI_VERSION"
+      curl --fail --silent --show-error --location --retry 3 --output "$archive.part" \
+        "$registry/$package/-/$base-$MAPLIBRE_FFI_VERSION.tgz"
+      mv "$archive.part" "$archive"
+    fi
+    if [[ "$(npm_integrity "$archive")" != "$expected" ]]; then
+      echo "$package: $archive doesn't match its hash in maplibre_ffi.lock; delete it and run again" >&2
+      exit 1
+    fi
+    mkdir "$unpacked/$base"
+    tar -xzf "$archive" -C "$unpacked/$base" --strip-components 1
+  done
+  for backend in "${backends[@]}"; do
+    mkdir "$stage/$backend"
+    for entry in maplibre_native_ffi.js maplibre_native_ffi_bg.wasm snippets \
+        mln_web_shaper.js mln_web_shaper_bg.wasm licenses; do
+      mv "$unpacked/native-ffi-runtime-$backend/$entry" "$stage/$backend/"
+    done
+    if ! python3 -I "$repo_root/scripts/unpack_npm_binding.py" "$unpacked/native-ffi" "$stage/$backend"; then
+      echo "can't take the binding from $binding" >&2
+      exit 1
+    fi
+  done
+  rm -rf "$unpacked"
+  if [[ -n "$(find "$stage" -name '*.mjs')" ]]; then
+    echo "a runtime package of $binding has modules with the extension .mjs" >&2
+    exit 1
+  fi
+}
+
+# Writes the modules and notices of a hosted build into $stage/<backend>/.
+stage_browser_archives() {
+  local backend name expected
+  for backend in "${backends[@]}"; do
+    name="maplibre-native-ffi-web-$backend.tar.gz"
+    expected="$(expected_sum "$name")"
+    if [[ -z "$expected" ]]; then
+      echo "SHA256SUMS has no entry for $name" >&2
+      exit 1
+    fi
+    if [[ ! -f "$source_dir/$name" ]]; then
+      echo "Downloading $name"
+      curl --fail --silent --show-error --location --retry 3 \
+        --output "$source_dir/$name.part" "$MAPLIBRE_FFI_ASSETS_URL/$name"
+      mv "$source_dir/$name.part" "$source_dir/$name"
+    fi
+    if [[ "$(shasum -a 256 "$source_dir/$name" | awk '{ print $1 }')" != "$expected" ]]; then
+      echo "$source_dir/$name doesn't match SHA256SUMS; delete it and run again" >&2
+      exit 1
+    fi
+    tar -xzf "$source_dir/$name" -C "$stage"
+    mv "$stage/maplibre-native-ffi-web-$backend" "$stage/$backend"
+  done
+}
+
+expected_sum() {
+  awk -v name="$1" '$2 == name || $2 == "*" name { print $1 }' "$source_dir/SHA256SUMS"
+}
 
 if [[ -n "$from" ]]; then
   source_dir="$from"
-else
+elif [[ "$MAPLIBRE_FFI_PIN" == hosted ]]; then
   source_dir="$repo_root/third_party/maplibre-native-ffi-release/$MAPLIBRE_FFI_HOSTED_TAG"
   mkdir -p "$source_dir"
   if [[ ! -f "$source_dir/SHA256SUMS" ]]; then
@@ -97,39 +186,16 @@ else
   fi
 fi
 
-expected_sum() {
-  awk -v name="$1" '$2 == name || $2 == "*" name { print $1 }' "$source_dir/SHA256SUMS"
-}
-
-if [[ -z "$(expected_sum maplibre-native-ffi-web-webgpu.tar.gz)" ]]; then
+if [[ "$MAPLIBRE_FFI_PIN" == release && -z "$from" ]]; then
+  stage_npm_packages
+elif [[ -n "$(expected_sum maplibre-native-ffi-web-webgpu.tar.gz)" ]]; then
+  stage_browser_archives
+else
   rm -rf "$web_dir"
   write_asset_entries
   echo "The pinned build has no browser archives; removed $web_dir"
   exit 0
 fi
-
-stage="$(mktemp -d)"
-trap 'rm -rf "$stage"' EXIT
-for backend in "${backends[@]}"; do
-  name="maplibre-native-ffi-web-$backend.tar.gz"
-  expected="$(expected_sum "$name")"
-  if [[ -z "$expected" ]]; then
-    echo "SHA256SUMS has no entry for $name" >&2
-    exit 1
-  fi
-  if [[ ! -f "$source_dir/$name" ]]; then
-    echo "Downloading $name"
-    curl --fail --silent --show-error --location --retry 3 \
-      --output "$source_dir/$name.part" "$MAPLIBRE_FFI_ASSETS_URL/$name"
-    mv "$source_dir/$name.part" "$source_dir/$name"
-  fi
-  if [[ "$(shasum -a 256 "$source_dir/$name" | awk '{ print $1 }')" != "$expected" ]]; then
-    echo "$source_dir/$name doesn't match SHA256SUMS; delete it and run again" >&2
-    exit 1
-  fi
-  tar -xzf "$source_dir/$name" -C "$stage"
-  mv "$stage/maplibre-native-ffi-web-$backend" "$stage/$backend"
-done
 
 mkdir -p "$stage/licenses"
 while read -r name; do
@@ -141,7 +207,7 @@ while read -r name; do
     cp "$gl" "$stage/licenses/$name"
   elif ! python3 -I "$repo_root/scripts/merge_notices.py" "web-wasm32-webgpu=$gpu" \
       "web-wasm32-webgl=$gl" > "$stage/licenses/$name"; then
-    echo "the versions of the notice file $name of the webgpu and webgl archives don't merge" >&2
+    echo "the versions of the notice file $name of webgpu and webgl don't merge" >&2
     exit 1
   fi
 done < <( (cd "$stage/webgpu/licenses" && ls; cd "$stage/webgl/licenses" && ls) | sort -u)

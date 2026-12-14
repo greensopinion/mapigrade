@@ -36,9 +36,21 @@ const _hostedPrefix =
 final _stableHostedVersions = RegExp(r'^1\.0\.\d+$');
 const _stableHostedTag = 'maplibre-native-ffi-6d1a5ed-2';
 
+/// The npm packages that have the browser modules of an FFI release.
+const _npmPackages = {
+  '@maplibre/native-ffi',
+  '@maplibre/native-ffi-runtime-webgl',
+  '@maplibre/native-ffi-runtime-webgpu',
+};
+
+/// An entry of MAPLIBRE_FFI_NPM_INTEGRITY: a package and its SHA-512 hash, 64
+/// bytes in base64.
+final _npmIntegrity = RegExp(r'^([^:]+):sha512-[A-Za-z0-9+/]{86}==$');
+
 /// Why [lock] and [pubspec] can't be published together.
 ///
-/// A release pin names a release and no hosted build. A hosted pin needs a
+/// A release pin names a release and no hosted build, and has one hash for each
+/// of [_npmPackages]. A hosted pin has no npm hashes, and needs a
 /// prerelease version, or a version that [_stableHostedVersions] matches with
 /// the hosted build [_stableHostedTag], assets among the release assets of
 /// greensopinion/mapigrade under its tag, one Android checksum for each
@@ -54,6 +66,13 @@ List<String> releaseProblems(String lock, String pubspec) {
   final release = lockValue(lock, 'MAPLIBRE_FFI_VERSION');
   final tag = lockValue(lock, 'MAPLIBRE_FFI_HOSTED_TAG');
   final checksums = lockValue(lock, 'MAPLIBRE_FFI_ANDROID_CHECKSUMS');
+  final npm = [
+    for (final entry in lockValue(
+      lock,
+      'MAPLIBRE_FFI_NPM_INTEGRITY',
+    ).split(' '))
+      if (entry.isNotEmpty) entry,
+  ];
   switch (pin) {
     case 'release':
       return [
@@ -61,6 +80,16 @@ List<String> releaseProblems(String lock, String pubspec) {
         if (tag.isNotEmpty) 'the release pin names the hosted build $tag',
         if (checksums.isNotEmpty)
           'the release pin has Android checksums: $checksums',
+        for (final entry in npm)
+          if (!_npmPackages.contains(_npmIntegrity.firstMatch(entry)?[1]))
+            'MAPLIBRE_FFI_NPM_INTEGRITY has the entry "$entry", which isn\'t a '
+                'SHA-512 hash of an npm package with browser modules',
+        for (final package in _npmPackages)
+          if (npm
+                  .where((e) => _npmIntegrity.firstMatch(e)?[1] == package)
+                  .length
+              case final count when count != 1)
+            'MAPLIBRE_FFI_NPM_INTEGRITY has $count hashes for $package, not one',
       ];
     case 'hosted':
       final prefix = '$_hostedPrefix$tag/';
@@ -86,6 +115,7 @@ List<String> releaseProblems(String lock, String pubspec) {
               'but maplibre_ffi.lock pins the hosted build $tag',
         if (tag.isEmpty) 'the hosted pin names no hosted build tag',
         if (release.isNotEmpty) 'the hosted pin names the release $release',
+        if (npm.isNotEmpty) 'the hosted pin has npm hashes: ${npm.join(' ')}',
         if ('$assetsUrl/' != prefix)
           'MAPLIBRE_FFI_ASSETS_URL is "$assetsUrl", not $prefix',
         if (!xcframeworkUrl.startsWith(prefix))
@@ -119,18 +149,22 @@ void main() {
 
   group('releaseProblems', () {
     const tag = 'maplibre-native-ffi-abc1234';
-    String releaseLock() =>
+    final hash = 'sha512-${'A' * 86}==';
+    final npmHashes = [for (final p in _npmPackages) '$p:$hash'];
+    String releaseLock({List<String>? npm}) =>
         'MAPLIBRE_FFI_PIN=release\n'
         'MAPLIBRE_FFI_VERSION=0.202612.0\n'
         'MAPLIBRE_FFI_HOSTED_TAG=\n'
         'MAPLIBRE_FFI_ASSETS_URL=https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.0\n'
         'MAPLIBRE_FFI_XCFRAMEWORK_URL=https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.0/MaplibreNativeC.xcframework.zip\n'
         'MAPLIBRE_FFI_ANDROID_CHECKSUMS=""\n'
+        'MAPLIBRE_FFI_NPM_INTEGRITY="${(npm ?? npmHashes).join(' ')}"\n'
         'MAPLIBRE_FFI_PINNED_PRESETS="ios-arm64 android-arm64 android-x64"\n';
     String hostedLock({
       String hostedTag = tag,
       String? tagInUrls,
       String checksums = 'android-arm64:aa android-x64:bb',
+      String npm = '',
     }) =>
         'MAPLIBRE_FFI_PIN=hosted\n'
         'MAPLIBRE_FFI_VERSION=\n'
@@ -138,6 +172,7 @@ void main() {
         'MAPLIBRE_FFI_ASSETS_URL=$_hostedPrefix${tagInUrls ?? hostedTag}\n'
         'MAPLIBRE_FFI_XCFRAMEWORK_URL=$_hostedPrefix${tagInUrls ?? hostedTag}/MaplibreNativeC.xcframework.zip\n'
         'MAPLIBRE_FFI_ANDROID_CHECKSUMS="$checksums"\n'
+        'MAPLIBRE_FFI_NPM_INTEGRITY="$npm"\n'
         'MAPLIBRE_FFI_PINNED_PRESETS="ios-arm64 android-arm64 android-x64"\n';
     String pubspec(String version, {bool android = true}) =>
         'version: $version\n'
@@ -150,6 +185,51 @@ void main() {
 
     test('a release pin passes', () {
       expect(releaseProblems(releaseLock(), pubspec('0.2.0')), isEmpty);
+    });
+
+    test('a release pin without the hash of a package fails', () {
+      expect(
+        releaseProblems(
+          releaseLock(npm: npmHashes.sublist(1)),
+          pubspec('1.1.0'),
+        ),
+        [contains('0 hashes for @maplibre/native-ffi,')],
+      );
+    });
+
+    test('a release pin with a hash of an unknown package fails', () {
+      expect(
+        releaseProblems(
+          releaseLock(npm: [...npmHashes, '@maplibre/other:$hash']),
+          pubspec('1.1.0'),
+        ),
+        [contains('"@maplibre/other:$hash"')],
+      );
+    });
+
+    test('a release pin with a hash that isn\'t SHA-512 fails', () {
+      expect(
+        releaseProblems(
+          releaseLock(
+            npm: ['@maplibre/native-ffi:sha1-AA==', ...npmHashes.sublist(1)],
+          ),
+          pubspec('1.1.0'),
+        ),
+        [
+          contains('"@maplibre/native-ffi:sha1-AA=="'),
+          contains('0 hashes for @maplibre/native-ffi,'),
+        ],
+      );
+    });
+
+    test('a hosted pin with npm hashes fails', () {
+      expect(
+        releaseProblems(
+          hostedLock(npm: npmHashes.first),
+          pubspec('0.2.0-beta.2'),
+        ),
+        [contains('the hosted pin has npm hashes')],
+      );
     });
 
     test('a hosted pin with a stable version fails', () {
