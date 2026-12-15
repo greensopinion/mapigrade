@@ -105,6 +105,8 @@ The release adds resistance to a twist within 12 degrees of north. Set `MLN_GEST
 
 The release fails a map with `MLN_STATUS_TARGET_LOST` when Metal rejects its work, as iOS does for an app in the background, and the `mln_gpu_device` then renders nothing again. `RecoverLostTarget()` attaches again on the same `gpu_device_`, so every later attach would fail. Dispose the `mln_gpu_device` and wrap the platform's device again before the new attach, on Metal and on Android. Detach or abandon the failed target first, because a failed map refuses an attach.
 
+On macOS and iOS, also replace the display buffers, and keep the displayed one as a resize does. The new session renders into any slot of its ring, and the map thread refuses a frame in a slot that Flutter still displays, so without new buffers no frame after the recovery was published.
+
 The FFI wraps the same `MTLDevice`. The header states that the FFI device is unusable, not that the `MTLDevice` is, and Metal doesn't invalidate a device when it rejects work. Verify this with the test on the iPhone.
 
 Maps sleep in the background, so this happens only for work that was submitted before the map slept. On web, a new attach to the same canvas is enough, as the header states.
@@ -127,10 +129,26 @@ Keep the threads, the command queue, the 5-second limits (D474 to D477) and the 
 | source list with `mln_style_source_info` | a JSON object of sources by id, whose `attribution` members we read |
 | `mln_runtime_set_http_header_transform` | `mln_runtime_set_resource_transform` (D488) |
 | the release function of each handle type | `mln_handle_dispose` |
+| `mln_map_set_geo_json_source_data` with the JSON text | the same function with an `mln_json_document` of kind text |
+| `mln_map_projection_lat_lng_for_pixel`, whose longitude is within ±180° | `mln_view_converter_lat_lngs_for_pixels` with `wrapped` true |
+| `mln_map_projection_is_location_occluded`, `mln_map_projection_get_terrain_elevation` | `mln_view_converter_get_location_info`, whose `fields` lacks the elevation where the frame drew no terrain |
+| `mln_acquired_frame_get_metal_texture` | `mln_acquired_frame_get_texture` with the kind `METAL` |
+| `mln_metal_borrowed_texture` for each texture of the ring | an array of texture pointers, with one physical size for the ring |
+| `mln_gesture_recognizer_tick` | `mln_gesture_recognizer_handle` with an input of type `MLN_GESTURE_INPUT_TICK` |
+| `mln_runtime_set_http_header_transform` refuses a rule with an invalid or managed header | no check when the transform is set; an answer with such a header is refused, and its request fails |
 
 `mln_map_resize` returns `MLN_STATUS_UNSUPPORTED` while one of our display buffer rings is attached, and replacing the target sets the map's size. `ReattachAtNewScale()` therefore resizes only while the map is detached.
 
 After a failed attach, the map stays in `MLN_RENDER_STATE_FAILED` and refuses another attach until its target is detached or abandoned. `AttachSession()` does neither today. Detach after an attach whose completion reports a failure, and abandon when the detach fails, so that the next `EnsureSession()` can attach again.
+
+The target now belongs to the map, which has further consequences:
+
+- `MapTexture` has no session handle. A flag `attached_` states whether the map has a target that we attached. "Session" stays our name for the time while a target is attached.
+- The map's queue of frame results outlives a detach. Drain and discard the results after each detach and abandon, so that a result of the previous session doesn't change the state of the next one.
+- The render snapshot's `failure_status` is available only until the detach. `DetachSession()` reads it first and disposes the GPU device when the status is `MLN_STATUS_TARGET_LOST` (D486). This also covers a failed attach and a device lost before a sleep.
+- An abandoned target that the caller's thread drives is torn down by the next `mln_map_service_driver_work()` on that thread, so `AbandonSession()` keeps its service call after the abandon.
+
+`CustomHeaders` in Dart already refuses invalid and managed headers in every build, so the core adds no check of its own, and the native test that expects the map's creation to fail for such a rule changes (D490).
 
 `frame_ground.h` compares the projection names that a frame states as text now; an empty name means Mercator.
 
@@ -152,6 +170,20 @@ Alternative: compile the patterns to regular expressions. `std::regex` can overf
 ### D489: Measure the tile level of detail before accepting it
 
 The release's `lod_zoom_tolerance` of 2.5 keeps more tiles at the map's zoom in pitched views. Upstream measured 16% more draw calls over terrain and 72% more for pitched buildings on a globe. Run our benchmarks with the old and the new pin on the Pixel, the iPhone 13 and in the browsers. Keep the default when the requirement "Frame rate" still passes and no median frame rate decreases by more than 10%. Otherwise stop, and report the numbers with the choice of a lower tolerance to the user.
+
+We measured the Pixel 4a (5G) on 2026-12-14, in map frames per second at pitch 60 with 100 markers, as the median of 3 runs:
+
+| `lod_zoom_tolerance` | No terrain | Terrain |
+|---|---|---|
+| 1.0.2 | 24.5 | 55.9 |
+| 2.5, the default | 22.5 | 18.3 |
+| 2 | 25.8 | 20.2 |
+| 1 | 45.6 | 33.5 |
+| 0 | 58.4 | 54.2 |
+
+The pan, pitch 0 and the globe didn't change by more than 2%. Over terrain, 1.0.2 drew no buildings in the far two thirds of the view; the default draws them up to the horizon (mln-rs #1757). At 1, the buildings are missing only in about the top 15% of the view, with and without terrain.
+
+On 2026-12-14 the user decided to set the tolerance to 1 on all platforms. It is the only measured value that renders more than 30 frames per second in both views and still draws most of the buildings. The cost is that maps without terrain lose the buildings near the horizon, which 1.0.2 drew. The rest of the measurements use this value.
 
 ### D490: Take the other changes as they are
 
