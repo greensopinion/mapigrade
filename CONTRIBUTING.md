@@ -339,7 +339,7 @@ flutter drive -d <device> --driver=test_driver/integration_test.dart \
 
 ## README screenshots
 
-The READMEs of `mapigrade` and `flutter_mapigrade` each show three screenshots, which pub.dev also shows on the package pages. The files are in `packages/mapigrade/screenshots/` and `packages/flutter_mapigrade/screenshots/`. `packages/demo/tool/capture_screenshots.sh` makes them without input: it builds the demo for macOS in release mode, starts it once per scene in its screenshot mode, and writes one JPEG of 780 × 1688 pixels per scene. Make them again when a change to the demo, the styles or the renderer changes what they show.
+The README of `mapigrade` shows four screenshots and the README of `flutter_mapigrade` three, which pub.dev also shows on the package pages. The files are in `packages/mapigrade/screenshots/` and `packages/flutter_mapigrade/screenshots/`. `packages/demo/tool/capture_screenshots.sh` makes them without input: it builds the demo for macOS in release mode, starts it once per scene in its screenshot mode, and writes one square JPEG of 960 × 960 pixels per scene, so that the thumbnail that pub.dev makes from a package's first screenshot shows the whole image. Make them again when a change to the demo, the styles or the renderer changes what they show.
 
 Run the script from the repository root:
 

@@ -9,6 +9,8 @@ topics:
   - vector-tiles
 
 screenshots:
+  - description: "The map drawn as a globe, with pins at the places of women's cycling races in Kansas, Europe and Abu Dhabi."
+    path: screenshots/globe.jpg
   - description: "San Francisco Bay at a pitch, with upright pins that scale with distance and wind arrows that lie on the water."
     path: screenshots/pitch-and-markers.jpg
   - description: "Vancouver and the North Shore mountains with 3D terrain and pins on the summits."

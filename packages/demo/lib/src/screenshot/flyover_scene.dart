@@ -9,9 +9,9 @@ import '../flyover/stage_widgets.dart';
 import '../flyover/stages.dart';
 import 'screenshot.dart';
 
-/// Stage 9 with its bubble, in the portrait size of the screenshot mode.
-const _center = LatLng(43.7350, 7.2880);
-const _zoom = 11.85;
+/// Stage 9 with its bubble, in the square size of the screenshot mode.
+const _center = LatLng(43.7309, 7.2968);
+const _zoom = 12.2;
 
 /// The `flyover` scene of the screenshot mode: the stage overlays of the
 /// flyover above a `MapigradeLayer` in a `FlutterMap`, from straight above.

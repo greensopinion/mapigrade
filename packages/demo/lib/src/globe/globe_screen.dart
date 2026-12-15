@@ -13,8 +13,8 @@ import '../screenshot/screenshot.dart';
 const _initial = MapigradeCamera(center: LatLng(35, 30), zoom: 1.5);
 
 /// Emporia, Europe and Abu Dhabi, with Adelaide on the far side, in the
-/// portrait size of the screenshot mode (design D439 of globe-markers).
-const _screenshotCamera = MapigradeCamera(center: LatLng(40, -24), zoom: 1);
+/// square size of the screenshot mode (design D439 of globe-markers).
+const _screenshotCamera = MapigradeCamera(center: LatLng(40, -24), zoom: 1.15);
 
 /// Places of top women's cycling races, at their city centers (design D438
 /// of globe-markers).
@@ -102,6 +102,9 @@ class _GlobeScreenState extends State<GlobeScreen> {
   Widget build(BuildContext context) {
     final small = Theme.of(context).textTheme.bodySmall;
     return Scaffold(
+      // Around the globe, where the map draws nothing (design D538 of
+      // square-screenshots).
+      backgroundColor: widget.screenshot == null ? null : Colors.black,
       body: Stack(
         children: [
           MapigradeMap(

@@ -25,16 +25,17 @@ class MainFlutterWindow: NSWindow {
         self.setFrameTopLeftPoint(NSPoint(x: visible.minX + 20, y: visible.maxY - 20))
       }
     }
-    // The screenshot mode lays its scene out at 390 x 844 points whatever the
-    // window's size (design D376 of readme-screenshots). The window isn't
+    // The screenshot mode lays its scene out at 480 x 480 points whatever the
+    // window's size (design D376 of readme-screenshots, D536 of
+    // square-screenshots). The window isn't
     // restorable, so that it doesn't open at the size of an earlier launch,
     // and opens on the display with the highest pixel ratio, which is the
     // built-in display of a MacBook with an external display.
     if ProcessInfo.processInfo.environment["MAPIGRADE_DEMO_SCREENSHOT"] != nil {
       self.isRestorable = false
       let visible =
-        highestRatioScreen()?.visibleFrame ?? NSRect(x: 0, y: 0, width: 390, height: 884)
-      self.setContentSize(NSSize(width: 390, height: min(844, visible.height - 40)))
+        highestRatioScreen()?.visibleFrame ?? NSRect(x: 0, y: 0, width: 480, height: 520)
+      self.setContentSize(NSSize(width: 480, height: min(480, visible.height - 40)))
       self.setFrameTopLeftPoint(NSPoint(x: visible.minX + 20, y: visible.maxY - 20))
     }
   }
