@@ -17,11 +17,11 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:integration_test/integration_test.dart';
 import 'package:mapigrade/mapigrade.dart';
 import 'package:mapigrade/src/testing.dart';
 
 import 'map_events.dart';
+import 'test_counts.dart';
 
 // Narrower than every phone screen, so that the map has this size there too.
 const _size = Size(360, 400);
@@ -411,7 +411,7 @@ MapigradeStyleOverlay _route({
 );
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  initializeBinding();
   recordMapEvents();
 
   group('Style overlay in the children of a map widget', () {

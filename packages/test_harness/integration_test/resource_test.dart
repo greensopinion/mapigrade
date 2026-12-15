@@ -19,10 +19,10 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_map/flutter_map.dart' hide MapCamera;
 import 'package:flutter_mapigrade/flutter_mapigrade.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:integration_test/integration_test.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:mapigrade/mapigrade.dart' show MapigradeCamera, MapigradeMap;
 
+import 'test_counts.dart';
 import 'view_size.dart';
 import 'web_skips.dart';
 
@@ -140,7 +140,7 @@ List<String>? userAgents(RecordedRequest request) =>
     request.headers['user-agent'];
 
 void main() {
-  final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  final binding = initializeBinding();
   binding.framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
 
   /// A 400x300 FlutterMap, or narrower on a narrower screen, at [center] with [layer] as its only child.

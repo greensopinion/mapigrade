@@ -15,12 +15,12 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:integration_test/integration_test.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:mapigrade/mapigrade.dart';
 import 'package:mapigrade/src/testing.dart';
 
 import 'map_events.dart';
+import 'test_counts.dart';
 
 const _size = Size(360, 400);
 const _center = LatLng(0, 0);
@@ -275,7 +275,7 @@ Future<T> _await<T>(WidgetTester tester, Future<T> future, String what) async {
 }
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  initializeBinding();
   recordMapEvents();
 
   const pin = Key('pin');

@@ -15,9 +15,9 @@ import 'package:flutter_mapigrade/flutter_mapigrade.dart';
 import 'package:flutter_mapigrade/src/testing.dart';
 import 'package:mapigrade/src/testing.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:integration_test/integration_test.dart';
 import 'package:latlong2/latlong.dart';
 
+import 'test_counts.dart';
 import 'threads.dart';
 import 'view_size.dart';
 import 'web_skips.dart';
@@ -42,7 +42,7 @@ const libertyStyleUrl = 'https://tiles.openfreemap.org/styles/liberty';
 const unreachableStyleUrl = 'https://invalid.example.invalid/style.json';
 
 void main() {
-  final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  final binding = initializeBinding();
   binding.framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
 
   // 400x300, or narrower on a narrower screen.
@@ -111,9 +111,9 @@ void main() {
     await read()!.frames.first.timeout(const Duration(seconds: 20));
   }
 
-  test(
+  testWidgets(
     'MapigradeLayer.isSupported is true in an app with the native library',
-    () {
+    (tester) async {
       expect(MapigradeLayer.isSupported, isTrue);
     },
   );

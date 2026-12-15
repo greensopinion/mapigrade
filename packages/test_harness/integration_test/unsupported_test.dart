@@ -17,14 +17,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_mapigrade/flutter_mapigrade.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:integration_test/integration_test.dart';
 import 'package:latlong2/latlong.dart';
+
+import 'test_counts.dart';
 
 // Set by the command above, for an APK built without the native library.
 const _omitNativeLibrary = bool.fromEnvironment('OMIT_NATIVE_LIBRARY');
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  initializeBinding();
 
   testWidgets(
     'without the native library the layer reports a creation failure',

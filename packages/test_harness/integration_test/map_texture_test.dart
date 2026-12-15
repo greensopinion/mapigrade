@@ -15,8 +15,8 @@ import 'package:mapigrade/src/testing.dart';
 import 'package:test_harness/main.dart' as app;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_test/flutter_test.dart' as ft show testWidgets;
-import 'package:integration_test/integration_test.dart';
 
+import 'test_counts.dart';
 import 'threads.dart';
 import 'view_size.dart';
 import 'web_skips.dart';
@@ -138,7 +138,7 @@ bool skipOnAndroid(String reason) {
 }
 
 void main() {
-  final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  final binding = initializeBinding();
   // Let the engine produce frames continuously, so Flutter takes map frames
   // from the texture without the test pumping.
   binding.framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;

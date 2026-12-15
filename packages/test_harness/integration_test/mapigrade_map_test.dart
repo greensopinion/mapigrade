@@ -11,12 +11,12 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:integration_test/integration_test.dart';
 import 'package:mapigrade/mapigrade.dart';
 import 'package:mapigrade/src/testing.dart';
 import 'package:test_harness/feature_query_style.dart';
 
 import 'map_events.dart';
+import 'test_counts.dart';
 
 // Narrower than every phone screen, so that the map has this size there too.
 const _size = Size(360, 400);
@@ -183,7 +183,7 @@ class _Changes {
 }
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  initializeBinding();
   recordMapEvents();
 
   // Spec map-widget, "Map hidden in the application" (design D300 of the

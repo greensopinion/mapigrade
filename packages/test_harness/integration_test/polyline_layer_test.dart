@@ -29,10 +29,10 @@ import 'package:flutter_mapigrade/flutter_mapigrade.dart';
 import 'package:flutter_mapigrade/src/testing.dart';
 import 'package:mapigrade/src/testing.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:integration_test/integration_test.dart';
 import 'package:latlong2/latlong.dart';
 
 import 'map_events.dart';
+import 'test_counts.dart';
 
 // Narrower than every phone screen, so that the map has this size there too.
 const _size = Size(360, 280);
@@ -564,7 +564,7 @@ double _panOffset(double t) {
 }
 
 void main() {
-  final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  final binding = initializeBinding();
   recordMapEvents();
   binding.framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
 
