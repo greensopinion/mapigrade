@@ -1,3 +1,7 @@
+## Unreleased
+
+- Clarified the API documentation.
+
 ## 1.0.3
 
 - **BREAKING**: a gesture can now move the camera a little past its `CameraLimits`: by at most 0.75 zoom levels, 12 degrees of pitch and 120 logical pixels past the bounds. The camera returns to the limit when the gesture ends. Meanwhile `MapigradeCameraController.camera` and `cameraChanges` report the camera past the limit, with a negative pitch when a gesture tilts past a minimum pitch of 0. `rests` emits after the camera has returned. Camera commands still stop at the limits. To migrate:
