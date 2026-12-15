@@ -416,6 +416,7 @@ void main() {
     testWidgets('a feature of a vector source has its source layer', (
       tester,
     ) async {
+      if (skipOnWeb(pmtilesAsset)) return;
       // assets/area.pmtiles has a square in the source layer `area` around
       // this center.
       const center = LatLng(51.5, -0.12);

@@ -29,5 +29,6 @@ None.
 
 - `packages/test_harness/integration_test/` and `packages/test_harness/test_driver/`.
 - `CONTRIBUTING.md`, where it describes the web integration tests.
+- The READMEs of `mapigrade` and `flutter_mapigrade` list no limitations; their limitations move to `docs/limitations.md`, because the README is what readers see first.
 - The web job of the `Integration tests` workflow takes longer, because it runs more tests.
 - `adopt-ffi-0-202612-3` needs these tests for its task 5.5. We stack this change's pull request on that of `adopt-ffi-0-202612-3` (PR 110), so the tests run with FFI 0.202612.3.

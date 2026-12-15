@@ -139,7 +139,6 @@ FlutterMap(
 - Place the widgets that don't move with the map, such as zoom buttons or a scale bar, after the `MapigradeLayer` among the `FlutterMap` children. Place a widget that changes the camera, or that reads it to decide what to do, there too.
 - `StyleSource.url` takes an `https://` URL, or an `asset://<asset key>` URL for a Flutter asset. `StyleSource.json` takes a style document.
 - URLs in a style can also refer to Flutter assets, including PMTiles files: `pmtiles://asset://assets/tiles.pmtiles`.
-- On web, PMTiles files load only from a server that supports HTTP range requests. The development server of `flutter run` doesn't, so it can fail to load PMTiles assets.
 - On Android, exclude PMTiles assets from compression in `android/app/build.gradle.kts`. Otherwise each read decompresses the file from its start:
 
   ```kotlin
@@ -387,16 +386,6 @@ The app calls nothing for any of the following.
 ## Web
 
 On web, the map renders into a canvas element of its own, which the layer shows with a platform view, and Flutter draws the layer's children and the layers after it above the map. The browsers, the browser modules of MapLibre Native FFI, the download size, the server and CORS requirements and the differences of header rules, `User-Agent` and the tile cache are those of the `mapigrade` package; see the section "Web" of its [README](https://pub.dev/packages/mapigrade#web). We tested the layer in Chrome on a Mac.
-
-## Limitations
-
-- No pitch: the layer takes the center, the zoom and the rotation of the `flutter_map` camera. For a map with pitch and 3D terrain, use `MapigradeMap` of the [`mapigrade`](https://pub.dev/packages/mapigrade) package, without `flutter_map`.
-- No globe: with a style whose `projection` is `globe` or `vertical-perspective`, the map draws a globe, but `flutter_map` and the layer's children use a flat map, so they don't line up with it. Use `MapigradeMap` of the `mapigrade` package for a globe.
-- The map and the layer's children follow a gesture about one Flutter frame behind the `flutter_map` camera.
-- No map on Linux or Windows: `MapigradeLayer.isSupported` is false there. We haven't built an app for Linux or Windows.
-- Feature queries cover rendered features at a position or in a rectangle. The package has no query of a source's features.
-- While the camera moves, a feature query matches labels and icons where MapLibre placed them last, which can differ from where the displayed frame draws them.
-- In an add-to-app host on iOS or macOS that loads Flutter from a framework other than the main bundle's `App.framework`, `asset://` URLs fail.
 
 ## Native libraries
 

@@ -15,6 +15,12 @@ const appServer = 'the test runs an HTTP server in the app';
 /// widget tree, which doesn't contain the map's canvas element on web.
 const mapPixels = 'a capture of the widget tree has no map pixels on web';
 
+/// The reason for a test that loads a PMTiles asset: the server of
+/// `flutter drive` on web answers a range request with the whole file, and
+/// the map rejects that answer.
+const pmtilesAsset =
+    'the debug web server ignores the HTTP range requests that PMTiles needs';
+
 /// Whether the app runs on Android, iOS or macOS; false on web.
 bool get onAndroid => !kIsWeb && Platform.isAndroid;
 bool get onIOS => !kIsWeb && Platform.isIOS;

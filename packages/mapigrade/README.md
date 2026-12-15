@@ -127,7 +127,6 @@ MapigradeMap(
 
 - `StyleSource.url` takes an `https://` URL, or an `asset://<asset key>` URL for a Flutter asset. `StyleSource.json` takes a style document.
 - URLs in a style can also refer to Flutter assets, including PMTiles files: `pmtiles://asset://assets/tiles.pmtiles`.
-- On web, PMTiles files load only from a server that supports HTTP range requests. The development server of `flutter run` doesn't, so it can fail to load PMTiles assets.
 - On Android, exclude PMTiles assets from compression in `android/app/build.gradle.kts`. Otherwise each read decompresses the file from its start:
 
   ```kotlin
@@ -411,16 +410,6 @@ On web, the map renders into a canvas element of its own, which `MapigradeMap` s
 - **WebGL2 maps:** a browser limits the number of WebGL contexts of a page, for example to 16 in Chrome. Each map with the WebGL2 backend uses one.
 - **Trackpad:** a two-finger scroll zooms the map, as a mouse wheel does, a pinch zooms it, and a click-drag pans it. Only in Safari does a pinch also turn the map, because Chrome and Firefox don't report a trackpad's rotation to the page. In every browser, a drag with the right mouse button or with Ctrl held turns and tilts the map.
 - **Cross-origin isolated pages:** on such a page, Flutter's skwasm renderer draws on a Web Worker, and children and markers are one frame behind the map while the camera moves.
-
-## Limitations
-
-- No map on Linux or Windows: `Mapigrade.isSupported` is false there. We haven't built an app for Linux or Windows.
-- Feature queries cover rendered features at a position or in a rectangle. The package has no query of a source's features.
-- On a globe, markers with `pitchAlignment: MarkerAlignment.map` or an `altitude` other than 0 aren't drawn, and markers aren't scaled with perspective.
-- On a globe, `MapigradeController.queryRenderedFeatures` and `queryRenderedFeaturesInRect` query a different area than the one the map draws at the given position.
-- Markers aren't hidden behind terrain or buildings.
-- While the camera moves, a feature query matches labels and icons where MapLibre placed them last, which can differ from where the displayed frame draws them.
-- In an add-to-app host on iOS or macOS that loads Flutter from a framework other than the main bundle's `App.framework`, `asset://` URLs fail.
 
 ## Android crash reports
 
