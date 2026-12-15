@@ -71,7 +71,7 @@ When `main` has moved, `publish` runs the CHANGELOG and version step of `prepare
 
 ### D546: The CHANGELOG step
 
-The release renames `## Unreleased` to `## <version>`. A package without entries gets "No changes; released with `<other package>` <version>." Entries of prereleases stay as they are and aren't combined into the stable version's entry. A user who upgrades from the last stable version reads the prerelease entries too.
+The release renames `## Unreleased` to `## <version>`. `prepare` fails when a CHANGELOG has no entry under `## Unreleased`. `flutter_mapigrade` exports the API of `mapigrade`, so most `mapigrade` entries apply to its users too, but not all, e.g. gesture changes. Which ones apply is a judgment that the author of each change makes, so the release writes no entry of its own. Entries of prereleases stay as they are and aren't combined into the stable version's entry. A user who upgrades from the last stable version reads the prerelease entries too.
 
 CHANGELOG entries don't state the FFI or mln-rs version or the kind of pin. The published entries that do stay as they are.
 

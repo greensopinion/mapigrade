@@ -104,28 +104,19 @@ def needs_confirmation(root, version):
 
 
 def apply_changelog(root, version):
-    """Renames `## Unreleased` to the version in both CHANGELOGs, and gives a
-    package without entries the "No changes" entry (design D546)."""
+    """Renames `## Unreleased` to the version in both CHANGELOGs. Fails, and
+    changes nothing, when a CHANGELOG has no entry under it (design D546)."""
     texts = {p: _changelog(root, p).read_text() for p in PACKAGES}
-    entries = {p: unreleased_entries(t) for p, t in texts.items()}
-    if not any(entries.values()):
-        raise PlanError("neither CHANGELOG has an entry under ## Unreleased")
+    missing = [p for p, t in texts.items() if not unreleased_entries(t)]
+    if len(missing) == len(PACKAGES):
+        raise PlanError("nothing to release: neither CHANGELOG has an entry under ## Unreleased")
+    if missing:
+        raise PlanError(
+            f"{missing[0]}'s CHANGELOG has no entry under ## Unreleased; "
+            "add the entries that apply to its users"
+        )
     for package, text in texts.items():
-        heading = f"## {version}"
-        if entries[package]:
-            new = re.sub(r"^## Unreleased$", heading, text, count=1, flags=re.M)
-        else:
-            (other,) = [p for p in PACKAGES if p != package]
-            body = f"{heading}\n\n- No changes; released with `{other}` {version}.\n"
-            lines = text.splitlines(keepends=True)
-            if UNRELEASED + "\n" in lines:
-                start = lines.index(UNRELEASED + "\n")
-                end = start + 1
-                while end < len(lines) and not lines[end].startswith("## "):
-                    end += 1
-                new = "".join(lines[:start]) + body + "\n" + "".join(lines[end:])
-            else:
-                new = body + "\n" + text
+        new = re.sub(r"^## Unreleased$", f"## {version}", text, count=1, flags=re.M)
         _changelog(root, package).write_text(new)
 
 

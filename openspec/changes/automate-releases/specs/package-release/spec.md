@@ -10,7 +10,7 @@ Defines how a version of `mapigrade` and `flutter_mapigrade` is prepared, approv
 A command SHALL prepare a release from the newest commit of `main` on GitHub: it SHALL choose the version, set it in both packages, rename `## Unreleased` in both CHANGELOGs to the version, commit these changes as the only commit of a branch `release/<version>` with the message `release <version>`, push the branch and open a pull request to `main`. It SHALL change nothing else.
 
 #### Scenario: Patch release
-- **WHEN** the packages' version is 1.0.3, a CHANGELOG has entries under `## Unreleased`, and the maintainer runs the command without options
+- **WHEN** the packages' version is 1.0.3, both CHANGELOGs have entries under `## Unreleased`, and the maintainer runs the command without options
 - **THEN** a pull request from `release/1.0.4` is open, its only commit is `release 1.0.4`, both pubspecs state 1.0.4 with `flutter_mapigrade`'s constraint `'>=1.0.4 <1.0.5'`, and both CHANGELOGs start with `## 1.0.4`
 
 #### Scenario: Nothing to release
@@ -21,9 +21,9 @@ A command SHALL prepare a release from the newest commit of `main` on GitHub: it
 - **WHEN** a release pull request is already open
 - **THEN** the command fails, names that pull request, and creates no branch
 
-#### Scenario: Package without changes
+#### Scenario: Package without entries
 - **WHEN** only `mapigrade`'s CHANGELOG has entries under `## Unreleased`
-- **THEN** `flutter_mapigrade`'s CHANGELOG gets the entry "No changes; released with `mapigrade` <version>." under the new version
+- **THEN** the command fails, names `flutter_mapigrade`'s CHANGELOG, and creates no branch and no pull request
 
 ### Requirement: Release version
 The prepared version SHALL be the next patch version of the packages' version. An option SHALL make it the next minor version instead, and another option SHALL make it a prerelease of the version that the other options give, with the suffix `-beta.<n>`, where `<n>` is one more than that of the newest prerelease of that version, or 1 when there is none.

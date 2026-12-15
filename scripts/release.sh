@@ -97,7 +97,7 @@ make_release_commit() {
   "${plan[@]}" changelog "$worktree" "$version" || status=$?
   case $status in
     0) ;;
-    4) fail "nothing to release: neither CHANGELOG has an entry under ## Unreleased on main" ;;
+    4) exit 1 ;;
     *) fail "the CHANGELOG step failed" ;;
   esac
   local log="$worktree/version_test.log"
