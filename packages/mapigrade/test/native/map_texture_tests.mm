@@ -1749,6 +1749,18 @@ void PresentSlot(MapTexture& owner, int slot, std::vector<int>& chosen_order) {
   }
 }
 
+// Waits until the newest ready frame has `zoom`. Chooses the newest finished
+// frame meanwhile, as Dart does, because a buffer map renders its next frame
+// only after Dart has chosen the newest (design D140), and a wake renders a
+// frame of its own before the camera's.
+bool WaitForReadyZoom(int64_t handle, double zoom) {
+  return WaitFor([handle, zoom] {
+    SelectNewest(handle);
+    auto frames = ReadyEvents();
+    return !frames.empty() && frames.back().zoom == zoom;
+  });
+}
+
 // Waits until the buffer map has published `ready` frames and publishes no
 // more for 200 ms, choosing none.
 bool ReadySettled(size_t ready) {
@@ -5114,10 +5126,7 @@ void CheckSleepAbandonsSession(void (*arrange)(),
 
   map_texture_set_asleep_for_testing(0);
   map_texture_set_camera(handle, 0, 0, 7, 0, 2);
-  CHECK(WaitFor([] {
-    auto frames = ReadyEvents();
-    return !frames.empty() && frames.back().zoom == 7;
-  }));
+  CHECK(WaitForReadyZoom(handle, 7));
   CHECK(Stats(handle).session_attachments == 2);
   CHECK(RenderErrors() == errors);
   map_texture_dispose(handle);
@@ -5147,10 +5156,7 @@ void SleepThenImmediateWakeEndsAttached() {
   map_texture_set_asleep_for_testing(1);
   map_texture_set_asleep_for_testing(0);
   map_texture_set_camera(handle, 0, 0, 7, 0, 2);
-  CHECK(WaitFor([] {
-    auto frames = ReadyEvents();
-    return !frames.empty() && frames.back().zoom == 7;
-  }));
+  CHECK(WaitForReadyZoom(handle, 7));
   auto stats = Stats(handle);
   CHECK(stats.sleeps == 1);
   CHECK(stats.session_attachments == 2);
@@ -5283,10 +5289,7 @@ void MemoryWarningWhileAsleepReleasesNothing() {
   CHECK(Stats(handle).memory_reductions == 0);
   map_texture_set_asleep_for_testing(0);
   map_texture_set_camera(handle, 0, 0, 3, 0, 2);
-  CHECK(WaitFor([] {
-    auto frames = ReadyEvents();
-    return !frames.empty() && frames.back().zoom == 3;
-  }));
+  CHECK(WaitForReadyZoom(handle, 3));
   CHECK(RenderErrors().empty());
   map_texture_dispose(handle);
 }
@@ -5474,10 +5477,7 @@ void SleepDuringHoldReleasesKeptPartialFrame() {
   int held = ffi_wrappers::PartialFramesReported();
   map_texture_set_asleep_for_testing(0);
   map_texture_set_camera(handle, 0, 0, 6, 0, 2);
-  CHECK(WaitFor([] {
-    auto frames = ReadyEvents();
-    return !frames.empty() && frames.back().zoom == 6;
-  }));
+  CHECK(WaitForReadyZoom(handle, 6));
   auto stats = Stats(handle);
   CHECK(stats.session_attachments == 3);
   CHECK(stats.wake_partial_frames_held == held);
