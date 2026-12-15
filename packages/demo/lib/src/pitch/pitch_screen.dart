@@ -18,10 +18,10 @@ const _pitched = MapigradeCamera(
   pitch: 50,
 );
 
-/// The bay from the Ferry Building to the Golden Gate, in the portrait size
+/// The bay from the Ferry Building to the Golden Gate, in the square size
 /// of the screenshot mode.
 const _screenshotCamera = MapigradeCamera(
-  center: LatLng(37.8200, -122.4330),
+  center: LatLng(37.8170, -122.4300),
   zoom: 12.1,
   bearing: -70,
   pitch: 60,

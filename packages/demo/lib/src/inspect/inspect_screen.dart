@@ -14,9 +14,14 @@ import 'style_patch.dart';
 const _initialCenter = LatLng(43.6967, 7.2747);
 const _initialZoom = 16.0;
 
+/// The old town north of [_initialCenter], so that the feature at
+/// [_screenshotTap] is below the panel in the square size of the screenshot
+/// mode (design D537 of square-screenshots).
+const _screenshotCenter = LatLng(43.69867, 7.27567);
+
 /// The position that the screenshot mode selects the topmost feature at,
 /// below the panel.
-const _screenshotTap = Offset(110, 355);
+const _screenshotTap = Offset(110, 300);
 
 /// The inspect showcase: a tap queries the features at the tap, highlights
 /// the topmost one with feature state and shows its details (design D193).
@@ -153,7 +158,7 @@ class _InspectScreenState extends State<InspectScreen> {
   Future<void> _selectForScreenshot() async {
     await _onTap(
       const TapPosition(_screenshotTap, _screenshotTap),
-      _initialCenter,
+      _screenshotCenter,
     );
     if (_selected == null) {
       Screenshot.fail(
@@ -214,7 +219,9 @@ class _InspectScreenState extends State<InspectScreen> {
           if (shown != null)
             FlutterMap(
               options: MapOptions(
-                initialCenter: _initialCenter,
+                initialCenter: widget.screenshot == null
+                    ? _initialCenter
+                    : _screenshotCenter,
                 initialZoom: _initialZoom,
                 onTap: _onTap,
               ),

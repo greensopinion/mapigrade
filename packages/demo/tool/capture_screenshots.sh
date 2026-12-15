@@ -10,8 +10,8 @@
 # Design: openspec/changes/readme-screenshots/design.md, D375 to D381.
 set -euo pipefail
 
-readonly WIDTH=780
-readonly HEIGHT=1688
+readonly WIDTH=960
+readonly HEIGHT=960
 readonly JPEG_QUALITY=80
 # Every pub get of an application downloads the files.
 readonly MAX_BYTES=600000

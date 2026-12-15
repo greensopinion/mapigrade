@@ -16,6 +16,15 @@ const _vancouver = MapigradeCamera(
   pitch: 75.9,
 );
 
+/// The North Shore mountains from above downtown Vancouver, in the square
+/// size of the screenshot mode (design D537 of square-screenshots).
+const _screenshotCamera = MapigradeCamera(
+  center: LatLng(49.3611, -123.0988),
+  zoom: 12.24,
+  bearing: 9.9,
+  pitch: 80.1,
+);
+
 const _summits = [
   ('Cypress Mountain', LatLng(49.4153, -123.1953)),
   ('Grouse Mountain', LatLng(49.3801, -123.0812)),
@@ -128,7 +137,9 @@ class _TerrainScreenState extends State<TerrainScreen> {
           if (style != null)
             MapigradeMap(
               style: StyleSource.json(style),
-              initialCamera: _vancouver,
+              initialCamera: widget.screenshot == null
+                  ? _vancouver
+                  : _screenshotCamera,
               controller: _controller,
               metrics: widget.screenshot?.metrics,
               onError: _showError,

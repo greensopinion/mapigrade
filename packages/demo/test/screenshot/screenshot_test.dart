@@ -27,12 +27,11 @@ void main() {
     expect(Scene.named('Terrain'), isNull);
   });
 
-  testWidgets('a boundary of the scene size gives a PNG of 780 x 1688 pixels', (
+  testWidgets('a boundary of the scene size gives a PNG of 960 x 960 pixels', (
     tester,
   ) async {
-    // A window smaller than the scene, as on a Mac whose display is lower
-    // than 844 points.
-    tester.view.physicalSize = const Size(800, 600);
+    // A window smaller than the scene.
+    tester.view.physicalSize = const Size(400, 300);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final key = GlobalKey();
@@ -56,6 +55,6 @@ void main() {
       final frame = await codec.getNextFrame();
       return (frame.image.width, frame.image.height);
     });
-    expect(size, (780, 1688));
+    expect(size, (960, 960));
   });
 }

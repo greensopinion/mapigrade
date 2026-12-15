@@ -28,7 +28,7 @@ enum Scene {
 }
 
 /// The logical size at which a scene is laid out and captured.
-const sceneSize = Size(390, 844);
+const sceneSize = Size(480, 480);
 
 /// The pixel ratio of the captured image, and the device pixel ratio that
 /// the scene is given, so that the map's texture has the image's resolution
