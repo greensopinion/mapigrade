@@ -7,7 +7,7 @@ Defines what the published `flutter_mapigrade` package contains, where an applic
 ## Requirements
 
 ### Requirement: Published archive contents
-The archive that `flutter pub publish` creates for either package SHALL NOT contain a MapLibre Native FFI library, framework or xcframework for macOS, iOS or Android. `mapigrade`'s archive SHALL contain the browser modules that the requirement "Browser modules from the hosted build" describes, and no other FFI build. `flutter_mapigrade`'s archive SHALL contain no native code, no platform directories and no build hook. Every file that an application's build of `mapigrade` reads SHALL be in `mapigrade`'s archive or SHALL be a download that the requirement "Native libraries from the pinned release" names. Each package's pubspec SHALL name the repository and the issue tracker, and SHALL NOT prevent publishing. A dry run of `flutter pub publish` from a clean checkout SHALL report no warnings for either package.
+The archive that `flutter pub publish` creates for either package SHALL NOT contain a MapLibre Native FFI library, framework or xcframework for macOS, iOS or Android. `mapigrade`'s archive SHALL contain the browser modules that the requirement "Browser modules of the pinned build" describes, and no other FFI build. `flutter_mapigrade`'s archive SHALL contain no native code, no platform directories and no build hook. Every file that an application's build of `mapigrade` reads SHALL be in `mapigrade`'s archive or SHALL be a download that the requirement "Native libraries from the pinned release" names. Each package's pubspec SHALL name the repository and the issue tracker, and SHALL NOT prevent publishing. A dry run of `flutter pub publish` from a clean checkout SHALL report no warnings for either package.
 
 #### Scenario: Dry run
 - **WHEN** a developer runs `flutter pub publish --dry-run` in each package directory of a clean checkout
@@ -139,7 +139,7 @@ The assets SHALL be:
 - `SHA256SUMS`, with the checksum of each other asset;
 - `ffi-build.json`, which states the FFI repository, the FFI commit and the mln-rs commit that the build contains.
 
-The presets of a hosted build SHALL be those whose tarballs an upstream release at the same commit combines into its framework archive and into its Android runtime, as the FFI's own preset lists at that commit state them. The framework archive SHALL have the same slices as an upstream release's at that commit. A script SHALL build and package the presets and the framework archive with the FFI's own build and packaging tasks, and write the assets. A hosted build SHALL differ from an upstream release at the same commit only in the framework archive's code signature, in timestamps, in the release's separate attestation and SBOM assets, and in the browser archives, which an upstream release doesn't have.
+The presets of a hosted build SHALL be those whose tarballs an upstream release at the same commit combines into its framework archive and into its Android runtime, as the FFI's own preset lists at that commit state them. The framework archive SHALL have the same slices as an upstream release's at that commit. A script SHALL build and package the presets and the framework archive with the FFI's own build and packaging tasks, and write the assets. A hosted build SHALL differ from an upstream release at the same commit only in the framework archive's code signature, in timestamps, in the release's separate attestation and SBOM assets, and in the browser archives, in whose place an upstream release has npm packages.
 
 Before it writes any asset, the script SHALL check each Apple slice and Android library. It SHALL fail, name the slice or library and the offending symbol, library or segment, and write no asset when any check fails:
 
@@ -181,7 +181,15 @@ An asset SHALL NOT be replaced or deleted after a commit on a branch of this rep
 - **THEN** the release has one browser archive for each backend, each with the wasm modules, one ES module of the binding and `licenses/`, and `SHA256SUMS` lists both
 
 ### Requirement: Switching the FFI pin
-One script SHALL switch `mapigrade` to a release pin, given the release's tag, or to a hosted pin, given the hosted build's tag. It SHALL read the checksums from the release's `SHA256SUMS`, and for a hosted build the commits from `ffi-build.json`. It SHALL write the lock, the framework URL and checksum in the Swift package manifest, and the notice files of the pinned build, and SHALL NOT commit them. Switching to a hosted build that exists already SHALL NOT build the FFI. When an asset that the pin needs is missing or doesn't match `SHA256SUMS`, the script SHALL fail, name the asset, and change no file.
+One script SHALL switch `mapigrade` to a release pin, given the release's tag, or to a hosted pin, given the hosted build's tag. It SHALL read the checksums from the release's `SHA256SUMS`, and for a hosted build the commits from `ffi-build.json`. It SHALL write the lock, the framework URL and checksum in the Swift package manifest, the notice files of the pinned build and, for a release, the SHA-512 hashes of its npm packages, and SHALL NOT commit them. Switching to a hosted build that exists already SHALL NOT build the FFI. When an asset that the pin needs is missing or doesn't match `SHA256SUMS`, the script SHALL fail, name the asset, and change no file.
+
+For a release, the script SHALL check each npm package that the requirement "Browser modules of the pinned build" names, and SHALL fail, name the package and the failed check, and change no file when one of these doesn't hold:
+
+- the npm registry has the package at the release's version;
+- the package's archive has the SHA-512 hash that the registry states;
+- the package's provenance attestation names the FFI's upstream repository, the release's tag and the release's commit;
+- the package has no script that npm runs at installation, and no dependency other than optional peer dependencies on the FFI's own runtime packages;
+- the registry published the package at least 21 days ago, unless the developer gives the script an option that names exactly this version. The option SHALL NOT skip any other check.
 
 #### Scenario: Switch to a release
 - **WHEN** a developer runs the script for an upstream release tag, and then runs the unit tests of `mapigrade`
@@ -194,6 +202,22 @@ One script SHALL switch `mapigrade` to a release pin, given the release's tag, o
 #### Scenario: Missing asset
 - **WHEN** a developer runs the script for a hosted build tag whose prerelease has no `ffi-build.json`, or an asset that doesn't match `SHA256SUMS`
 - **THEN** the script fails, names the asset, and no file in the checkout changes
+
+#### Scenario: npm package from another source
+- **WHEN** a developer runs the script for a release, and the provenance attestation of one of its npm packages names another repository, tag or commit, or the package has no attestation
+- **THEN** the script fails, names the package, and no file in the checkout changes
+
+#### Scenario: npm package with an install script
+- **WHEN** a developer runs the script for a release, and one of its npm packages has a `postinstall` script or a dependency on a package that isn't the FFI's
+- **THEN** the script fails, names the package and the script or the dependency, and no file in the checkout changes
+
+#### Scenario: npm package younger than 21 days
+- **WHEN** a developer runs the script for a release whose npm packages were published 5 days ago, without the option for young packages or with the option naming another version
+- **THEN** the script fails, states each package's publication date, and no file in the checkout changes
+
+#### Scenario: Accepted young version
+- **WHEN** a developer runs the script for the release 0.202612.3 with the option naming 0.202612.3, and every other check passes
+- **THEN** the script pins the release
 
 ### Requirement: Package screenshots
 Each of `mapigrade` and `flutter_mapigrade` SHALL contain its three README screenshots in `screenshots/`, and its `pubspec.yaml` SHALL list them under `screenshots`, each with a description of what the image shows, so that pub.dev shows them on the package page.
@@ -221,21 +245,32 @@ An Android release build of an application that depends on `mapigrade`, shrunk b
 - **WHEN** the consumer application's release APK is built without R8
 - **THEN** the consumer build's check fails and states that R8 did not shrink the APK
 
-### Requirement: Browser modules from the hosted build
-A script SHALL download the browser archives of the pinned hosted build, check them against `SHA256SUMS`, unpack each into `packages/mapigrade/assets/web/<backend>/`, where `<backend>` is `webgpu` or `webgl`, and write their notice files into `packages/mapigrade/assets/web/licenses/`, as the `third-party-notices` requirement "Notices on web" describes. Pinning a hosted build SHALL run the script. With a release pin, the script SHALL remove `packages/mapigrade/assets/web/`. Git SHALL NOT track the unpacked files, and `flutter pub publish` SHALL include them. The script SHALL write into `mapigrade`'s pubspec one asset entry for web only for each directory under `assets/web/` that contains files, and no entry when there are none, so that builds for macOS, iOS and Android SHALL NOT contain the browser modules. A checkout without the browser modules SHALL build for every platform.
+### Requirement: Browser modules of the pinned build
+A script SHALL put the browser modules of the pinned build into `packages/mapigrade/assets/web/<backend>/`, where `<backend>` is `webgpu` or `webgl`, and their notice files into `packages/mapigrade/assets/web/licenses/`, as the `third-party-notices` requirement "Notices on web" describes. Pinning a build SHALL run the script.
+
+- With a hosted pin, the script SHALL download the browser archives of the hosted build and check them against `SHA256SUMS`.
+- With a release pin, the script SHALL download from the npm registry the archives of the packages `@maplibre/native-ffi`, `@maplibre/native-ffi-runtime-webgpu` and `@maplibre/native-ffi-runtime-webgl` at the release's version, and SHALL check each against the SHA-512 hash that `mapigrade` states for it. It SHALL NOT run an npm client or any code of the packages.
+
+Both pins SHALL give the same directories, with the binding's entry module under the same name, so that the package's code doesn't depend on the kind of pin. Every file name of a JavaScript module SHALL end in `.js`. The script SHALL take from the packages only the modules that the map loads and the notice files.
+
+Git SHALL NOT track the unpacked files, and `flutter pub publish` SHALL include them. The script SHALL write into `mapigrade`'s pubspec one asset entry for web only for each directory under `assets/web/` that contains files, and no entry when there are none, so that builds for macOS, iOS and Android SHALL NOT contain the browser modules. A checkout without the browser modules SHALL build for every platform.
 
 #### Scenario: Pin a hosted build
 - **WHEN** a developer pins a hosted build
 - **THEN** `packages/mapigrade/assets/web/webgpu/` and `packages/mapigrade/assets/web/webgl/` contain the modules of that build, and `git status` shows no change under `assets/web/`
 
+#### Scenario: Release pin
+- **WHEN** a developer pins an FFI release whose npm packages pass the checks of the requirement "Switching the FFI pin"
+- **THEN** `packages/mapigrade/assets/web/webgpu/` and `packages/mapigrade/assets/web/webgl/` contain the modules of that release, the package's web build displays a map, and `git status` shows no change under `assets/web/`
+
 #### Scenario: Checksum mismatch
-- **WHEN** a downloaded browser archive doesn't match its checksum in `SHA256SUMS`
-- **THEN** the script fails, names the archive, and leaves `assets/web/` unchanged
+- **WHEN** a downloaded browser archive doesn't match its checksum in `SHA256SUMS`, or a downloaded npm package doesn't match its hash in `mapigrade`
+- **THEN** the script fails, names the archive or the package, and leaves `assets/web/` unchanged
+
+#### Scenario: Fresh checkout with a release pin
+- **WHEN** a developer or CI runs the script in a fresh checkout that has a release pin, on a machine without npm
+- **THEN** the script writes the browser modules of the release
 
 #### Scenario: Mobile build without browser modules
-- **WHEN** an application that depends on `mapigrade` with a hosted pin is built for iOS and for Android
+- **WHEN** an application that depends on `mapigrade` is built for iOS and for Android
 - **THEN** neither application contains a `.wasm` file
-
-#### Scenario: Release pin
-- **WHEN** a developer pins an FFI release
-- **THEN** `packages/mapigrade/assets/web/` doesn't exist, and the package's web build reports the map as unsupported
