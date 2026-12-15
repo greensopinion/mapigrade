@@ -2,9 +2,9 @@
 
 ## 1. One-time setup by the maintainer
 
-- [ ] 1.1 Turn on immutable releases in the repository's settings (D551). Verify that the setting shows as on, and that `gh release view maplibre-native-ffi-6d1a5ed-2` still lists its assets.
-- [ ] 1.2 Create the GitHub environment `pub.dev` without required reviewers (D542). Verify with `gh api repos/greensopinion/mapigrade/environments --jq '.environments[].name'`.
-- [ ] 1.3 On the admin page of `mapigrade` and of `flutter_mapigrade` on pub.dev, turn on automated publishing from GitHub Actions for `greensopinion/mapigrade`, with tag pattern `v{{version}}` and the required environment `pub.dev` (D541, D542). Record in design.md D541 whether pub.dev accepted the same pattern for both packages. If it didn't, use `flutter_mapigrade-v{{version}}` for `flutter_mapigrade`, and change groups 5 and 6 to the fallback of D541 before implementing them.
+- [x] 1.1 Turn on immutable releases in the repository's settings (D551). Verify that the setting shows as on, and that `gh release view maplibre-native-ffi-6d1a5ed-2` still lists its assets.
+- [x] 1.2 Create the GitHub environment `pub.dev` without required reviewers (D542). Verify with `gh api repos/greensopinion/mapigrade/environments --jq '.environments[].name'`.
+- [x] 1.3 On the admin page of `mapigrade` and of `flutter_mapigrade` on pub.dev, turn on automated publishing from GitHub Actions for `greensopinion/mapigrade`, with tag pattern `v{{version}}` and the required environment `pub.dev` (D541, D542). Record in design.md D541 whether pub.dev accepted the same pattern for both packages. If it didn't, use `flutter_mapigrade-v{{version}}` for `flutter_mapigrade`, and change groups 5 and 6 to the fallback of D541 before implementing them.
 
 ## 2. Hosted pins for every version
 
