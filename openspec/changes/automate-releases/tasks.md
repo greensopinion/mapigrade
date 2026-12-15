@@ -9,7 +9,7 @@
 ## 2. Hosted pins for every version
 
 - [x] 2.1 In `packages/mapigrade/test/ffi_pins_test.dart`, remove `_stableHostedVersions`, `_stableHostedTag` and the check that uses them, and fail when a hosted pin states no Android archives (D550). Replace the tests of the removed rule with tests for the scenarios "Stable version with a hosted pin" and "Hosted pin without Android archives" of the `package-distribution` requirement "Native libraries from the pinned build". Verify that `flutter test test/ffi_pins_test.dart` passes in `packages/mapigrade`.
-- [ ] 2.2 Remove the case of a hosted pin without Android archives from `scripts/consumer_build.sh` and from `.github/workflows/consumer-build.yml` (D550). Verify that `shellcheck scripts/consumer_build.sh` reports nothing, and that the `Consumer build` workflow passes on the PR.
+- [x] 2.2 Remove the case of a hosted pin without Android archives from `scripts/consumer_build.sh` and from `.github/workflows/consumer-build.yml` (D550). Verify that `shellcheck scripts/consumer_build.sh` reports nothing, and that the `Consumer build` workflow passes on the PR.
 - [x] 2.3 Remove the statement that only a prerelease may have a hosted pin from the comment in `packages/mapigrade/maplibre_ffi.lock` and from `docs/ffi-builds.md`. Verify with `grep -rn -i 'prerelease' packages/mapigrade/maplibre_ffi.lock docs/ffi-builds.md` that no remaining match ties a hosted pin to a prerelease.
 
 ## 3. READMEs
