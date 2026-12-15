@@ -17,13 +17,13 @@ Run the Chrome tests with `scripts/web_integration_tests.sh <file>` in `packages
 
 For each file, apply D534 and D535 to each failing test. Verify that the file passes in Chrome and on macOS, and list the skipped tests with their reasons in the pull request.
 
-- [ ] 3.1 `mapigrade_map_test`; explain the result of the test of the opaque page
-- [ ] 3.2 `attribution_test` and `style_properties_test`
-- [ ] 3.3 `style_overlay_test`
-- [ ] 3.4 `feature_query_test`
-- [ ] 3.5 `terrain_test`
-- [ ] 3.6 `polyline_layer_test`
-- [ ] 3.7 For each scenario in `openspec/specs/` that names Chrome, find the test that runs there; add a missing test, or list the scenario for the user when the test harness can't check it
+- [x] 3.1 `mapigrade_map_test`; explain the result of the test of the opaque page
+- [x] 3.2 `attribution_test` and `style_properties_test`
+- [x] 3.3 `style_overlay_test`
+- [x] 3.4 `feature_query_test`
+- [x] 3.5 `terrain_test`
+- [x] 3.6 `polyline_layer_test`
+- [x] 3.7 For each scenario in `openspec/specs/` that names Chrome, find the test that runs there; add a missing test, or list the scenario for the user when the test harness can't check it
 
 ## 4. Finish
 

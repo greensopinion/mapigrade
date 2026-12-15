@@ -293,7 +293,6 @@ void main() {
   });
 
   testWidgets('display time increases from frame to frame', (tester) async {
-    if (skipOnWeb('the map reports no display times on web')) return;
     if (skipOnAndroid('Android reports no display times (design D58)')) return;
     final controller = await showMap(tester);
     final loaded = waitFor<StyleLoaded>(controller.events, (_) => true);
@@ -310,6 +309,11 @@ void main() {
     await sub.cancel();
 
     expect(displayed.length, greaterThan(10));
+    if (kIsWeb) {
+      expect(displayed.map((f) => f.displayTime), everyElement(isNull));
+      expect(controller.textureIds, isEmpty);
+      return;
+    }
     expect(displayed.first.displayTime, greaterThan(0));
     for (var k = 1; k < displayed.length; k++) {
       expect(
@@ -568,7 +572,6 @@ void main() {
   });
 
   testWidgets('map with the copy renders frames with copies', (tester) async {
-    if (skipOnWeb('the map renders into its canvas element on web, without copies')) return;
     final controller = await showMap(tester, copyFree: false);
     expect(controller.copyFree, isFalse);
     final loaded = waitFor<StyleLoaded>(controller.events, (_) => true);
@@ -577,8 +580,9 @@ void main() {
     await waitFor<FrameCamera>(controller.frames, (_) => true);
     var stats = controller.stats();
     expect(stats.renderedFrames, greaterThan(0));
-    if (onAndroid) {
-      // Every map renders directly into Flutter's buffers on Android.
+    if (kIsWeb || onAndroid) {
+      // Every map renders directly into Flutter's buffers on Android, and
+      // into its canvas element on web.
       expect(stats.copyCount, 0);
     } else {
       // The map thread counts a frame as rendered before it copies it, so
