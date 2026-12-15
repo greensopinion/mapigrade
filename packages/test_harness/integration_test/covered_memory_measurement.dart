@@ -18,12 +18,13 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:mapigrade/src/testing.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:integration_test/integration_test.dart';
+
+import 'test_counts.dart';
 
 const libertyStyleUrl = 'https://tiles.openfreemap.org/styles/liberty';
 
 void main() {
-  final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  final binding = initializeBinding();
   binding.framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
 
   testWidgets('memory with the map shown and covered', (tester) async {

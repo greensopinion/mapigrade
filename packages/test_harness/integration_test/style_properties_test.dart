@@ -8,6 +8,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_map/flutter_map.dart' as fm;
@@ -19,6 +20,7 @@ import 'package:test_harness/style_properties_style.dart';
 
 import 'map_events.dart';
 import 'test_counts.dart';
+import 'web_skips.dart';
 
 const _size = Size(360, 280);
 const _initial = MapigradeCamera(center: LatLng(0, 0), zoom: 11);
@@ -138,6 +140,25 @@ Future<void> _untilColor(
   }
 }
 
+/// Pumps until a query at [point] finds a feature of the layer [layerId], or
+/// with [drawn] false finds none. On web, where a capture has no map pixels,
+/// the tests check with it what the map draws.
+Future<void> _untilDrawn(
+  WidgetTester tester,
+  _Map map,
+  LatLng point,
+  String layerId,
+  String what, {
+  bool drawn = true,
+}) => _until(tester, () async {
+  final features = await map.controller.queryRenderedFeatures(
+    _at(point),
+    radius: 2,
+    layerIds: [layerId],
+  );
+  return features.isNotEmpty == drawn;
+}, what);
+
 /// Completes [future] while pumping, so that the map's results arrive.
 Future<T> _await<T>(WidgetTester tester, Future<T> future, String what) async {
   T? value;
@@ -177,10 +198,8 @@ Future<MapigradeStyleException> _failure(
   fail('$what completed without a MapigradeStyleException');
 }
 
-late String _demTiles;
-
 String _style({List<int> background = backgroundColor}) =>
-    stylePropertiesStyle(_demTiles, background: background);
+    stylePropertiesStyle(flatDemTiles, background: background);
 
 /// Shows a MapigradeMap with the style and waits until it draws the water.
 Future<_Map> _show(WidgetTester tester) async {
@@ -196,7 +215,11 @@ Future<_Map> _show(WidgetTester tester) async {
         null,
     'a displayed frame',
   );
-  await _untilColor(tester, map, waterPoint, waterColor, 'the water');
+  if (kIsWeb) {
+    await _untilDrawn(tester, map, waterPoint, 'water', 'the water');
+  } else {
+    await _untilColor(tester, map, waterPoint, waterColor, 'the water');
+  }
   return map;
 }
 
@@ -204,9 +227,6 @@ void main() {
   initializeBinding();
   recordMapEvents();
 
-  setUpAll(() async {
-    _demTiles = await writeFlatDemTile();
-  });
 
   testWidgets('hide a layer', (tester) async {
     final map = await _show(tester);
@@ -215,13 +235,24 @@ void main() {
       map.style.setLayerProperty('water', 'visibility', 'none'),
       'the set',
     );
-    await _untilColor(
-      tester,
-      map,
-      waterPoint,
-      backgroundColor,
-      'the hidden water',
-    );
+    if (kIsWeb) {
+      await _untilDrawn(
+        tester,
+        map,
+        waterPoint,
+        'water',
+        'the hidden water',
+        drawn: false,
+      );
+    } else {
+      await _untilColor(
+        tester,
+        map,
+        waterPoint,
+        backgroundColor,
+        'the hidden water',
+      );
+    }
     expect(
       await _await(
         tester,
@@ -234,6 +265,7 @@ void main() {
   });
 
   testWidgets('change a paint property and reset it', (tester) async {
+    if (skipOnWeb(mapPixels)) return;
     final map = await _show(tester);
     await _await(
       tester,
@@ -254,6 +286,29 @@ void main() {
 
   testWidgets('set a filter', (tester) async {
     final map = await _show(tester);
+    if (kIsWeb) {
+      await _untilDrawn(tester, map, minorRoadPoint, 'roads', 'the minor road');
+      await _await(
+        tester,
+        map.style.setLayerProperty('roads', 'filter', [
+          '==',
+          ['get', 'class'],
+          'primary',
+        ]),
+        'the set',
+      );
+      await _untilDrawn(
+        tester,
+        map,
+        minorRoadPoint,
+        'roads',
+        'no minor road',
+        drawn: false,
+      );
+      await _untilDrawn(tester, map, primaryRoadPoint, 'roads', 'the road');
+      expect(map.errors, isEmpty);
+      return;
+    }
     await _untilColor(tester, map, minorRoadPoint, roadColor, 'the minor road');
     await _await(
       tester,
@@ -276,6 +331,7 @@ void main() {
   });
 
   testWidgets('switch a theme', (tester) async {
+    if (skipOnWeb(mapPixels)) return;
     final map = await _show(tester);
     await _untilColor(
       tester,
@@ -390,6 +446,7 @@ void main() {
   });
 
   testWidgets('properties are discarded by a style change', (tester) async {
+    if (skipOnWeb(mapPixels)) return;
     final map = await _show(tester);
     await _await(
       tester,
@@ -426,6 +483,7 @@ void main() {
   });
 
   testWidgets('properties set again from onStyleLoaded', (tester) async {
+    if (skipOnWeb(mapPixels)) return;
     final map = _Map();
     map.onStyleLoaded = () =>
         unawaited(map.style.setLayerProperty('water', 'fill-color', '#00ff00'));
@@ -453,6 +511,7 @@ void main() {
   });
 
   testWidgets('a call before the first onStyleLoaded', (tester) async {
+    if (skipOnWeb(appServer)) return;
     // A server that holds the style back, so that the map exists without a
     // loaded style.
     final release = Completer<void>();
@@ -508,6 +567,7 @@ void main() {
   });
 
   testWidgets('the controller given to a MapigradeLayer', (tester) async {
+    if (skipOnWeb(mapPixels)) return;
     final map = _Map();
     await tester.pumpWidget(_layerApp(map, _style()));
     await _until(tester, () => map.stylesLoaded > 0, 'the style');

@@ -24,13 +24,14 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:mapigrade/src/testing.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:integration_test/integration_test.dart';
+
+import 'test_counts.dart';
 
 const libertyStyleUrl = 'https://tiles.openfreemap.org/styles/liberty';
 const freezeSharedCapBytes = 76 * 1000 * 1000;
 
 void main() {
-  final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  final binding = initializeBinding();
   binding.framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
 
   testWidgets('memory census 12 s into the background', (tester) async {

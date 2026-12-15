@@ -1,5 +1,4 @@
 import 'dart:js_interop';
-import 'dart:typed_data';
 
 bool get isAndroid => false;
 
@@ -17,9 +16,6 @@ Future<void> flushOut() async {}
 
 Never exitProcess(int code) =>
     throw UnsupportedError('the process can\'t exit on web');
-
-Future<String> writeTemporaryFileOnce(String path, Uint8List bytes) =>
-    throw UnsupportedError('no files on web');
 
 @JS('navigator.userAgent')
 external String get _userAgent;

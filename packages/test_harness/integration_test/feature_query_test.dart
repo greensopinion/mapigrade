@@ -26,6 +26,7 @@ import 'package:test_harness/query_order_style.dart';
 
 import 'map_events.dart';
 import 'test_counts.dart';
+import 'web_skips.dart';
 
 // Narrower than every phone screen, so that the map has this size there too.
 const _size = Size(360, 280);
@@ -41,6 +42,18 @@ class _Map {
   final mapController = fm.MapController();
   MapTextureController? texture;
   int stylesLoaded = 0;
+
+  /// Completes at the map's first [MapIdle]. It listens from the creation of
+  /// the controller: on web a cached style can be idle before a later
+  /// listener subscribes.
+  final firstIdle = Completer<void>();
+
+  void onController(MapTextureController controller) {
+    texture = controller;
+    controller.events.listen((event) {
+      if (event is MapIdle && !firstIdle.isCompleted) firstIdle.complete();
+    });
+  }
 
   /// The flutter_map camera of the displayed map frame in the last build.
   fm.MapCamera? displayedCamera;
@@ -96,7 +109,7 @@ Widget _app(
                   : StyleSource.url(style),
               alignment: alignment,
               controller: map.controller,
-              onController: (texture) => map.texture = texture,
+              onController: map.onController,
               onStyleLoaded: () => map.stylesLoaded++,
               onChildCamera: (_, camera) => map.displayedCamera = camera,
               children: children,
@@ -142,13 +155,10 @@ Future<_Map> _show(
     ),
   );
   await _until(tester, () => map.texture != null, 'the map');
-  final idle = map.texture!.events
-      .firstWhere((e) => e is MapIdle)
-      .timeout(
-        const Duration(seconds: 20),
-        onTimeout: () => failTimedOut('the map to be idle'),
-      );
-  await idle;
+  await map.firstIdle.future.timeout(
+    const Duration(seconds: 20),
+    onTimeout: () => failTimedOut('the map to be idle'),
+  );
   await _until(
     tester,
     () => map.texture!.displayedFrame != null,
@@ -201,7 +211,7 @@ Offset _screenOf(fm.MapCamera camera, LatLng point) {
 /// Whether this is the Android emulator, which renders with a software GPU
 /// and so draws only a few frames per second.
 Future<bool> _isAndroidEmulator() async {
-  if (!Platform.isAndroid) return false;
+  if (!onAndroid) return false;
   for (final property in ['ro.kernel.qemu', 'ro.boot.qemu']) {
     final result = await Process.run('getprop', [property]);
     if ('${result.stdout}'.trim() == '1') return true;
@@ -450,6 +460,7 @@ void main() {
 
     testWidgets('setting state highlights the tapped feature, and removing '
         'it restores the color', (tester) async {
+      if (skipOnWeb(mapPixels)) return;
       final map = await _show(tester);
       final tapped = await highlightAt(map, west);
       expect(tapped.id, 10);
@@ -473,6 +484,7 @@ void main() {
     // Spec map-texture, "Maps sleep while the application is hidden",
     // scenario "Overlays and feature state kept".
     testWidgets('state and style are kept across a sleep', (tester) async {
+      if (skipOnWeb(nativeHooks)) return;
       addTearDown(() => setAsleepForTesting(false));
       final map = await _show(tester);
       map.controller.setFeatureState(
@@ -556,6 +568,7 @@ void main() {
     testWidgets('state is kept when switching from a dark to a light style', (
       tester,
     ) async {
+      if (skipOnWeb(mapPixels)) return;
       final map = await _show(tester, style: featureQueryStyle(dark: true));
       expect(await map.pixelAt(map.at(west)), darkDefaultColor);
       map.controller.setFeatureState(
@@ -577,6 +590,7 @@ void main() {
     // change).
     testWidgets("state on a style overlay's source is kept across a style "
         'switch and when the source is replaced', (tester) async {
+      if (skipOnWeb(mapPixels)) return;
       const first = LatLng(0.035, -0.04);
       const second = LatLng(0.035, 0.04);
       const green = [0, 160, 0];
@@ -702,6 +716,7 @@ void main() {
     testWidgets('moving a selection before one render draws the new one', (
       tester,
     ) async {
+      if (skipOnWeb(nativeHooks)) return;
       final map = await _show(tester);
       select(map, 10);
       await expectColor(tester, map, west, selectedColor);
@@ -720,6 +735,7 @@ void main() {
 
     testWidgets('a removal and then a change of one feature before one render '
         'apply in call order', (tester) async {
+      if (skipOnWeb(nativeHooks)) return;
       final map = await _show(tester);
       map.controller.setFeatureState(
         sourceId: 'highlights',
@@ -739,6 +755,7 @@ void main() {
 
     testWidgets('two key removals in one source layer before one render both '
         'apply', (tester) async {
+      if (skipOnWeb(nativeHooks)) return;
       final map = await _show(tester);
       select(map, 10);
       select(map, 11);
@@ -760,6 +777,7 @@ void main() {
 
     testWidgets('removing the state of a source and then changing a feature '
         'before one render draws the change', (tester) async {
+      if (skipOnWeb(nativeHooks)) return;
       final map = await _show(tester);
       select(map, 10);
       select(map, 11);
