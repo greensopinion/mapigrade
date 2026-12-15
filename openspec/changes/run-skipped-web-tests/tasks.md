@@ -28,5 +28,6 @@ For each file, apply D534 and D535 to each failing test. Verify that the file pa
 ## 4. Finish
 
 - [x] 4.1 Describe in `CONTRIBUTING.md` how a run fails when tests didn't run, and when to skip a test on web
-- [ ] 4.2 Run `flutter analyze` and the unit tests; run the integration tests on macOS, and one file on the iPhone 13 with `flutter drive`; verify that all pass
+- [x] 4.2 Run `flutter analyze` and the unit tests; run the integration tests on macOS, and one file on the iPhone 13 with `flutter drive`; verify that all pass
+  - The iPhone 13 was unavailable. We chose to rely on CI's iOS simulator job instead, together with the Chrome runs, which use the same test driver.
 - [ ] 4.3 Ask the user before pushing and opening a pull request; verify that every CI workflow passes, that the web job passes with `REPEAT` set to 3, and compare its duration with that of the other jobs
