@@ -5,7 +5,10 @@
 #
 #   scripts/web_integration_tests.sh [test-file]...
 #
-# Without arguments it runs every integration_test/*_test.dart.
+# Without arguments it runs every integration_test/*_test.dart except
+# engines_test.dart: a web app has one Flutter engine, so every test of that file
+# skips in Chrome, and a file that runs no test fails (design D532 of the
+# run-skipped-web-tests change).
 # integration_test_runs.sh describes SHARD, BUNDLE, REPEAT, CI_RUNNER, the
 # limits, the second run and the evidence.
 #
@@ -60,4 +63,9 @@ save_platform_evidence() {
   cp "$chromedriver_log" "$evidence_dir/$1-chromedriver.txt"
 }
 
+if [[ $# -eq 0 ]]; then
+  for test in integration_test/*_test.dart; do
+    [[ $test == integration_test/engines_test.dart ]] || set -- "$@" "$test"
+  done
+fi
 run_test_files "$@"

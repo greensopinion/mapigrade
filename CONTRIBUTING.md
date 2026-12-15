@@ -73,6 +73,8 @@ scripts/fetch_web_ffi.sh
 # Integration tests of the test harness in headless Chrome, one file per
 # call. The script starts the ChromeDriver on PATH, or in CHROMEDRIVER, on
 # port 4444 unless one listens there; it must match Chrome's major version.
+# Without arguments it runs every test file except engines_test.dart, which
+# needs a second Flutter engine.
 # See "Tests that didn't run" below for the skips on web.
 (cd packages/test_harness && ../../scripts/web_integration_tests.sh)
 (cd packages/test_harness && ../../scripts/web_integration_tests.sh integration_test/mapigrade_map_test.dart)

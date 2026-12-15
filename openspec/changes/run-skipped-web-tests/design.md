@@ -58,6 +58,8 @@ In both cases it adds a failure to `binding.results`, with the counts. It regist
 
 With `flutter test`, Flutter initializes the binding before the file's `main` runs, so the helper can't install its subclass; it returns that binding without the checks, because `flutter test` reports each test itself. The helper also writes the counts to `binding.reportData`. `test_driver/integration_test.dart` fails when they are missing, so a new file can't omit the helper.
 
+A file whose tests all skip on a platform fails there. `engines_test` tests a second Flutter engine, which a web app doesn't have, so `web_integration_tests.sh` leaves it out when it runs every file.
+
 *Alternative:* parse the output of `flutter drive`. Rejected, because in headless Chrome its output doesn't contain a failed `setUp`.
 
 ### D533: Record no map events on web
