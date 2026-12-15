@@ -2,6 +2,7 @@
 // run-skipped-web-tests change). The binding reports success when a setUp or
 // a setUpAll failed, because it records a test only when its body runs.
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show WidgetsBinding;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/common.dart';
 import 'package:integration_test/integration_test.dart';
@@ -13,7 +14,13 @@ const testCountsKey = 'testCounts';
 /// Initializes the binding and registers the checks of the counts. Call it
 /// first in a test file's main, instead of
 /// [IntegrationTestWidgetsFlutterBinding.ensureInitialized].
+///
+/// With `flutter test`, which reports each test itself, the binding exists
+/// before main runs, and the function returns it without the checks.
 IntegrationTestWidgetsFlutterBinding initializeBinding() {
+  if (_binding == null && _bindingExists()) {
+    return IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  }
   final binding = _binding ??= _CountingBinding();
   var ended = 0;
   var startedBefore = 0;
@@ -48,6 +55,15 @@ String? testCountsFailure({required int ended, required int ran}) {
 }
 
 _CountingBinding? _binding;
+
+bool _bindingExists() {
+  try {
+    WidgetsBinding.instance;
+    return true;
+  } on Object {
+    return false;
+  }
+}
 
 /// Counts the test bodies that started. The binding's results can't count
 /// them: two tests with the same name have one result.
