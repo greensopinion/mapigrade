@@ -16,7 +16,7 @@ The usual way to show a native map in Flutter is a platform view, which Flutter 
 
 Mapigrade doesn't use a platform view, so it avoids these defects.
 
-https://github.com/user-attachments/assets/8a97dd3e-6307-4aac-9a1c-eacadac929df
+https://github.com/user-attachments/assets/f087dd1a-426f-4f7e-931b-4e78ccfa42a7
 
 <p align="center"><strong><a href="https://greensopinion.github.io/mapigrade/demo/">Try the web demo</a></strong> in desktop Chrome, Safari or Firefox</p>
 
