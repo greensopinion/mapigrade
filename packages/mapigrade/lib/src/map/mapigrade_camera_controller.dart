@@ -48,7 +48,8 @@ final class MapigradeCameraController {
   /// it built, with every field set, or the initial camera, with MapLibre's
   /// defaults for the fields it omits, before the first displayed frame.
   /// During a gesture, and until the camera has returned after it, the camera
-  /// can be past the map's [CameraLimits]. Throws a [StateError] when the controller is not attached.
+  /// can be past the map's [CameraLimits]. Throws a [StateError] when the
+  /// controller is not attached.
   MapigradeCamera get camera {
     if (_owner == null) throw _detached();
     return _displayed ?? _completed(_initial!);
@@ -85,7 +86,7 @@ final class MapigradeCameraController {
     ),
   );
 
-  /// Zooms out, travels to [camera] and zooms back in, over [duration] or a
+  /// Zooms out, moves to [camera] and zooms back in, over [duration] or a
   /// duration that MapLibre chooses from the distance. Fields that [camera]
   /// leaves null keep their values.
   Future<CameraTransitionOutcome> flyTo(
@@ -102,9 +103,9 @@ final class MapigradeCameraController {
 
   /// Moves the camera so that [bounds] fills the widget less [padding], at
   /// [bearing] and [pitch] or at the current ones. Without [duration] the
-  /// camera jumps; with it, it eases over [duration]. Padding that leaves no
-  /// room for the bounds completes with [CameraTransitionOutcome.cancelled]
-  /// and doesn't move the camera.
+  /// camera jumps; with it, it eases over [duration]. When [padding] leaves
+  /// no room for the bounds, the command completes with
+  /// [CameraTransitionOutcome.cancelled] and doesn't move the camera.
   Future<CameraTransitionOutcome> fitBounds(
     GeoBounds bounds, {
     EdgeInsets padding = EdgeInsets.zero,

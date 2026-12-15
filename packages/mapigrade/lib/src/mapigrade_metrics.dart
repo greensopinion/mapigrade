@@ -23,8 +23,8 @@ final _clock = Stopwatch()..start();
 ///
 /// Create one object for each map widget and pass it to the widget as
 /// `metrics`; when two widgets are given the same object, it reports the map
-/// of the widget that was given it last. Call [snapshot] to read the values, for example
-/// once per second, and compute rates from two snapshots.
+/// of the widget that was given it last. Call [snapshot] to read the values,
+/// for example once per second, and compute rates from two snapshots.
 ///
 /// The values are those of one map, from the map's creation. Before the map
 /// widget has a map, and when its map can't be created, every count is 0. A

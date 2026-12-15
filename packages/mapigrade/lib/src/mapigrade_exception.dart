@@ -79,8 +79,9 @@ enum MapigradeStyleFailure {
   notFound,
 }
 
-/// A call of a `MapigradeStyle` that the map rejected. It completes only the
-/// call's `Future`, and isn't passed to the map widget's `onError`.
+/// The failure of a call of a `MapigradeStyle` that the map rejected. Only the
+/// call's `Future` completes with it; it isn't passed to the map widget's
+/// `onError`.
 final class MapigradeStyleException extends MapigradeException {
   /// A rejection of kind [failure] with [message].
   const MapigradeStyleException(this.failure, super.message);
@@ -128,10 +129,11 @@ enum MapigradeOverlayFailure {
   rejected,
 }
 
-/// An overlay, the sources, style layers and style images that a
-/// `MapigradeStyleOverlay` or a `MapigradePolylineLayer` adds to the style of
-/// a map, doesn't fit the loaded style, or MapLibre rejected it. The map
-/// reports it once for each style load.
+/// The map couldn't add an overlay to the loaded style as the application gave
+/// it, or MapLibre rejected the overlay. An overlay is the sources, style
+/// layers and style images that a `MapigradeStyleOverlay` or a
+/// `MapigradePolylineLayer` adds to the style of a map. The map reports this
+/// exception once for each style load.
 final class MapigradeOverlayException extends MapigradeException {
   /// A failure of kind [failure] that concerns [id], with [message].
   const MapigradeOverlayException(this.failure, this.id, super.message);

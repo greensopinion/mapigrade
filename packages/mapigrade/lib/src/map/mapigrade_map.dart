@@ -66,8 +66,8 @@ NativeLimits nativeLimits(CameraLimits limits) => NativeLimits(
 /// map starts at [initialCamera], within [limits], and gestures and the
 /// commands of [cameraController] move it.
 ///
-/// [children] are drawn above the map. They read the frame that the map
-/// displays with [MapigradeFrame.of], and a `MapigradeMarkers` among them
+/// [children] are drawn above the map. They read, with [MapigradeFrame.of],
+/// the frame that the map displays, and a `MapigradeMarkers` among them
 /// places widgets at coordinates. A `MapigradePolylineLayer` among them gives
 /// the map polylines to draw.
 final class MapigradeMap extends StatefulWidget {
@@ -146,8 +146,9 @@ final class MapigradeMap extends StatefulWidget {
   final void Function(MapigradeException exception)? onError;
 
   /// Called for a tap that the map's gesture recognizer recognized. While
-  /// [MapigradeGestures.doubleTapZoom] is on, it is called once a second tap
-  /// is ruled out, and a double tap doesn't call it.
+  /// [MapigradeGestures.doubleTapZoom] is on, it is called once no second
+  /// tap can make a double tap with the tap, at most `kDoubleTapTimeout`
+  /// after it, and a double tap doesn't call it.
   final void Function(MapigradeTap tap)? onTap;
 
   /// Called for a press held still for 500 ms.

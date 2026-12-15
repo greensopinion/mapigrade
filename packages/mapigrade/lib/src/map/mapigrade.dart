@@ -1,8 +1,7 @@
 import '../texture/map_texture_controller.dart';
 import '../texture/native_library.dart';
 
-/// The settings of `mapigrade` that apply to every map in the process (design
-/// D244).
+/// The settings of `mapigrade` that apply to every map in the process.
 abstract final class Mapigrade {
   /// Whether a map can be created in this process: false when the package's
   /// native library isn't available, for example on an Android device with

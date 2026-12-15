@@ -35,29 +35,33 @@ final class MapigradeGestures {
   /// Whether one or two fingers, a trackpad scroll and a mouse drag pan.
   final bool pan;
 
-  /// Whether a pinch, a trackpad pinch, a mouse wheel and a box zoom zoom.
+  /// Whether a pinch, a trackpad pinch, a mouse wheel and a box zoom change
+  /// the zoom.
   final bool zoom;
 
-  /// Whether a twist, a trackpad rotation and a right-drag turn the bearing.
+  /// Whether a twist, a trackpad rotation and a right-drag change the
+  /// bearing.
   final bool rotate;
 
   /// Whether two fingers moving up or down together and a right-drag change
   /// the pitch.
   final bool pitch;
 
-  /// Whether a release that is fast enough glides on.
+  /// Whether the camera glides after a release that is fast enough: it keeps
+  /// moving and slows to a stop.
   final bool glides;
 
   /// Whether a double tap zooms in by a level. While it is on, `onTap` waits
-  /// until a second tap is ruled out.
+  /// until no second tap can make a double tap with the tap: at most
+  /// `kDoubleTapTimeout`.
   final bool doubleTapZoom;
 
   /// Whether a two-finger tap zooms out by a level.
   final bool twoFingerTapZoom;
 
   /// Whether a bearing within 7 degrees of north when a gesture ends eases
-  /// to north, and whether a twist or a drag turns the map more slowly within 12 degrees
-  /// of north.
+  /// to north, and whether a twist or a drag rotates the map more slowly
+  /// within 12 degrees of north.
   final bool snapToNorth;
 
   /// Whether the arrow keys, `+` and `-` move the camera while the map has

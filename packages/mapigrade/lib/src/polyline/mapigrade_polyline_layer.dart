@@ -15,19 +15,18 @@ const polylineBackgroundPointThreshold = 20000;
 /// Polylines that the map of the map widget, such as `MapigradeMap`, above it
 /// draws among the style's own layers.
 ///
-/// Place it in the `children` of a map widget, such as `MapigradeMap`, at
-/// any depth below a child. It draws nothing in Flutter. The map draws the
+/// Place it in the `children` of a map widget, such as `MapigradeMap`, at any
+/// depth below a child. It draws nothing in Flutter. The map draws the
 /// polylines in its frames, so they are exactly where the frame draws their
 /// coordinates and below every Flutter child of that widget, whatever the
-/// polyline layer's position in `children`. [placement] sets where they go
-/// among the style's layers. Polyline layers with the same placement are drawn
-/// in the order of `children`: a later one is drawn above an earlier one.
+/// polyline layer's position in `children`. [placement] sets where they are
+/// placed among the style's layers. Polyline layers with the same placement are
+/// drawn in the order of `children`: a later one is drawn above an earlier one.
 ///
 /// A polyline layer that isn't below a map widget throws a [StateError] when it
-/// is inserted into the tree.
-/// While the map doesn't exist or couldn't be created, the polyline layer does
-/// nothing; when the map is created, it draws the polylines that the layer has
-/// then.
+/// is inserted into the tree. While the map doesn't exist or couldn't be
+/// created, the polyline layer does nothing; when the map is created, it draws
+/// the polylines that the layer has then.
 ///
 /// The map doesn't hit test polylines. Translucent polylines that overlap
 /// are darker where they overlap, because MapLibre blends each polyline with
@@ -59,7 +58,7 @@ final class MapigradePolylineLayer extends StatefulWidget {
   /// earlier one in the same layer.
   final List<MapigradePolyline> polylines;
 
-  /// Where the polylines go among the style's layers.
+  /// Where the polylines are placed among the style's layers.
   final OverlayPlacement placement;
 
   @override

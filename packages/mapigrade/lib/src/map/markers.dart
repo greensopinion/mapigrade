@@ -71,9 +71,9 @@ final class MapigradeMarker {
   final double altitude;
 }
 
-/// Places [markers] at their coordinates in every frame that the
-/// `MapigradeMap` above it displays (design D242), without rebuilding their
-/// children. Place it among the map's `children`.
+/// Places [markers] at their coordinates in every frame that the `MapigradeMap`
+/// above it displays, without rebuilding their children. Place it among the
+/// map's `children`.
 ///
 /// Markers farther from the camera are drawn behind nearer ones, and markers
 /// at the same distance in list order, later above. Each marker is drawn

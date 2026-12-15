@@ -11,13 +11,13 @@ import 'mapigrade_camera_controller.dart';
 
 /// The frame that a `MapigradeMap` displays in the current Flutter frame:
 /// its camera, its logical size, and conversions between coordinates and
-/// logical positions relative to the map's top-left corner (design D241).
+/// logical positions relative to the map's top-left corner.
 ///
 /// The conversions use the projection that the frame drew the map with, so
 /// they agree with the displayed frame, its pitch, terrain and [globe]
-/// included, and don't wait for the map to render. Read it with [MapigradeFrame.of] in a
-/// descendant of the map; that
-/// descendant is rebuilt when the displayed frame changes.
+/// included, and don't wait for the map to render. Read it with
+/// [MapigradeFrame.of] in a descendant of the map; that descendant is rebuilt
+/// when the displayed frame changes.
 @immutable
 final class MapigradeFrame {
   const MapigradeFrame._(
@@ -83,7 +83,8 @@ final class MapigradeFrame {
   /// [altitude] meters above the drawn ground, terrain included, or null when
   /// the coordinate is behind the camera. Of the copies of the world, the one
   /// nearest the camera's center is used. On a [globe], null when [altitude]
-  /// isn't 0 or the globe hides the coordinate from the camera.
+  /// isn't 0 or the coordinate is on the side of the globe that faces away
+  /// from the camera.
   Offset? project(LatLng coordinate, {double altitude = 0}) {
     // The matrix is Mercator on a globe (design D435 of globe-markers).
     if (globe) {

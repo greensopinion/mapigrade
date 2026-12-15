@@ -154,13 +154,14 @@ final class GeoBounds {
 /// The limits of a `MapigradeMap`'s camera.
 ///
 /// Camera commands and the initial camera stay within them. A gesture can move
-/// the camera a little past the zoom, pitch and bounds limits, against an
-/// increasing resistance, and the camera returns to the limit when the gesture
-/// ends. Meanwhile `MapigradeCameraController` reports the camera past the
-/// limit, with a negative pitch when a gesture tilts past a [minPitch] of 0.
-/// Clamp the reported values where your code needs them within the limits.
+/// the camera a little past the zoom, pitch and bounds limits, by less per
+/// input the farther the camera is past them, and the camera returns to the
+/// limit when the gesture ends. Meanwhile `MapigradeCameraController` reports
+/// the camera past the limit, with a negative pitch when a gesture tilts past a
+/// [minPitch] of 0. Clamp the reported values where your code needs them within
+/// the limits.
 ///
-/// An equal minimum and maximum don't hold the camera still during a gesture.
+/// An equal minimum and maximum don't keep the camera still during a gesture.
 /// For a fixed zoom or pitch, also turn the gesture off with
 /// `MapigradeGestures`.
 @immutable

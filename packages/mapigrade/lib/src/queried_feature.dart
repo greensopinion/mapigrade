@@ -1,5 +1,5 @@
-/// A feature that the map renders where a query of a `MapigradeController`
-/// looked.
+/// A feature that the map renders in the area of a query of a
+/// `MapigradeController`.
 final class QueriedFeature {
   /// A feature with the given values, for example to test code that handles
   /// query results.

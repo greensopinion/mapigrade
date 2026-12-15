@@ -65,10 +65,10 @@ final class MapigradeController {
   /// side `2 * radius` centered on [point], aligned with the screen axes.
   ///
   /// [point] is a logical position relative to the top-left corner of the
-  /// map widget. The query looks where the map frame on screen draws the
-  /// features, also while the camera moves. Labels and icons are an exception: MapLibre matches them
-  /// where it placed them last, which can be behind the displayed frame while
-  /// the camera moves.
+  /// map widget. The query matches features where the map frame on screen
+  /// draws them, also while the camera moves. Labels and icons are an
+  /// exception: MapLibre matches them where it placed them last, which can be
+  /// in an earlier frame than the displayed one while the camera moves.
   ///
   /// With [layerIds], only features drawn by those style layers are returned;
   /// IDs that the style doesn't contain are ignored. [filter] is a MapLibre
@@ -83,9 +83,8 @@ final class MapigradeController {
   /// `fill-extrusion` layers are an exception: among themselves they come
   /// nearest the camera first, and each comes after the features of the
   /// layers above its own layer. Queries complete in the order they were
-  /// called. With a negative [radius], or a
-  /// [filter] that isn't a JSON value, the `Future` completes with an
-  /// [ArgumentError].
+  /// called. With a negative [radius], or a [filter] that isn't a JSON value,
+  /// the `Future` completes with an [ArgumentError].
   Future<List<QueriedFeature>> queryRenderedFeatures(
     Offset point, {
     double radius = 8,
@@ -103,10 +102,10 @@ final class MapigradeController {
   }
 
   /// The features that the displayed map frame draws in [rect], given in the
-  /// coordinates of [queryRenderedFeatures]. A rectangle that extends past
-  /// the viewport is clipped to it; one entirely outside it returns no
-  /// features. See [queryRenderedFeatures] for [layerIds], [filter], the
-  /// result and the errors.
+  /// coordinates of [queryRenderedFeatures]. A rectangle that extends past the
+  /// viewport is clipped to it; a query of one entirely outside it completes
+  /// with no features. See [queryRenderedFeatures] for [layerIds], [filter],
+  /// the result and the errors.
   Future<List<QueriedFeature>> queryRenderedFeaturesInRect(
     Rect rect, {
     List<String>? layerIds,
@@ -126,8 +125,8 @@ final class MapigradeController {
   /// The feature is selected by [sourceId], [sourceLayerId] for a source with
   /// layers, and [id], as a [QueriedFeature] gives them. [id] is an `int`, a
   /// `double` with an integral value, or a `String`. A feature without an ID
-  /// can't take state; the source's `promoteId` in the style gives features
-  /// IDs from one of their properties.
+  /// can't have feature state; the source's `promoteId` in the style gives
+  /// features IDs from one of their properties.
   ///
   /// Feature state belongs to the map, not to its style: when the map is
   /// given a different style, the state is kept and applies to the
@@ -137,9 +136,9 @@ final class MapigradeController {
   /// Returns without waiting for the map. A later displayed map frame shows
   /// the change, and a later query returns it. Calls to this method and to
   /// [removeFeatureState] take effect in the order they were made, also when
-  /// several reach the map before the same frame. Throws an [ArgumentError] for
-  /// an empty [sourceId], an [id] that is null or not as above, or a [state]
-  /// that isn't encodable as JSON.
+  /// several reach the map before the same frame. Throws an [ArgumentError]
+  /// for an empty [sourceId], an [id] that is null or not as above, or a
+  /// [state] that isn't encodable as JSON.
   void setFeatureState({
     required String sourceId,
     String? sourceLayerId,
@@ -371,7 +370,7 @@ final class MapigradeStyle {
   final MapigradeController _controller;
 
   /// Sets the [root property](https://maplibre.org/maplibre-style-spec/root/)
-  /// [name] to [value]. The properties that change are `light`, `sky`,
+  /// [name] to [value]. The properties that can be set are `light`, `sky`,
   /// `terrain`, `projection`, `transition` and `state`, and extension members
   /// named `<namespace>:<name>`. Setting `state` sets every global-state
   /// property to its new default. A null [value] resets the property to its
@@ -408,10 +407,10 @@ final class MapigradeStyle {
   /// Sets the property [name] of the style layer [layerId] to [value]. [name]
   /// is one of the layer's layout or paint properties, `filter`, `minzoom`,
   /// `maxzoom`, `source` or `source-layer`, or an extension member named
-  /// `<namespace>:<name>`. A null [value] resets the property to the default
-  /// of the style specification, not to the value that the style document
-  /// sets: a null `fill-color` draws black. `source` and `source-layer` can't
-  /// be reset.
+  /// `<namespace>:<name>`. A null [value] resets the property to the default of
+  /// the style specification, not to the value that the style document sets:
+  /// with a null `fill-color`, the map draws the fill black. `source` and
+  /// `source-layer` can't be reset.
   ///
   /// Fails with [MapigradeStyleFailure.notFound] when the loaded style has no
   /// layer [layerId], and with [MapigradeStyleFailure.invalidValue] for a

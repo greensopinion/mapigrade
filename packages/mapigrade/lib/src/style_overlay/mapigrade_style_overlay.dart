@@ -85,8 +85,8 @@ MapigradeStyleOverlay styleOverlayWithReservedIds({
 ///
 /// Rebuild the style overlay to change it. The map gets only what changed:
 ///
-/// - A GeoJSON source whose data isn't the identical object gets the new
-///   data, and its layers keep drawing. Data that is changed in place isn't
+/// - A GeoJSON source whose data isn't the identical object gets the new data,
+///   and the map keeps drawing its layers. Data that is changed in place isn't
 ///   sent: pass a new object.
 /// - A source whose options or JSON changed is replaced.
 /// - A layer whose `paint`, `layout`, `filter`, `minzoom` or `maxzoom`
@@ -94,7 +94,8 @@ MapigradeStyleOverlay styleOverlayWithReservedIds({
 ///   that the layer no longer has is reset to the default of the style
 ///   specification.
 /// - A layer with any other change, such as its `type` or `source`, is
-///   replaced, and layers are added, removed and reordered as [layers] says.
+///   replaced, and layers are added, removed and reordered to match
+///   [layers].
 /// - An image is replaced once its new image has loaded.
 ///
 /// A rebuild with equal arguments sends nothing.
@@ -195,7 +196,7 @@ final class MapigradeStyleOverlay extends StatefulWidget {
   /// widget reports a [MapigradeLoadException] that names its ID.
   final Map<String, OverlayStyleImage> images;
 
-  /// Where the layers go among the style's layers. Style overlays and
+  /// Where the layers are placed among the style's layers. Style overlays and
   /// polyline layers with the same placement are drawn in the order of the
   /// map widget's `children`: a later one is drawn above an earlier one.
   /// When the style has no layer with the ID of an
