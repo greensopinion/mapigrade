@@ -19,7 +19,7 @@
 ## 4. `release.sh prepare`
 
 - [x] 4.1 Write `scripts/release_plan.py`: the version from the pubspec version and the options (D544), the CHANGELOG step with the "No changes" entry (D546), and the list of BREAKING entries under `## Unreleased` (D545). Write `scripts/release_plan_test.py` with the scenarios of "Release preparation", "Release version" and "Breaking change confirmation" in `package-release`, and verify that `python3 scripts/release_plan_test.py` passes.
-- [ ] 4.2 Run `scripts/release_plan_test.py` in the `Tests` workflow, next to the checks of the device tests' scripts. Verify that the job runs it on the PR, and that it fails when a test is changed to fail.
+- [x] 4.2 Run `scripts/release_plan_test.py` in the `Tests` workflow, next to the checks of the device tests' scripts. Verify that the job runs it on the PR, and that it fails when a test is changed to fail.
 - [x] 4.3 Write `scripts/release.sh prepare [--minor] [--prerelease]`: check that `origin/main` has entries under `## Unreleased` and that no release PR is open; ask for confirmation of BREAKING entries, and fail without a terminal; then make the branch, run `set_version.sh`, apply the CHANGELOG step, run `version_test.dart`, commit `release <version>`, push and open the PR. Verify with `shellcheck`, and with a run against a scratch clone whose `origin` is a local bare repository, with `gh` replaced by a stub that records its arguments. The run must make a branch with one commit, write the right pubspecs and CHANGELOG headings, and stop at the BREAKING question.
 
 ## 5. `release.sh publish`
@@ -28,8 +28,8 @@
 
 ## 6. Publish workflow
 
-- [ ] 6.1 Write `.github/workflows/publish.yml` (D547-D549). Start it on `v*` tags, and with `workflow_dispatch` for a run without uploads. Check that the tag matches both pubspecs. For `mapigrade`: fetch the browser modules, check the archive's `assets/web/webgpu/` and `assets/web/webgl/`, run the dry run with no warnings and pana with full points, skip when pub.dev lists the version, and publish in environment `pub.dev`. Then wait for pub.dev's listing, do the same for `flutter_mapigrade`, and check the platform tags. Verify with a run in check mode on the PR's branch that every check before the uploads passes and that nothing is uploaded. GitHub runs `workflow_dispatch` only for a workflow on the default branch, so use a temporary `pull_request` trigger, and remove it before merging.
-- [ ] 6.2 Verify that the workflow fails as `package-release` requires: a run with a tag version that differs from the pubspecs fails before any upload, and a run with the browser modules removed after the fetch fails on the archive check. Use temporary steps with the temporary trigger of 6.1 for both, and remove them before merging.
+- [x] 6.1 Write `.github/workflows/publish.yml` (D547-D549). Start it on `v*` tags, and with `workflow_dispatch` for a run without uploads. Check that the tag matches both pubspecs. For `mapigrade`: fetch the browser modules, check the archive's `assets/web/webgpu/` and `assets/web/webgl/`, run the dry run with no warnings and pana with full points, skip when pub.dev lists the version, and publish in environment `pub.dev`. Then wait for pub.dev's listing, do the same for `flutter_mapigrade`, and check the platform tags. Verify with a run in check mode on the PR's branch that every check before the uploads passes and that nothing is uploaded. GitHub runs `workflow_dispatch` only for a workflow on the default branch, so use a temporary `pull_request` trigger, and remove it before merging.
+- [x] 6.2 Verify that the workflow fails as `package-release` requires: a run with a tag version that differs from the pubspecs fails before any upload, and a run with the browser modules removed after the fetch fails on the archive check. Use temporary steps with the temporary trigger of 6.1 for both, and remove them before merging.
 
 ## 7. Runbook
 
