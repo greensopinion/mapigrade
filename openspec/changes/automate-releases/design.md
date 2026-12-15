@@ -41,7 +41,7 @@ Alternatives:
 
 The maintainer's command pushes one tag, `v<version>`, and both packages use the tag pattern `v{{version}}`. One workflow run uploads both packages in order, and `deploy-demo.yml` keeps starting on `v*` tags.
 
-pub.dev's documentation advises a separate tag pattern per package, but doesn't say that it rejects two packages with the same pattern. If the one-time setup shows that it does, `flutter_mapigrade` uses `flutter_mapigrade-v{{version}}`. `publish` then pushes both tags, and a second workflow, started by the second tag, waits until pub.dev lists `mapigrade` at the version.
+pub.dev's documentation advises a separate tag pattern per package. On 2026-12-15 pub.dev accepted `v{{version}}` for both packages.
 
 ### D542: Environment `pub.dev` without reviewers
 
@@ -128,16 +128,15 @@ It drops the "Before the release" checks, the clean clones, the manual pana, the
 
 - [pana loses points for a reason outside the packages, such as a dependency's new major version] → The workflow fails before the upload. The maintainer updates the dependency on `main` and releases the next version, or relaxes D547 in a change.
 - [`mapigrade` is published and `flutter_mapigrade` fails] → Until the rerun, pub.dev has a `mapigrade` that no `flutter_mapigrade` accepts. Existing applications keep resolving the previous pair, because `flutter_mapigrade` allows exactly one `mapigrade` version. D548 lets the rerun complete the release.
-- [pub.dev rejects the shared tag pattern] → The setup shows this before the first release, and D541 describes the fallback.
 - [The maintainer's `gh` session lacks a scope or is signed out] → `publish` fails before the merge, and nothing changes.
 - [A release depends on CI checks that someone can turn off] → The ruleset requires no checks. `publish` reads the checks of the PR's commit instead.
 
 ## Migration Plan
 
 1. The maintainer does the one-time setup: immutable releases; the environment `pub.dev`; automated publishing for both packages with tag pattern `v{{version}}` and environment `pub.dev`.
-2. The script and workflow are merged with this change. The next release uses them, and the first run shows whether D541 holds.
+2. The script and workflow are merged with this change. The next release uses them.
 3. Rollback: publish by hand from a clean clone of the tagged commit with `flutter pub publish`, which still works, since the maintainer's account stays an uploader.
 
 ## Open Questions
 
-- Does pub.dev accept `v{{version}}` for both packages (D541)? The one-time setup answers it, and the fallback changes only the workflow file and the tags that `publish` pushes.
+None.
