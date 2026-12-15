@@ -1,3 +1,7 @@
+## Unreleased
+
+- Clarified the API documentation.
+
 ## 1.0.3
 
 - On web, PMTiles files load only from a server that supports HTTP range requests. On Android, iOS and macOS, this applies to PMTiles files that the map loads over HTTP. The development server of `flutter run` doesn't support range requests, so it can fail to load PMTiles assets.
