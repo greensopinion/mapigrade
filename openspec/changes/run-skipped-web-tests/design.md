@@ -70,7 +70,7 @@ The helper also writes the counts to `binding.reportData`. `test_driver/integrat
 
 In this order:
 
-1. Make the test run on web, when only its setup needs `dart:io`: use `onAndroid`, `onIOS` and `onMacOS` from `web_skips.dart` instead of `Platform`, and an asset or a `data:` URL instead of a file or a server.
+1. Make the test run on web, when only its setup needs `dart:io`: use `onAndroid`, `onIOS` and `onMacOS` from `web_skips.dart` instead of `Platform`, and an asset instead of a file or a server. A `data:` URL isn't an option: in Chrome, every tile of a raster overlay source with a `data:` URL failed to load, and mapigrade documents only `https://` and `asset://` URLs.
 2. When the test captures pixels to prove that something is drawn, query the rendered features instead on web, if that proves the same.
 3. Otherwise skip the test with `skipOnWeb` and one of its reasons.
 
@@ -88,4 +88,4 @@ A test that fails for a reason other than those of D534 is analyzed before it is
 
 ## Open Questions
 
-- Why the test of the opaque page in `mapigrade_map` reads a black pixel, and whether this is more than a missing capture of the canvas (task 3.1).
+- Why the test of the opaque page in `mapigrade_map` reads a black pixel, and whether this is more than a missing capture of the canvas (task 3.1). Answered on 2026-12-14: the pixel is `[0, 0, 0, 0]`, transparent. The `RepaintBoundary` contains only the map, so its capture has no map pixels on web, and the test's `pixelAt` drops the alpha. The test now checks the kept frame only off web, and the sleep and the latest camera everywhere.

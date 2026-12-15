@@ -150,14 +150,21 @@ void main() {
   // overlay GeoJSON data changes" (add-style-overlay change).
   testWidgets('a style overlay with an attributed raster source adds its '
       'attribution, and new GeoJSON data notifies nobody', (tester) async {
-    // Answers every tile request with 404, which MapLibre takes as a tile
-    // without content.
-    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-    addTearDown(() => server.close(force: true));
-    server.listen((request) {
-      request.response.statusCode = HttpStatus.notFound;
-      request.response.close().ignore();
-    });
+    final String tiles;
+    if (kIsWeb) {
+      // The map on web can't read data: URLs.
+      tiles = 'asset://assets/transparent_tile.png';
+    } else {
+      // Answers every tile request with 404, which MapLibre takes as a tile
+      // without content.
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      server.listen((request) {
+        request.response.statusCode = HttpStatus.notFound;
+        request.response.close().ignore();
+      });
+      tiles = 'http://127.0.0.1:${server.port}/{z}/{x}/{y}.png';
+    }
     const radar = MapigradeAttribution('© Example Radar');
     final controller = MapigradeController();
     final errors = <MapigradeException>[];
@@ -183,7 +190,7 @@ void main() {
       sources: {
         'radar': OverlaySource.json({
           'type': 'raster',
-          'tiles': ['http://127.0.0.1:${server.port}/{z}/{x}/{y}.png'],
+          'tiles': [tiles],
           'tileSize': 256,
           'attribution': '&copy; Example Radar',
         }),

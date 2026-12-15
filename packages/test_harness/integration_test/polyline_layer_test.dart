@@ -33,6 +33,7 @@ import 'package:latlong2/latlong.dart';
 
 import 'map_events.dart';
 import 'test_counts.dart';
+import 'web_skips.dart';
 
 // Narrower than every phone screen, so that the map has this size there too.
 const _size = Size(360, 280);
@@ -283,6 +284,44 @@ Future<void> _rebuild(
     flutterMapChildren: flutterMapChildren,
   ),
 );
+
+/// The sources of the features that [map] draws in the square of [half]
+/// logical pixels around [center], topmost first, each once; `polyline` for
+/// the sources of polyline layers.
+Future<List<String>> _sourcesAt(_Map map, Offset center, double half) async {
+  final features = await map.texture!.queryRenderedFeatures(
+    _worldSquare(map, center, half),
+  );
+  final sources = <String>[];
+  for (final f in features) {
+    final source = f['source']! as String;
+    final name = source.startsWith('mapigrade-polyline-') ? 'polyline' : source;
+    if (!sources.contains(name)) sources.add(name);
+  }
+  return sources;
+}
+
+/// Pumps until the road name is drawn above the polyline and the polyline
+/// above the road, at the road name, from a query: on web a capture has no
+/// map pixels.
+Future<void> _untilPolylineBetweenRoadAndName(
+  WidgetTester tester,
+  _Map map,
+) async {
+  var sources = <String>[];
+  bool inOrder() {
+    final order = [
+      for (final s in sources)
+        if (const ['road_name', 'polyline', 'road'].contains(s)) s,
+    ];
+    return listEquals(order, const ['road_name', 'polyline', 'road']);
+  }
+
+  await _until(tester, () async {
+    sources = await _sourcesAt(map, const Offset(180, 140), 20);
+    return inOrder();
+  }, 'road_name, polyline, road at the road name; last: $sources');
+}
 
 /// The corners, in normalized Web Mercator coordinates, of the square of
 /// [half] logical pixels around the logical position [center] of [map].
@@ -545,7 +584,7 @@ Future<List<_Sample<T>>> _record<T>(
 /// Whether this is the Android emulator, which renders with a software GPU
 /// and so draws only a few frames per second.
 Future<bool> _isAndroidEmulator() async {
-  if (!Platform.isAndroid) return false;
+  if (!onAndroid) return false;
   for (final property in ['ro.kernel.qemu', 'ro.boot.qemu']) {
     final result = await Process.run('getprop', [property]);
     if ('${result.stdout}'.trim() == '1') return true;
@@ -576,6 +615,7 @@ void main() {
 
   group('the test style', () {
     testWidgets('renders its layers and labels', (tester) async {
+      if (skipOnWeb(mapPixels)) return;
       final map = await _show(tester, style: StyleSource.json(_lightStyle));
       await _eventually(
         tester,
@@ -616,6 +656,7 @@ void main() {
 
   group('Polyline layer in the children of the map layer', () {
     testWidgets('Route drawn by the map', (tester) async {
+      if (skipOnWeb(mapPixels)) return;
       final points = [
         const Offset(40, 60),
         const Offset(320, 60),
@@ -656,6 +697,7 @@ void main() {
     testWidgets('Route drawn again after a sleep, without a style load', (
       tester,
     ) async {
+      if (skipOnWeb(nativeHooks)) return;
       addTearDown(() => setAsleepForTesting(false));
       // The first frame after the wake draws the route however long its
       // layout takes on the device.
@@ -695,6 +737,7 @@ void main() {
     // Spec map-texture, "Complete frames after a wake", scenario "Feature
     // query right after the wake".
     testWidgets('Route found by a query right after the wake', (tester) async {
+      if (skipOnWeb(nativeHooks)) return;
       addTearDown(() => setAsleepForTesting(false));
       setWakeFullFrameTimeoutForTesting(const Duration(seconds: 30));
       addTearDown(() => setWakeFullFrameTimeoutForTesting(null));
@@ -720,6 +763,7 @@ void main() {
     });
 
     testWidgets('Polyline layer inside another widget', (tester) async {
+      if (skipOnWeb(mapPixels)) return;
       final notifier = ValueNotifier<int>(0);
       addTearDown(notifier.dispose);
       final map = await _show(
@@ -759,6 +803,7 @@ void main() {
     });
 
     testWidgets('Polylines given before the map exists', (tester) async {
+      if (skipOnWeb(mapPixels)) return;
       final map = _Map();
       await tester.pumpWidget(
         _app(
@@ -782,6 +827,7 @@ void main() {
 
   group('How a polyline is drawn', () {
     testWidgets('Translucent line with a border', (tester) async {
+      if (skipOnWeb(mapPixels)) return;
       const color = Color(0x800000FF);
       final map = await _show(
         tester,
@@ -835,6 +881,7 @@ void main() {
 
     {
       testWidgets('Width in meters', (tester) async {
+        if (skipOnWeb(mapPixels)) return;
         const latitude = 45.0;
         double expectedWidth(double zoom) =>
             100 *
@@ -892,6 +939,7 @@ void main() {
     }
 
     testWidgets('Dashes scale with the width', (tester) async {
+      if (skipOnWeb(mapPixels)) return;
       // East of the bridge, 19 periods of 12 px and a last dash; x = 180 is
       // a tile boundary, where MapLibre starts the pattern again.
       const x0 = 120.0, x1 = 356.0, tileBoundary = 180.0;
@@ -959,6 +1007,7 @@ void main() {
     });
 
     testWidgets('Gradient along a curved line', (tester) async {
+      if (skipOnWeb(mapPixels)) return;
       final map = await _show(
         tester,
         style: StyleSource.json(_lightStyle),
@@ -1019,6 +1068,7 @@ void main() {
     });
 
     testWidgets('Line across the antimeridian', (tester) async {
+      if (skipOnWeb(mapPixels)) return;
       final map = await _show(
         tester,
         style: StyleSource.json(_lightStyle),
@@ -1070,6 +1120,7 @@ void main() {
 
   group('Draw order of polylines', () {
     testWidgets('Later polyline above', (tester) async {
+      if (skipOnWeb(mapPixels)) return;
       final map = await _show(
         tester,
         style: StyleSource.json(_lightStyle),
@@ -1087,6 +1138,7 @@ void main() {
     });
 
     testWidgets('Borders in a run', (tester) async {
+      if (skipOnWeb(mapPixels)) return;
       final map = await _show(
         tester,
         style: StyleSource.json(_lightStyle),
@@ -1152,6 +1204,7 @@ void main() {
     testWidgets('Crossings on tile boundaries follow the list order', (
       tester,
     ) async {
+      if (skipOnWeb(mapPixels)) return;
       // Tile boundaries of the GeoJSON tiles at the map's zoom run through
       // the center of the map: x = 180 and y = 140.
       final crossings = [
@@ -1198,6 +1251,7 @@ void main() {
     testWidgets('Crossing at the corner of four tiles follows the list order', (
       tester,
     ) async {
+      if (skipOnWeb(mapPixels)) return;
       final map = await _show(
         tester,
         style: StyleSource.json(_lightStyle),
@@ -1222,6 +1276,19 @@ void main() {
 
   group('Placement among the style\'s layers', () {
     testWidgets('Route below labels', (tester) async {
+      if (kIsWeb) {
+        final map = await _show(tester, style: StyleSource.json(_lightStyle));
+        await _rebuild(
+          tester,
+          map,
+          style: StyleSource.json(_lightStyle),
+          children: [
+            _polylines([_horizontal(140, width: 12)]),
+          ],
+        );
+        await _untilPolylineBetweenRoadAndName(tester, map);
+        return;
+      }
       final (map, labels) = await _showWithLabels(tester, _lightStyle, [
         _polylines([_horizontal(140, width: 12)]),
       ]);
@@ -1244,6 +1311,7 @@ void main() {
     testWidgets('Style with symbol layers between other layers', (
       tester,
     ) async {
+      if (skipOnWeb(mapPixels)) return;
       final (map, labels) = await _showWithLabels(tester, _lightStyle, [
         _polylines([_horizontal(140, width: 12), _horizontal(215, width: 12)]),
       ]);
@@ -1271,6 +1339,7 @@ void main() {
     });
 
     testWidgets('Style with 3D buildings', (tester) async {
+      if (skipOnWeb(mapPixels)) return;
       final lines = [_horizontal(119, width: 12), _horizontal(275, width: 12)];
       final map = await _show(
         tester,
@@ -1305,6 +1374,7 @@ void main() {
     });
 
     testWidgets('Below a named layer', (tester) async {
+      if (skipOnWeb(mapPixels)) return;
       final map = await _show(
         tester,
         style: StyleSource.json(_lightStyle),
@@ -1327,6 +1397,7 @@ void main() {
     testWidgets('A different placement is drawn at the new placement', (
       tester,
     ) async {
+      if (skipOnWeb(mapPixels)) return;
       final line = [_vertical(300)];
       final map = await _show(
         tester,
@@ -1379,6 +1450,7 @@ void main() {
     });
 
     testWidgets('Named layer missing', (tester) async {
+      if (skipOnWeb(mapPixels)) return;
       final (map, labels) = await _showWithLabels(tester, _lightStyle, [
         _polylines([
           _horizontal(140, width: 12),
@@ -1413,6 +1485,7 @@ void main() {
     });
 
     testWidgets('Above everything', (tester) async {
+      if (skipOnWeb(mapPixels)) return;
       final (map, labels) = await _showWithLabels(tester, _lightStyle, [
         _polylines([
           _horizontal(140, width: 12),
@@ -1442,6 +1515,7 @@ void main() {
 
   group('Order of several polyline layers', () {
     testWidgets('Two polyline layers', (tester) async {
+      if (skipOnWeb(mapPixels)) return;
       final map = await _show(
         tester,
         style: StyleSource.json(_lightStyle),
@@ -1463,6 +1537,7 @@ void main() {
     testWidgets('Child inserted before an existing polyline layer', (
       tester,
     ) async {
+      if (skipOnWeb(mapPixels)) return;
       const blueKey = ValueKey('blue');
       final blue = _crossing(150, 200, _blue, _blue).skip(1).toList();
       final map = await _show(
@@ -1500,6 +1575,7 @@ void main() {
     testWidgets('The order follows children when they are reordered', (
       tester,
     ) async {
+      if (skipOnWeb(mapPixels)) return;
       const redKey = ValueKey('red');
       const blueKey = ValueKey('blue');
       final red = _crossing(150, 200, _red, _red).take(1).toList();
@@ -1532,6 +1608,7 @@ void main() {
     testWidgets(
       'Polyline layers below one child are drawn in insertion order',
       (tester) async {
+        if (skipOnWeb(mapPixels)) return;
         final red = _crossing(150, 200, _red, _red).take(1).toList();
         final blue = _crossing(150, 200, _blue, _blue).skip(1).toList();
         Widget stack(List<Widget> layers) => Stack(children: layers);
@@ -1568,6 +1645,7 @@ void main() {
 
   group('Polyline updates', () {
     testWidgets('Polyline points changed', (tester) async {
+      if (skipOnWeb(mapPixels)) return;
       final points = [const Offset(40, 190), const Offset(200, 190)];
       final map = await _show(
         tester,
@@ -1604,6 +1682,7 @@ void main() {
     testWidgets('A polyline that is no longer in the list is not drawn', (
       tester,
     ) async {
+      if (skipOnWeb(mapPixels)) return;
       final map = await _show(
         tester,
         style: StyleSource.json(_lightStyle),
@@ -1638,6 +1717,7 @@ void main() {
     });
 
     testWidgets('Rebuild with an equal list', (tester) async {
+      if (skipOnWeb(mapPixels)) return;
       final map = await _show(
         tester,
         style: StyleSource.json(_lightStyle),
@@ -1660,6 +1740,7 @@ void main() {
     });
 
     testWidgets('Polyline layer removed', (tester) async {
+      if (skipOnWeb(mapPixels)) return;
       final map = await _show(
         tester,
         style: StyleSource.json(_lightStyle),
@@ -1696,6 +1777,7 @@ void main() {
 
   group('Map polylines below Flutter children', () {
     testWidgets('a marker is drawn above the polyline', (tester) async {
+      if (skipOnWeb(mapPixels)) return;
       const markerColor = Color(0xFF008000);
       final map = await _show(
         tester,
@@ -1735,6 +1817,7 @@ void main() {
     testWidgets('the polyline is where the displayed frame draws it', (
       tester,
     ) async {
+      if (skipOnWeb(mapPixels)) return;
       final emulator = await _isAndroidEmulator();
       final map = await _show(
         tester,
@@ -1824,6 +1907,30 @@ void main() {
                 style == _lightStyle ? _lightStyleUrl : _darkStyleUrl,
               )
             : StyleSource.json(style);
+        if (kIsWeb) {
+          final map = await _show(tester, style: source(_lightStyle));
+          for (var i = 0; i < 5; i++) {
+            final loaded = map.stylesLoaded;
+            await _rebuild(
+              tester,
+              map,
+              style: source(i.isOdd ? _darkStyle : _lightStyle),
+              children: [
+                _polylines([_horizontal(140, width: 12)]),
+              ],
+            );
+            if (i > 0) {
+              await _until(
+                tester,
+                () => map.stylesLoaded > loaded,
+                'the style to load',
+              );
+            }
+            await _untilPolylineBetweenRoadAndName(tester, map);
+          }
+          expect(map.errors, isEmpty);
+          return;
+        }
         final map = await _show(tester, style: source(_lightStyle));
         final baseline = await _eventually(
           tester,

@@ -1,16 +1,10 @@
 // The style of the style property tests (task 3.1 of the add-style-properties
-// change). The GeoJSON sources are inline and the DEM tile is a file that
-// writeFlatDemTile writes, or a data URL on web, so the map renders without network access. All
-// features are near the equator and the prime meridian.
-import 'dart:async';
+// change). The GeoJSON sources are inline and the DEM tile is an asset, so
+// the map renders without network access. All features are near the equator
+// and the prime meridian.
 import 'dart:convert';
-import 'dart:typed_data';
-import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:latlong2/latlong.dart';
-
-import 'process.dart';
 
 /// A point in the fill layer `water`.
 const waterPoint = LatLng(0, -0.03);
@@ -61,34 +55,9 @@ Map<String, Object?> _road(double longitude, String roadClass) => {
   },
 };
 
-/// Writes a DEM tile 0/0/0 in terrarium encoding, flat at 0 m, once, and
-/// returns the tile URL template of a source whose only zoom level is 0.
-Future<String> writeFlatDemTile() async {
-  const size = 256;
-  final pixels = Uint8List(size * size * 4);
-  for (var o = 0; o < pixels.length; o += 4) {
-    // Terrarium: elevation = r * 256 + g + b / 256 - 32768.
-    pixels[o] = 128;
-    pixels[o + 3] = 255;
-  }
-  final completer = Completer<ui.Image>();
-  ui.decodeImageFromPixels(
-    pixels,
-    size,
-    size,
-    ui.PixelFormat.rgba8888,
-    completer.complete,
-  );
-  final png = (await (await completer.future).toByteData(
-    format: ui.ImageByteFormat.png,
-  ))!.buffer.asUint8List();
-  // The browser fetches a data URL for every tile; the template has no
-  // placeholders to fill.
-  if (kIsWeb) return 'data:image/png;base64,${base64Encode(png)}';
-  const path = 'mapigrade-style-properties-dem';
-  final directory = await writeTemporaryFileOnce('$path/0/0/0.png', png);
-  return '$directory$path/{z}/{x}/{y}.png';
-}
+/// The tile URL template of a DEM source in terrarium encoding, flat at
+/// 0 m, whose only zoom level is 0. tool/make_dem_tiles.py writes the tile.
+const flatDemTiles = 'asset://assets/flat_dem.png';
 
 /// The style, with the `raster-dem` source `dem` at [demTiles] and terrain
 /// from it. [background] changes the background color, so that two styles

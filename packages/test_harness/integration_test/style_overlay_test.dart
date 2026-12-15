@@ -14,6 +14,7 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -22,6 +23,7 @@ import 'package:mapigrade/src/testing.dart';
 
 import 'map_events.dart';
 import 'test_counts.dart';
+import 'web_skips.dart';
 
 // Narrower than every phone screen, so that the map has this size there too.
 const _size = Size(360, 400);
@@ -190,6 +192,14 @@ Future<void> _until(
     if (DateTime.now().isAfter(deadline)) failTimedOut(what);
     await tester.pump(const Duration(milliseconds: 20));
   }
+}
+
+/// Whether a query at [at] finds a feature of the source [source]. On web,
+/// where a capture has no map pixels, the tests check with it what the map
+/// draws.
+Future<bool> _drawsSource(_Map map, Offset at, String source) async {
+  final features = await map.controller.queryRenderedFeatures(at, radius: 2);
+  return features.any((f) => f.sourceId == source);
 }
 
 /// Shows a map with [style] and [children], which are built before the map
@@ -436,18 +446,26 @@ void main() {
           ),
         ],
       );
-      // A circle of radius 10 whose center is within 1 logical pixel of
-      // (120, 150).
-      await _eventually(
-        tester,
-        map,
-        _all([
-          for (final (dx, dy) in [(0, 0), (8, 0), (-8, 0), (0, 8), (0, -8)])
-            _pixel(120 + dx, 150 + dy, _isRed, 'the red circle'),
-          for (final (dx, dy) in [(12, 0), (-12, 0), (0, 12), (0, -12)])
-            _pixel(120 + dx, 150 + dy, _isWhite, 'white outside the circle'),
-        ]),
-      );
+      if (kIsWeb) {
+        await _until(
+          tester,
+          () => _drawsSource(map, const Offset(120, 150), 'points'),
+          'the circle',
+        );
+      } else {
+        // A circle of radius 10 whose center is within 1 logical pixel of
+        // (120, 150).
+        await _eventually(
+          tester,
+          map,
+          _all([
+            for (final (dx, dy) in [(0, 0), (8, 0), (-8, 0), (0, 8), (0, -8)])
+              _pixel(120 + dx, 150 + dy, _isRed, 'the red circle'),
+            for (final (dx, dy) in [(12, 0), (-12, 0), (0, 12), (0, -12)])
+              _pixel(120 + dx, 150 + dy, _isWhite, 'white outside the circle'),
+          ]),
+        );
+      }
 
       final features = await _await(
         tester,
@@ -466,6 +484,7 @@ void main() {
 
   group('Overlay sources', () {
     testWidgets('Raster source', (tester) async {
+      if (skipOnWeb(appServer)) return;
       final server = await _Server.start({
         'radar': await _png(256, 256, const Color(0xFF00A000)),
       });
@@ -500,6 +519,7 @@ void main() {
     });
 
     testWidgets('GeoJSON source from bytes', (tester) async {
+      if (skipOnWeb(mapPixels)) return;
       final map = await _show(
         tester,
         children: [
@@ -523,6 +543,7 @@ void main() {
     });
 
     testWidgets('GeoJSON data at a URL', (tester) async {
+      if (skipOnWeb(appServer)) return;
       final server = await _Server.start({
         'data': utf8.encode(
           jsonEncode(
@@ -552,6 +573,7 @@ void main() {
     });
 
     testWidgets('Clustered points', (tester) async {
+      if (skipOnWeb(mapPixels)) return;
       final map = await _show(
         tester,
         children: [
@@ -594,6 +616,7 @@ void main() {
 
   group('Overlay style images', () {
     testWidgets('Icon from an asset', (tester) async {
+      if (skipOnWeb(mapPixels)) return;
       // The asset is 16 by 16 red pixels, and its 2.0x variant is 32 by 32
       // blue pixels.
       final map = await _show(
@@ -631,6 +654,7 @@ void main() {
     });
 
     testWidgets('SDF icon colored by the layer', (tester) async {
+      if (skipOnWeb(mapPixels)) return;
       final black = await _png(16, 16, const Color(0xFF000000));
       final map = await _show(
         tester,
@@ -656,6 +680,7 @@ void main() {
     });
 
     testWidgets('Image that fails to load', (tester) async {
+      if (skipOnWeb(appServer)) return;
       final server = await _Server.start(const {});
       addTearDown(server.close);
       final map = await _show(
@@ -707,6 +732,7 @@ void main() {
 
   group('Overlay style layers', () {
     testWidgets('Layer on a source of the style', (tester) async {
+      if (skipOnWeb(mapPixels)) return;
       final map = await _show(
         tester,
         children: [
@@ -737,6 +763,7 @@ void main() {
     });
 
     testWidgets('Layers in list order', (tester) async {
+      if (skipOnWeb(mapPixels)) return;
       final map = await _show(
         tester,
         children: [
@@ -768,6 +795,7 @@ void main() {
 
   group('Collisions with the loaded style', () {
     testWidgets('Layer ID that the style has', (tester) async {
+      if (skipOnWeb(mapPixels)) return;
       final map = await _show(
         tester,
         children: [
@@ -798,6 +826,7 @@ void main() {
     });
 
     testWidgets('Collision in one style only', (tester) async {
+      if (skipOnWeb(mapPixels)) return;
       final overlay = MapigradeStyleOverlay(
         sources: {
           'roads': OverlaySource.geoJsonMap(
@@ -836,6 +865,7 @@ void main() {
   group('Sources that layers name', () {
     testWidgets('Casing below the labels, arrows above, and the source '
         'owner removed', (tester) async {
+      if (skipOnWeb(mapPixels)) return;
       final blue = await _png(10, 10, const Color(0xFF0000FF));
       // The source has the line and a point at the label.
       final casing = MapigradeStyleOverlay(
@@ -933,11 +963,19 @@ void main() {
         ],
       );
       await _until(tester, () => map.errors.isNotEmpty, 'the failure');
-      await _eventually(
-        tester,
-        map,
-        _pixel(180, 250, _isWhite, 'no line of the overlay'),
-      );
+      if (kIsWeb) {
+        expect(
+          await _drawsSource(map, const Offset(180, 250), 'route'),
+          isFalse,
+          reason: 'a line of the overlay',
+        );
+      } else {
+        await _eventually(
+          tester,
+          map,
+          _pixel(180, 250, _isWhite, 'no line of the overlay'),
+        );
+      }
       expect(map.errors, hasLength(1));
       expect(
         map.overlayErrors.single.failure,
@@ -950,6 +988,7 @@ void main() {
   group('Placement and order of style overlays', () {
     testWidgets('Default placement, and a style overlay after a polyline '
         'layer', (tester) async {
+      if (skipOnWeb(mapPixels)) return;
       final map = await _show(
         tester,
         children: [
@@ -987,6 +1026,7 @@ void main() {
 
   group('Style overlays across style loads', () {
     testWidgets('Light and dark style', (tester) async {
+      if (skipOnWeb(mapPixels)) return;
       final overlay = _route(y: 100, width: 30);
       final map = await _show(tester, children: [overlay]);
       await _eventually(
@@ -1029,6 +1069,33 @@ void main() {
           overlay([(120, 150)]),
         ],
       );
+      if (kIsWeb) {
+        const first = Offset(120, 150);
+        const second = Offset(240, 250);
+        await _until(
+          tester,
+          () => _drawsSource(map, first, 'points'),
+          'the first point',
+        );
+        expect(await _drawsSource(map, second, 'points'), isFalse);
+        await tester.pumpWidget(
+          _app(
+            map,
+            children: [
+              overlay([(120, 150), (240, 250)]),
+            ],
+          ),
+        );
+        // A removed source would leave the first point undrawn for a while.
+        var firstMissing = 0;
+        await _until(tester, () async {
+          if (!await _drawsSource(map, first, 'points')) firstMissing++;
+          return _drawsSource(map, second, 'points');
+        }, 'the second point');
+        expect(firstMissing, 0, reason: 'queries without the first point');
+        expect(map.errors, isEmpty);
+        return;
+      }
       final first = _pixel(120, 150, _isRed, 'the first point');
       await _eventually(
         tester,
@@ -1055,6 +1122,7 @@ void main() {
     });
 
     testWidgets('Raster opacity animation', (tester) async {
+      if (skipOnWeb(appServer)) return;
       const colors = [Color(0xFFFF0000), Color(0xFF00A000), Color(0xFF0000FF)];
       const tests = [_isRed, _isGreen, _isBlue];
       final server = await _Server.start({
@@ -1114,6 +1182,7 @@ void main() {
     });
 
     testWidgets('Style overlay removed', (tester) async {
+      if (skipOnWeb(mapPixels)) return;
       final map = await _show(tester, children: [_route()]);
       await _eventually(tester, map, _pixel(180, 250, _isRed, 'the line'));
       expect(
@@ -1162,6 +1231,7 @@ void main() {
     testWidgets('Layer that MapLibre rejects, and the corrected layer', (
       tester,
     ) async {
+      if (skipOnWeb(mapPixels)) return;
       final map = await _show(
         tester,
         children: [

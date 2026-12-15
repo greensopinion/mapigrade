@@ -21,6 +21,7 @@ import 'package:mapigrade/src/testing.dart';
 
 import 'map_events.dart';
 import 'test_counts.dart';
+import 'web_skips.dart';
 
 const _size = Size(360, 400);
 const _center = LatLng(0, 0);
@@ -65,45 +66,14 @@ class _Map {
   }
 }
 
-// A DEM tile for tile 0/0/0 in terrarium encoding, a cone of 3,000 m around
-// 0, 0, written once. Returns the style that drapes a red circle at _target
-// on it.
-Future<String> _terrainStyle() async {
-  final dir = Directory('${Directory.systemTemp.path}/mapigrade-terrain-test');
-  final file = File('${dir.path}/0/0/0.png');
-  if (!file.existsSync()) {
-    const size = 256;
-    final pixels = Uint8List(size * size * 4);
-    for (var y = 0; y < size; ++y) {
-      for (var x = 0; x < size; ++x) {
-        final r = math.sqrt(
-          math.pow(x + 0.5 - size / 2, 2) + math.pow(y + 0.5 - size / 2, 2),
-        );
-        final v = 3000 * math.max(0, 1 - r / 100) + 32768;
-        final o = (y * size + x) * 4;
-        pixels[o] = v ~/ 256;
-        pixels[o + 1] = v.floor() % 256;
-        pixels[o + 2] = ((v - v.floor()) * 256).floor();
-        pixels[o + 3] = 255;
-      }
-    }
-    final completer = Completer<ui.Image>();
-    ui.decodeImageFromPixels(
-      pixels,
-      size,
-      size,
-      ui.PixelFormat.rgba8888,
-      completer.complete,
-    );
-    final image = await completer.future;
-    final png = await image.toByteData(format: ui.ImageByteFormat.png);
-    file.parent.createSync(recursive: true);
-    file.writeAsBytesSync(png!.buffer.asUint8List());
-  }
+// Returns the style that drapes a red circle at _target on a DEM tile for
+// tile 0/0/0 in terrarium encoding, a cone of 3,000 m around 0, 0, which
+// tool/make_dem_tiles.py writes.
+String _terrainStyle() {
   return '{"version": 8, "transition": {"duration": 0, "delay": 0}, '
       '"sources": {"dem": {"type": "raster-dem", "encoding": "terrarium", '
       '"tileSize": 256, "maxzoom": 0, '
-      '"tiles": ["file://${dir.path}/{z}/{x}/{y}.png"]}, '
+      '"tiles": ["asset://assets/cone_dem.png"]}, '
       '"target": {"type": "geojson", "data": {"type": "Point", '
       '"coordinates": [${_target.longitude}, ${_target.latitude}]}}}, '
       '"terrain": {"source": "dem", "exaggeration": 1}, '
@@ -230,6 +200,21 @@ Future<void> _settle(WidgetTester tester) async {
   }
 }
 
+/// Shows the terrain and waits until a frame is displayed.
+Future<void> _showTerrain(
+  WidgetTester tester,
+  _Map map, {
+  List<Widget> children = const [],
+}) async {
+  await tester.pumpWidget(_app(map, _terrainStyle(), children: children));
+  await _until(tester, () => map.stylesLoaded > 0, 'the style');
+  await _until(
+    tester,
+    () => map.state(tester).displayedFrame != null,
+    'a displayed frame',
+  );
+}
+
 /// Shows the terrain and waits until the red circle is drawn on it. Returns
 /// the circle's center.
 Future<Offset> _show(
@@ -237,13 +222,7 @@ Future<Offset> _show(
   _Map map, {
   List<Widget> children = const [],
 }) async {
-  await tester.pumpWidget(_app(map, await _terrainStyle(), children: children));
-  await _until(tester, () => map.stylesLoaded > 0, 'the style');
-  await _until(
-    tester,
-    () => map.state(tester).displayedFrame != null,
-    'a displayed frame',
-  );
+  await _showTerrain(tester, map, children: children);
   // The circle moves while the DEM tile loads; wait until it stops moving.
   Offset? last;
   var stable = 0;
@@ -293,6 +272,7 @@ void main() {
       .localToGlobal(const Offset(5, 20));
 
   testWidgets('Coordinate on terrain', (tester) async {
+    if (skipOnWeb(mapPixels)) return;
     final map = _Map();
     final circle = await _show(tester, map);
     final frame = map.frame(tester);
@@ -305,6 +285,7 @@ void main() {
   });
 
   testWidgets('Position on terrain', (tester) async {
+    if (skipOnWeb(mapPixels)) return;
     final map = _Map();
     final circle = await _show(tester, map);
     final coordinate = map.frame(tester).unproject(circle)!;
@@ -313,12 +294,14 @@ void main() {
   });
 
   testWidgets('Pin on a summit', (tester) async {
+    if (skipOnWeb(mapPixels)) return;
     final map = _Map();
     final circle = await _show(tester, map, children: [pinAt(_target)]);
     expect((pinBottom(tester) - circle).distance, lessThan(1));
   });
 
   testWidgets('Arrow on a slope', (tester) async {
+    if (skipOnWeb(mapPixels)) return;
     final map = _Map();
     const arrow = Key('arrow');
     final circle = await _show(
@@ -343,17 +326,19 @@ void main() {
   });
 
   testWidgets('Marker added while the map is idle', (tester) async {
+    if (skipOnWeb(mapPixels)) return;
     final map = _Map();
     final circle = await _show(tester, map);
     final frameId = map.frame(tester).frameId;
     await tester.pumpWidget(
-      _app(map, await _terrainStyle(), children: [pinAt(_target)]),
+      _app(map, _terrainStyle(), children: [pinAt(_target)]),
     );
     expect(map.frame(tester).frameId, frameId);
     expect((pinBottom(tester) - circle).distance, lessThan(1));
   });
 
   testWidgets('Camera moves over terrain', (tester) async {
+    if (skipOnWeb(mapPixels)) return;
     final map = _Map();
     await _show(tester, map, children: [pinAt(_target)]);
     var done = false;
@@ -385,6 +370,7 @@ void main() {
   testWidgets('The displayed frame keeps its ground while the map renders', (
     tester,
   ) async {
+    if (skipOnWeb(nativeHooks)) return;
     setRenderAheadForTesting(true);
     addTearDown(() => setRenderAheadForTesting(null));
     final map = _Map();
@@ -421,6 +407,7 @@ void main() {
       .localToGlobal(const Offset(5, 20));
 
   testWidgets('Raised pin over a summit', (tester) async {
+    if (skipOnWeb(mapPixels)) return;
     final map = _Map();
     await _show(
       tester,
@@ -440,6 +427,7 @@ void main() {
   testWidgets('A marker 1 m above a summit is on the drawn summit', (
     tester,
   ) async {
+    if (skipOnWeb(mapPixels)) return;
     final map = _Map();
     final circle = await _show(
       tester,
@@ -452,6 +440,7 @@ void main() {
   });
 
   testWidgets('Raised marker while the camera moves', (tester) async {
+    if (skipOnWeb(mapPixels)) return;
     final map = _Map();
     await _show(
       tester,
@@ -482,13 +471,14 @@ void main() {
   });
 
   testWidgets('Raised marker added while the map is idle', (tester) async {
+    if (skipOnWeb(mapPixels)) return;
     final map = _Map();
     await _show(tester, map);
     final frameId = map.frame(tester).frameId;
     await tester.pumpWidget(
       _app(
         map,
-        await _terrainStyle(),
+        _terrainStyle(),
         children: [
           MapigradeMarkers(markers: [raisedAt(_target, 500)]),
         ],
@@ -501,6 +491,7 @@ void main() {
   });
 
   testWidgets('Raised marker behind a ridge', (tester) async {
+    if (skipOnWeb(mapPixels)) return;
     final map = _Map();
     await tester.pumpWidget(
       _app(
@@ -537,6 +528,7 @@ void main() {
   });
 
   testWidgets('Tap on terrain', (tester) async {
+    if (skipOnWeb(mapPixels)) return;
     final map = _Map();
     final circle = await _show(tester, map);
     await tester.tapAt(circle);
@@ -552,7 +544,7 @@ void main() {
 
   testWidgets('Default maximum pitch', (tester) async {
     final map = _Map();
-    await _show(tester, map);
+    await _showTerrain(tester, map);
     await _await(
       tester,
       map.camera.jumpTo(const MapigradeCamera(pitch: 85)),

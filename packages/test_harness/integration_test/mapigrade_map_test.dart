@@ -8,6 +8,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -214,22 +215,28 @@ void main() {
 
       navigator.pop();
       await tester.pump();
-      // The route transition repaints the boundary, which can't be captured
-      // until it is painted.
-      List<int>? pixel;
-      for (var i = 0; pixel == null; i++) {
-        try {
-          pixel = await map.pixelAt(Offset(_size.width / 2, _size.height / 2));
-        } on AssertionError {
-          if (i == 5) rethrow;
-          await tester.pump();
+      // On web a capture has no map pixels (web_skips.dart), so only the
+      // sleep and the latest camera are checked there.
+      if (!kIsWeb) {
+        // The route transition repaints the boundary, which can't be
+        // captured until it is painted.
+        List<int>? pixel;
+        for (var i = 0; pixel == null; i++) {
+          try {
+            pixel = await map.pixelAt(
+              Offset(_size.width / 2, _size.height / 2),
+            );
+          } on AssertionError {
+            if (i == 5) rethrow;
+            await tester.pump();
+          }
         }
+        expect(pixel, [
+          255,
+          255,
+          255,
+        ], reason: 'the kept frame is displayed while the map wakes');
       }
-      expect(pixel, [
-        255,
-        255,
-        255,
-      ], reason: 'the kept frame is displayed while the map wakes');
       await _until(
         tester,
         () => (map.frame(tester).camera.center!.latitude - 0.01).abs() < 1e-6,
@@ -598,6 +605,25 @@ void main() {
           ],
         ),
       );
+      if (kIsWeb) {
+        // A capture has no map pixels on web: a query at the projected point
+        // that finds the polyline shows that the map draws it there.
+        var found = false;
+        for (var i = 0; i < 500 && !found; ++i) {
+          await tester.pump(const Duration(milliseconds: 20));
+          final p = map.frame(tester).project(const LatLng(0.0005, 0))!;
+          final features = await _await(
+            tester,
+            map.controller.queryRenderedFeatures(p, radius: 2),
+            'the query',
+          );
+          found = features.any(
+            (f) => f.sourceId.startsWith('mapigrade-polyline-'),
+          );
+        }
+        expect(found, isTrue);
+        return;
+      }
       // The frame that has the polyline is displayed an unknown time after the
       // style loads, so wait for the pixel and not for a duration.
       var c = <int>[];
