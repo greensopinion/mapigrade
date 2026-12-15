@@ -9,7 +9,7 @@ This document describes how to change the MapLibre Native FFI build that Mapigra
 - a *release pin* names an upstream FFI release; Android builds take the FFI's runtime AAR from Maven Central, and the browser modules come from the release's npm packages;
 - a *hosted pin* names a *hosted build*: the FFI built by us at one commit, with the artifacts that an upstream release at that commit has for Apple platforms and Android, uploaded as the assets of a GitHub prerelease `maplibre-native-ffi-<short commit>` of `greensopinion/mapigrade`. Android builds download its Android archives. A hosted build also has the browser archives `maplibre-native-ffi-web-webgpu.tar.gz` and `maplibre-native-ffi-web-webgl.tar.gz`. With either pin, the package has a map on web (see "Browser modules").
 
-Only a prerelease of the packages may have a hosted pin, except 1.0.x with `maplibre-native-ffi-6d1a5ed-2`; `ffi_pins_test.dart` fails for another stable version with one. Never replace or delete a hosted asset once a commit or a published package references it: Swift Package Manager and Gradle check the checksums in the lock, so a new build of the same commit gets a new tag (`…-2`, `…-3`).
+Any version of the packages may have either pin. A hosted pin must state the Android archives; `ffi_pins_test.dart` fails without them. Never replace or delete a hosted asset once a commit or a published package references it: Swift Package Manager and Gradle check the checksums in the lock, so a new build of the same commit gets a new tag (`…-2`, `…-3`). The repository's releases are immutable, so GitHub refuses such a change once the release is published.
 
 ## Switch the pin
 
@@ -20,7 +20,7 @@ scripts/pin_ffi.sh release v0.202612.0                         # an upstream rel
 
 The script writes the lock from the release's `SHA256SUMS` (and, for a hosted build, its `ffi-build.json`), writes the xcframework URL and checksum into `Package.swift`, downloads the pinned build's tarballs and `MaplibreNativeC.xcframework.zip` into `third_party/maplibre-native-ffi-release/<version or tag>/`, unpacks the framework there for the native tests, and copies the notices of the tarballs into `packages/mapigrade/notices/`. It doesn't build the FFI, so switching back to an earlier hosted build is as fast as switching to a release. When a step fails, it restores the files it changed. Then:
 
-1. Run the unit tests of both packages. On a branch with a stable version and a hosted pin, `the package can be released with its FFI pin` fails, as intended.
+1. Run the unit tests of both packages.
 2. Build the test harness for macOS, and for Android without `mapigrade.ffiDir`, so that the build uses the pinned artifacts.
 3. Run the command `android_symbols` for the library of that Android build, as in "Names for Android crash reports". Stop when it fails: don't commit the pin before we know why.
 4. If you keep a local build ("Local builds"), run `scripts/build_maplibre_ffi.sh` to rebuild it at the new commit.

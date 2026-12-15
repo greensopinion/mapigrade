@@ -1,0 +1,74 @@
+# Publishes mapigrade and then flutter_mapigrade to pub.dev with pub.dev's
+# automated publishing, when scripts/release.sh publish pushes a tag
+# v<version> (design D540-D549 of the automate-releases change). pub.dev
+# accepts uploads only from a run that a tag push started, in the environment
+# pub.dev. A run that workflow_dispatch starts runs the checks and uploads
+# nothing. A rerun skips a package that pub.dev already lists at the version.
+name: Publish
+on:
+  push:
+    tags: ['v[0-9]*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish to pub.dev
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    environment: pub.dev
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.47.5
+          channel: stable
+      - name: Choose the version and the mode
+        id: release
+        run: |
+          version="$(sed -n 's/^version: //p' packages/mapigrade/pubspec.yaml)"
+          other="$(sed -n 's/^version: //p' packages/flutter_mapigrade/pubspec.yaml)"
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            [[ "$GITHUB_REF_NAME" == "v$version" && "$other" == "$version" ]] || {
+              echo "::error::the tag $GITHUB_REF_NAME doesn't match the versions $version of mapigrade and $other of flutter_mapigrade"
+              exit 1
+            }
+            mode=upload
+          else
+            mode=check
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          echo "Version $version, mode $mode"
+      - run: flutter pub get
+      - name: Fetch the browser modules
+        run: scripts/fetch_web_ffi.sh
+      # pana converts the screenshots with cwebp and checks them with webpinfo;
+      # without them it withholds the 10 points of the example section.
+      - name: Install the WebP tools
+        run: sudo apt-get update && sudo apt-get install -y webp
+      - run: dart pub global activate pana
+      - name: mapigrade
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+          MODE: ${{ steps.release.outputs.mode }}
+        run: scripts/publish_packages.sh package mapigrade "$VERSION" "$MODE"
+      - name: flutter_mapigrade
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+          MODE: ${{ steps.release.outputs.mode }}
+        run: scripts/publish_packages.sh package flutter_mapigrade "$VERSION" "$MODE"
+      - name: Check pub.dev
+        if: steps.release.outputs.mode == 'upload'
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+        run: scripts/publish_packages.sh platforms "$VERSION"

@@ -26,12 +26,11 @@
 # 4. Checks that the APK's lib/ has libmaplibre-native-c.so and
 #    libmapigrade.so for each ABI that the lock's pin provides (arm64-v8a,
 #    armeabi-v7a and x86_64 for a release pin, those of the Android archives
-#    for a hosted pin), or neither for a hosted pin without Android archives,
-#    that the iOS and macOS applications contain MaplibreNativeC.framework and
+#    for a hosted pin), that the iOS and macOS applications contain MaplibreNativeC.framework and
 #    mapigrade.framework, and that the mapigrade.framework of the archived
 #    macOS application exports, for each of its architectures, every symbol
 #    that the @Native declarations in lib/src/texture/bindings.dart name.
-# 5. With a pin that provides Android libraries, checks that R8 shrank the
+# 5. Checks that R8 shrank the
 #    release APK, and that the APK's classes still have each method of
 #    MapSurface that the native library looks up and each `external` function
 #    that it implements, as android/src/main/cpp/map_texture_android.cpp of
@@ -270,10 +269,9 @@ for platform in "${platforms[@]}"; do
       (cd "$app_dir" && flutter build apk --release)
       apk="$app_dir/build/app/outputs/flutter-apk/app-release.apk"
       apk_files=$(unzip -Z1 "$apk")
-      # The ABIs that the pin provides (design D274 of the hosted-ffi-builds
-      # change): the release AAR's three, the hosted build's Android presets,
-      # or none for a hosted build without Android archives, whose package
-      # declares no Android plugin.
+      # The ABIs that the pin provides: the release AAR's three, or the hosted
+      # build's Android presets, which every hosted pin states (design D550 of
+      # the automate-releases change).
       (
         # shellcheck source=../packages/mapigrade/maplibre_ffi.lock
         source "$work_dir/mapigrade/maplibre_ffi.lock"
@@ -292,20 +290,15 @@ for platform in "${platforms[@]}"; do
         fi
       ) > "$work_dir/expected-abis"
       read -r -a expected_abis <<< "$(tr '\n' ' ' < "$work_dir/expected-abis")"
-      if [[ ${#expected_abis[@]} -eq 0 ]]; then
+      [[ ${#expected_abis[@]} -gt 0 ]] \
+        || fail "the pin provides no Android ABI; a hosted pin needs Android archives"
+      for abi in "${expected_abis[@]}"; do
         for library in libmaplibre-native-c.so libmapigrade.so; do
-          ! grep -q "/$library\$" <<< "$apk_files" \
-            || fail "the APK of a hosted pin without Android archives has $library"
+          grep -qx "lib/$abi/$library" <<< "$apk_files" \
+            || fail "the APK has no lib/$abi/$library"
         done
-      else
-        for abi in "${expected_abis[@]}"; do
-          for library in libmaplibre-native-c.so libmapigrade.so; do
-            grep -qx "lib/$abi/$library" <<< "$apk_files" \
-              || fail "the APK has no lib/$abi/$library"
-          done
-        done
-        check_jni_methods "$apk" "$app_dir/build/app/outputs/mapping/release/mapping.txt"
-      fi
+      done
+      check_jni_methods "$apk" "$app_dir/build/app/outputs/mapping/release/mapping.txt"
       ;;
     ios)
       echo "== iOS"

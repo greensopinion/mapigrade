@@ -51,6 +51,12 @@ jobs:
       - name: Test the results of cloud runs
         working-directory: packages/device_tests
         run: python3 -m unittest session_results_test
+      # Design D540 of the automate-releases change.
+      - name: Check the release script
+        run: shellcheck --severity=style scripts/release.sh
+      - name: Test the release plan
+        working-directory: scripts
+        run: python3 -m unittest release_plan_test
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: 3.47.5
