@@ -106,24 +106,17 @@ class ChangelogTest(unittest.TestCase):
         with self.assertRaises(PlanError):
             apply_changelog(repo.root, "1.0.4")
 
-    def test_package_without_changes(self):
+    def test_package_without_entries(self):
         repo = self.repo(changelog(FIX), "## 1.0.3\n\n- Earlier.\n")
-        apply_changelog(repo.root, "1.0.4")
-        self.assertEqual(
-            repo.read("flutter_mapigrade"),
-            "## 1.0.4\n\n- No changes; released with `mapigrade` 1.0.4.\n\n"
-            "## 1.0.3\n\n- Earlier.\n",
-        )
-        self.assertTrue(repo.read("mapigrade").startswith(f"## 1.0.4\n\n{FIX}\n"))
+        before = repo.read("mapigrade"), repo.read("flutter_mapigrade")
+        with self.assertRaisesRegex(PlanError, "flutter_mapigrade's CHANGELOG"):
+            apply_changelog(repo.root, "1.0.4")
+        self.assertEqual((repo.read("mapigrade"), repo.read("flutter_mapigrade")), before)
 
     def test_package_with_empty_unreleased_section(self):
         repo = self.repo(changelog(), changelog(FIX))
-        apply_changelog(repo.root, "1.0.4")
-        self.assertEqual(
-            repo.read("mapigrade"),
-            "## 1.0.4\n\n- No changes; released with `flutter_mapigrade` 1.0.4.\n\n"
-            "## 1.0.3\n\n- Earlier.\n",
-        )
+        with self.assertRaisesRegex(PlanError, "^mapigrade's CHANGELOG"):
+            apply_changelog(repo.root, "1.0.4")
 
     def test_prerelease_entries_stay(self):
         repo = self.repo(

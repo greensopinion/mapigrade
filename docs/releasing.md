@@ -24,10 +24,10 @@ scripts/release.sh prepare --minor --prerelease    # 1.1.0-beta.1
 The command makes the branch `release/<version>` from `main` on GitHub, with one commit, `release <version>`. That commit:
 
 - sets the version of both packages and `flutter_mapigrade`'s constraint on `mapigrade` (`scripts/set_version.sh`);
-- renames `## Unreleased` to the version in both CHANGELOGs, and gives a package without entries the entry "No changes; released with `<other package>` <version>.";
+- renames `## Unreleased` to the version in both CHANGELOGs;
 - changes nothing else. Entries of earlier prereleases stay below the new one.
 
-It then pushes the branch and opens the pull request. When a CHANGELOG has a **BREAKING** entry and the version doesn't raise the minor version, the command shows the entry, suggests `--minor`, and asks before it continues. It fails when neither CHANGELOG has an entry under `## Unreleased`, and when a release pull request is open.
+It then pushes the branch and opens the pull request. When a CHANGELOG has a **BREAKING** entry and the version doesn't raise the minor version, the command shows the entry, suggests `--minor`, and asks before it continues. It fails when a CHANGELOG has no entry under `## Unreleased`, and when a release pull request is open. `flutter_mapigrade` exports the API of `mapigrade`, so add the `mapigrade` entries that apply to its users to its CHANGELOG as well.
 
 Check the CHANGELOG entries in the pull request. To change one, merge the change to `main` in its own pull request; the next `publish` makes the release commit again.
 
