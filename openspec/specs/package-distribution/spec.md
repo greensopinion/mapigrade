@@ -220,11 +220,15 @@ For a release, the script SHALL check each npm package that the requirement "Bro
 - **THEN** the script pins the release
 
 ### Requirement: Package screenshots
-Each of `mapigrade` and `flutter_mapigrade` SHALL contain its three README screenshots in `screenshots/`, and its `pubspec.yaml` SHALL list them under `screenshots`, each with a description of what the image shows, so that pub.dev shows them on the package page.
+Each of `mapigrade` and `flutter_mapigrade` SHALL contain its README screenshots in `screenshots/`, and its `pubspec.yaml` SHALL list each of them under `screenshots`, each with a description of what the image shows, so that pub.dev shows them on the package page. The screenshots SHALL be square, so that the thumbnail that pub.dev makes from the first one shows the whole image. `mapigrade`'s pubspec SHALL list `globe.jpg` first.
 
 #### Scenario: Publish check
 - **WHEN** `dart pub publish --dry-run` runs in either package
-- **THEN** it reports no problem with the screenshots, and the archive contains the three files that the pubspec lists
+- **THEN** it reports no problem with the screenshots, and the archive contains the files that the pubspec lists: four for `mapigrade` and three for `flutter_mapigrade`
+
+#### Scenario: Thumbnail
+- **WHEN** pub.dev shows the package's thumbnail
+- **THEN** the thumbnail shows the whole first screenshot without empty bars, and for `mapigrade` the first screenshot is the globe
 
 ### Requirement: Release Android build with code shrinking
 An Android release build of an application that depends on `mapigrade`, shrunk by R8 with the application's default settings and no keep rule of the application for the package, SHALL contain, with their names and signatures unchanged, every method of the package's Android classes that the package's native library looks up by name, and every method that the native library implements. The package's published archive SHALL contain the keep rules that this needs. The keep rules SHALL NOT state the signature of a method that the native library looks up, so that a change to a signature can't make a rule match nothing.
