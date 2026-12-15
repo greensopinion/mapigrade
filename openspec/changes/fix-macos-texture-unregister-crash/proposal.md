@@ -29,5 +29,5 @@ None.
 
 - `packages/mapigrade/darwin/mapigrade/Sources/mapigrade/MapTextureMetal.mm`: the Flutter textures and their registration.
 - The native test hooks of `mapigrade` (`package:mapigrade/src/testing.dart`), and `packages/test_harness/integration_test/map_texture_test.dart`.
-- `docs/architecture.md`, and the CHANGELOGs of `mapigrade` and `flutter_mapigrade`.
+- The CHANGELOGs of `mapigrade` and `flutter_mapigrade`.
 - `adopt-ffi-0-202612-3` changes the same native file. Its branch is rebased onto this change, and its macOS test run (task 6.3) waits for it.
