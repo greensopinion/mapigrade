@@ -13,12 +13,12 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_map/flutter_map.dart' as fm;
 import 'package:flutter_mapigrade/flutter_mapigrade.dart' show MapigradeLayer;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:integration_test/integration_test.dart';
 import 'package:mapigrade/mapigrade.dart';
 import 'package:mapigrade/src/testing.dart' show MapigradeMapState;
 import 'package:test_harness/style_properties_style.dart';
 
 import 'map_events.dart';
+import 'test_counts.dart';
 
 const _size = Size(360, 280);
 const _initial = MapigradeCamera(center: LatLng(0, 0), zoom: 11);
@@ -201,7 +201,7 @@ Future<_Map> _show(WidgetTester tester) async {
 }
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  initializeBinding();
   recordMapEvents();
 
   setUpAll(() async {

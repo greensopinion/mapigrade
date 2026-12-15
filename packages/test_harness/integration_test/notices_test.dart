@@ -22,7 +22,8 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:integration_test/integration_test.dart';
+
+import 'test_counts.dart';
 
 const noticePrefix = 'packages/mapigrade/notices/';
 const webNoticePrefix = 'packages/mapigrade/assets/web/licenses/';
@@ -32,7 +33,7 @@ String textOf(LicenseEntry entry) =>
     entry.paragraphs.map((paragraph) => paragraph.text).join('\n');
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  initializeBinding();
 
   testWidgets('the license registry lists the notice files of this build', (
     tester,

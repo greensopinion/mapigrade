@@ -21,9 +21,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:mapigrade/src/testing.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:integration_test/integration_test.dart';
 import 'package:test_harness/second_engine.dart' as second_engine;
 
+import 'test_counts.dart';
 import 'threads.dart';
 
 /// The entry point of the second engine on macOS, which looks it up in the
@@ -60,7 +60,7 @@ Future<T> waitFor<T>(
 }
 
 void main() {
-  final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  final binding = initializeBinding();
   binding.framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
 
   final controllers = <MapTextureController>[];

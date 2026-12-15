@@ -12,10 +12,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart' as fm;
 import 'package:flutter_mapigrade/flutter_mapigrade.dart' show MapigradeLayer;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:integration_test/integration_test.dart';
 import 'package:mapigrade/mapigrade.dart';
 
 import 'map_events.dart';
+import 'test_counts.dart';
 
 const _styleA = 'asset://assets/attribution_style.json';
 const _styleB = 'asset://assets/attribution_style_b.json';
@@ -137,7 +137,7 @@ Future<void> _reportsAndSwitches(WidgetTester tester, _MapBuilder map) async {
 }
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  initializeBinding();
   recordMapEvents();
 
   testWidgets('a MapigradeMap reports the attribution and its change', (

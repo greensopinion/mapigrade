@@ -18,9 +18,9 @@ import 'package:flutter_mapigrade/src/testing.dart';
 import 'package:mapigrade/mapigrade.dart' show StyleSource;
 import 'package:mapigrade/src/testing.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:integration_test/integration_test.dart';
 import 'package:latlong2/latlong.dart';
 
+import 'test_counts.dart';
 import 'view_size.dart';
 import 'web_skips.dart';
 
@@ -131,7 +131,7 @@ const cases = [
 ];
 
 void main() {
-  final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  final binding = initializeBinding();
   binding.framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
 
   // The default layer (prediction, lead 1). At rest the predicted camera is
