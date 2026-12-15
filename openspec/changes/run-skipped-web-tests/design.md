@@ -56,7 +56,7 @@ We don't use the size of `binding.results`, which the first draft of this decisi
 
 In both cases it adds a failure to `binding.results`, with the counts. It registers its `tearDownAll` after the binding's. `tearDownAll` functions run in the reverse order of their registration, so the binding reports the failure.
 
-The helper also writes the counts to `binding.reportData`. `test_driver/integration_test.dart` fails when they are missing, so a new file can't omit the helper.
+With `flutter test`, Flutter initializes the binding before the file's `main` runs, so the helper can't install its subclass; it returns that binding without the checks, because `flutter test` reports each test itself. The helper also writes the counts to `binding.reportData`. `test_driver/integration_test.dart` fails when they are missing, so a new file can't omit the helper.
 
 *Alternative:* parse the output of `flutter drive`. Rejected, because in headless Chrome its output doesn't contain a failed `setUp`.
 
