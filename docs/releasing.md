@@ -14,7 +14,7 @@ Check that `main` can be released:
 
 ## Prepare the release
 
-1. Choose the version. Within 1.x, increase the minor version for a change that breaks the API of either package and the patch version for everything else (design D471 of the release-1-0-0 change). Mark each breaking change **BREAKING** in the CHANGELOG with its migration.
+1. Choose the version. Increase the patch version by default. If the release contains a change that breaks the API of either package, ask the maintainer whether to accept the breaking change in this version, and suggest increasing the minor version instead. Use the version the maintainer chooses. Mark each breaking change **BREAKING** in the CHANGELOG with its migration.
 2. Make a branch `release/<version>` from `main`.
 3. Run `scripts/set_version.sh <version>` at the repository root. It sets the `version` in both `pubspec.yaml` files and `flutter_mapigrade`'s constraint on `mapigrade` to the range from that version.
 4. In `packages/mapigrade/CHANGELOG.md` and `packages/flutter_mapigrade/CHANGELOG.md`, rename `## Unreleased` to the version, and replace `<release>` with the FFI release that the lock pins. Keep only what a user of the package needs to know: changes to the API, to its behavior, to supported platforms and versions, and to the FFI version. Write only what changed since the previous version: when the FFI build or the browser modules are the same, don't mention them. Leave out internal changes, and details that the API documentation states. When a package has no such change, give it the entry "No changes; released with `<other package>` <version>."

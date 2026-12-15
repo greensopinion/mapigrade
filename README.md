@@ -24,7 +24,7 @@ https://github.com/user-attachments/assets/8a97dd3e-6307-4aac-9a1c-eacadac929df
 
 Mapigrade runs on macOS and iOS (arm64), on Android (API level 29 or later, in apps with a `minSdk` of 24 or later; `arm64-v8a`, `armeabi-v7a` and `x86_64`), and on web in desktop Chrome, Safari and Firefox ([packages/mapigrade](packages/mapigrade/README.md#web)).
 
-In 1.x, a minor version, such as 1.1.0, can contain changes that break the API. The CHANGELOG marks each with **BREAKING** and states its migration. To get no such change from `flutter pub upgrade`, constrain the package to one minor version, such as `'>=1.0.0 <1.1.0'`. Mapigrade is used in production on tens of thousands of devices. See [docs/limitations.md](docs/limitations.md) for its limitations.
+Any 1.x version can contain changes that break the API. The CHANGELOG marks each with **BREAKING** and states its migration. Mapigrade is used in production on tens of thousands of devices. See [docs/limitations.md](docs/limitations.md) for its limitations.
 
 Use Mapigrade in your app: [packages/flutter_mapigrade](packages/flutter_mapigrade/) or [packages/mapigrade](packages/mapigrade/); see Choosing a package.
 
