@@ -44,7 +44,7 @@ Decide which task the user wants:
 
 ## After a switch
 
-1. Run the unit tests of `packages/mapigrade` and `packages/flutter_mapigrade` (`flutter test`). With a hosted pin and a stable version in the pubspec, `the package can be released with its FFI pin` fails, as intended; report it, don't fix it.
+1. Run the unit tests of `packages/mapigrade` and `packages/flutter_mapigrade` (`flutter test`). Either pin can be released with any version; `the package can be released with its FFI pin` fails when a hosted pin states no Android archives.
 2. Build the test harness for macOS (`flutter build macos` in `packages/test_harness`), and for Android without the local FFI build (`flutter build apk` with `mapigrade.ffiDir` removed from `packages/test_harness/android/gradle.properties` for that build only, then restored). The Android build output names the hosted tag or the release version.
 3. Name the functions of that Android build's library, in `packages/test_harness`:
 
@@ -61,5 +61,4 @@ Decide which task the user wants:
 
 - Never run an npm client for the FFI's packages; the scripts download the archives and check them.
 - Never replace or delete a hosted asset, and never move a tag: the lock's checksums and SwiftPM's and Gradle's caches depend on them.
-- Ask before every public action: a push, a GitHub prerelease, or a pub.dev publication. The user publishes to pub.dev by hand.
-- A stable version of the packages needs a release pin; don't change the version to make the test pass.
+- Ask before every public action: a push or a GitHub prerelease. Releases go through `scripts/release.sh` ([docs/releasing.md](../../../docs/releasing.md)).

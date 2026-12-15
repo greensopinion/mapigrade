@@ -112,7 +112,7 @@ The maintainer runs the device tests, in the cloud and on a connected iPhone, fo
 
 ### D553: README "Native libraries"
 
-Both READMEs state in one line that Android builds download the libraries from Maven Central or from a GitHub release of this repository, and keep the iOS and macOS line. This holds for either pin, so pinning needs no README change.
+Both READMEs state that Android builds download the libraries from Maven Central or from a GitHub release of this repository, and that iOS and macOS builds download the framework from a GitHub release of the FFI or of this repository. This holds for either pin, so pinning needs no README change.
 
 ### D554: `docs/releasing.md`
 

@@ -3,8 +3,8 @@
 // MAPLIBRE_FFI_XCFRAMEWORK_CHECKSUM in maplibre_ffi.lock (design D99 of the
 // publish-readiness change). scripts/update_ffi_pins.sh writes them from the
 // lock file. Also checks that the lock's pin can be published with the
-// package's version and platforms (design D274 of the hosted-ffi-builds
-// change; docs/releasing.md states the exception).
+// package's platforms; either kind of pin can be published with any version
+// (design D550 of the automate-releases change).
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -32,10 +32,6 @@ List<String> packageValues(String package, String label) => [
 const _hostedPrefix =
     'https://github.com/greensopinion/mapigrade/releases/download/';
 
-/// The only stable versions that may have a hosted pin, and their hosted build.
-final _stableHostedVersions = RegExp(r'^1\.0\.\d+$');
-const _stableHostedTag = 'maplibre-native-ffi-6d1a5ed-2';
-
 /// The npm packages that have the browser modules of an FFI release.
 const _npmPackages = {
   '@maplibre/native-ffi',
@@ -49,16 +45,13 @@ final _npmIntegrity = RegExp(r'^([^:]+):sha512-[A-Za-z0-9+/]{86}==$');
 
 /// Why [lock] and [pubspec] can't be published together.
 ///
-/// A release pin names a release and no hosted build, and has one hash for each
-/// of [_npmPackages]. A hosted pin has no npm hashes, and needs a
-/// prerelease version, or a version that [_stableHostedVersions] matches with
-/// the hosted build [_stableHostedTag], assets among the release assets of
-/// greensopinion/mapigrade under its tag, one Android checksum for each
-/// Android preset, and the android plugin platform if and only if it has
-/// Android checksums.
+/// Both pins need the android plugin platform. A release pin names a release and
+/// no hosted build, and has one hash for each of [_npmPackages]. A hosted pin
+/// has no npm hashes, assets among the release assets of
+/// greensopinion/mapigrade under its tag, and one Android checksum for each
+/// Android preset.
 List<String> releaseProblems(String lock, String pubspec) {
   final yaml = loadYaml(pubspec) as YamlMap;
-  final version = '${yaml['version']}';
   final platforms =
       ((yaml['flutter'] as YamlMap)['plugin'] as YamlMap)['platforms']
           as YamlMap;
@@ -73,9 +66,14 @@ List<String> releaseProblems(String lock, String pubspec) {
     ).split(' '))
       if (entry.isNotEmpty) entry,
   ];
+  final noAndroid = [
+    if (!platforms.containsKey('android'))
+      'the pubspec doesn\'t declare the android plugin platform',
+  ];
   switch (pin) {
     case 'release':
       return [
+        ...noAndroid,
         if (release.isEmpty) 'the release pin names no release version',
         if (tag.isNotEmpty) 'the release pin names the hosted build $tag',
         if (checksums.isNotEmpty)
@@ -106,13 +104,10 @@ List<String> releaseProblems(String lock, String pubspec) {
         for (final entry in checksums.split(' '))
           if (entry.isNotEmpty) entry.split(':').first,
       };
-      final hasAndroid = checksums.isNotEmpty;
       return [
-        if (!RegExp(r'^\d+\.\d+\.\d+-').hasMatch(version) &&
-            (!_stableHostedVersions.hasMatch(version) ||
-                tag != _stableHostedTag))
-          'the stable version $version needs a release pin, '
-              'but maplibre_ffi.lock pins the hosted build $tag',
+        ...noAndroid,
+        if (checksums.isEmpty)
+          'the hosted pin has no Android archives, which a hosted pin needs',
         if (tag.isEmpty) 'the hosted pin names no hosted build tag',
         if (release.isNotEmpty) 'the hosted pin names the release $release',
         if (npm.isNotEmpty) 'the hosted pin has npm hashes: ${npm.join(' ')}',
@@ -120,18 +115,12 @@ List<String> releaseProblems(String lock, String pubspec) {
           'MAPLIBRE_FFI_ASSETS_URL is "$assetsUrl", not $prefix',
         if (!xcframeworkUrl.startsWith(prefix))
           'MAPLIBRE_FFI_XCFRAMEWORK_URL is "$xcframeworkUrl", not under $prefix',
-        if (hasAndroid)
+        if (checksums.isNotEmpty)
           for (final preset in androidPresets.difference(checked))
             'MAPLIBRE_FFI_ANDROID_CHECKSUMS has no checksum for $preset',
         for (final preset in checked.difference(androidPresets))
           'MAPLIBRE_FFI_ANDROID_CHECKSUMS has a checksum for $preset, which '
               'MAPLIBRE_FFI_PINNED_PRESETS doesn\'t name as an Android preset',
-        if (hasAndroid && !platforms.containsKey('android'))
-          'the hosted pin has Android archives, but the pubspec doesn\'t '
-              'declare the android plugin platform',
-        if (!hasAndroid && platforms.containsKey('android'))
-          'the hosted pin has no Android archives, but the pubspec declares '
-              'the android plugin platform',
       ];
     default:
       return ['MAPLIBRE_FFI_PIN is "$pin", not release or hosted'];
@@ -232,65 +221,40 @@ void main() {
       );
     });
 
-    test('a hosted pin with a stable version fails', () {
-      expect(releaseProblems(hostedLock(), pubspec('0.2.0')), [
-        contains('stable version 0.2.0'),
-      ]);
-    });
-
-    for (final version in ['1.0.0', '1.0.1', '1.0.10']) {
-      test('$version with its hosted build passes', () {
+    for (final (version, hostedTag) in [
+      ('0.2.0', tag),
+      ('1.0.4', 'maplibre-native-ffi-6d1a5ed-2'),
+      ('1.0.4', tag),
+      ('1.1.0', 'maplibre-native-ffi-6d1a5ed-2'),
+    ]) {
+      test('$version with the hosted build $hostedTag passes', () {
         expect(
-          releaseProblems(
-            hostedLock(hostedTag: 'maplibre-native-ffi-6d1a5ed-2'),
-            pubspec(version),
-          ),
+          releaseProblems(hostedLock(hostedTag: hostedTag), pubspec(version)),
           isEmpty,
         );
       });
-
-      test('$version with another hosted build fails', () {
-        expect(releaseProblems(hostedLock(), pubspec(version)), [
-          contains('stable version $version'),
-        ]);
-      });
     }
 
-    for (final version in ['1.1.0', '2.0.0']) {
-      test('$version with the hosted build of 1.0.x fails', () {
-        expect(
-          releaseProblems(
-            hostedLock(hostedTag: 'maplibre-native-ffi-6d1a5ed-2'),
-            pubspec(version),
-          ),
-          [contains('stable version $version')],
-        );
-      });
-    }
-
-    test('1.0.0 with its hosted build and without android fails', () {
-      expect(
-        releaseProblems(
-          hostedLock(hostedTag: 'maplibre-native-ffi-6d1a5ed-2'),
-          pubspec('1.0.0', android: false),
-        ),
-        [contains('doesn\'t declare the android plugin platform')],
-      );
+    test('a release pin without android fails', () {
+      expect(releaseProblems(releaseLock(), pubspec('1.1.0', android: false)), [
+        contains('doesn\'t declare the android plugin platform'),
+      ]);
     });
 
-    test('a hosted pin with Android archives and without android fails', () {
+    test('a hosted pin without android fails', () {
       expect(
         releaseProblems(hostedLock(), pubspec('0.2.0-beta.2', android: false)),
         [contains('doesn\'t declare the android plugin platform')],
       );
     });
 
-    test('a hosted pin without Android archives and with android fails', () {
-      expect(
-        releaseProblems(hostedLock(checksums: ''), pubspec('0.2.0-beta.2')),
-        [contains('declares the android plugin platform')],
-      );
-    });
+    for (final version in ['1.1.0', '1.1.0-beta.1']) {
+      test('$version with a hosted pin without Android archives fails', () {
+        expect(releaseProblems(hostedLock(checksums: ''), pubspec(version)), [
+          contains('the hosted pin has no Android archives'),
+        ]);
+      });
+    }
 
     test('a hosted pin whose URLs name another tag fails', () {
       expect(
@@ -329,13 +293,6 @@ void main() {
 
     test('a hosted prerelease with matching values passes', () {
       expect(releaseProblems(hostedLock(), pubspec('0.2.0-beta.2')), isEmpty);
-      expect(
-        releaseProblems(
-          hostedLock(checksums: ''),
-          pubspec('0.2.0-beta.2', android: false),
-        ),
-        isEmpty,
-      );
     });
   });
 

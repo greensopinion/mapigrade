@@ -9,8 +9,7 @@
 #
 # The kind of pin: `release` for an upstream release, `hosted` for a hosted
 # build, a build of MAPLIBRE_FFI_COMMIT whose assets are a prerelease of
-# greensopinion/mapigrade. Only a prerelease of the packages may have a hosted
-# pin.
+# greensopinion/mapigrade. Any version of the packages may have either pin.
 MAPLIBRE_FFI_PIN=release
 # The upstream release's version, without the tag's leading v. Empty for a
 # hosted pin.

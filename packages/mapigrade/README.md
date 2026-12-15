@@ -447,8 +447,8 @@ llvm-symbolizer --obj=libmaplibre-native-c.named.so 0xa6e3d8
 
 The package contains no native libraries of MapLibre Native FFI. The first build on a machine downloads them:
 
-- **Android:** the AAR `org.maplibre.nativeffi:maplibre-native-ffi-runtime-android`, 64 MB, from Maven Central.
-- **iOS and macOS:** `MaplibreNativeC.xcframework.zip`, 57 MB, from the GitHub release of [MapLibre Native FFI](https://github.com/maplibre/maplibre-native-ffi). Swift Package Manager checks it against the checksum that the package states.
+- **Android:** the libraries, about 64 MB, from Maven Central (`org.maplibre.nativeffi:maplibre-native-ffi-runtime-android`) or from a [Mapigrade GitHub release](https://github.com/greensopinion/mapigrade/releases).
+- **iOS and macOS:** `MaplibreNativeC.xcframework.zip`, about 57 MB, from a GitHub release of [MapLibre Native FFI](https://github.com/maplibre/maplibre-native-ffi) or of Mapigrade. Swift Package Manager checks it against the checksum that the package states.
 
 Gradle and Swift Package Manager cache the downloads for later builds.
 
