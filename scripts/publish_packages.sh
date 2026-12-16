@@ -80,7 +80,12 @@ upload() {
     | python3 -c 'import json,sys; print(json.load(sys.stdin)["value"])')"
   echo "::add-mask::$token"
   PUB_TOKEN="$token" flutter pub token add https://pub.dev --env-var PUB_TOKEN
-  (cd "$repo_root/packages/$package" && PUB_TOKEN="$token" flutter pub publish --force)
+  local status=0
+  (cd "$repo_root/packages/$package" && PUB_TOKEN="$token" flutter pub publish --force) || status=$?
+  # The saved token makes every later pub command, such as the next package's
+  # dry run, fail without PUB_TOKEN.
+  flutter pub token remove https://pub.dev
+  return "$status"
 }
 
 package() {
