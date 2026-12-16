@@ -44,8 +44,8 @@
 
 ## 7. Behavior
 
-- [ ] 7.1 Add integration tests to `packages/test_harness/integration_test/` for the new and changed scenarios of the `map-widget` and `map-gestures` specs: focus moves the center, default focus, fit with uneven padding, glide on iOS, glide on Android and slow release; verify that they pass on macOS
-- [ ] 7.2 Run the integration tests on macOS, the iPhone 13, the Pixel and an Android emulator, in the background and in parallel where they don't share a device; for each failure decide as D564 states; verify that every test passes, and close the apps afterwards
+- [x] 7.1 Add integration tests to `packages/test_harness/integration_test/` for the new and changed scenarios of the `map-widget` and `map-gestures` specs: focus moves the center, default focus, fit with uneven padding, glide on iOS, glide on Android and slow release; verify that they pass on macOS
+- [x] 7.2 Run the integration tests on macOS, the iPhone 13, the Pixel and an Android emulator, in the background and in parallel where they don't share a device; for each failure decide as D564 states; verify that every test passes, and close the apps afterwards
 - [ ] 7.3 Check by hand on one touch device in the demo that a pan, a fling, a pinch, a twist across north with the snap on and off, and a tilt behave as before, apart from the glides on Android; record the result
 - [ ] 7.4 Check by hand on the iPhone 13 and the Pixel that the selection feedback plays once as a twist crosses north, at the crossing (D563); record the result, or stop and report a noticeable delay
 
@@ -61,8 +61,8 @@
 
 ## 10. Finish
 
-- [ ] 10.1 Run `flutter analyze` and `flutter test` for all packages, `flutter pub publish --dry-run` for both, and `openspec validate adopt-ffi-0-202612-5 --strict`; verify that all pass. If `--strict` rejects only the length of requirements, ask the user whether to accept the run without it
-- [ ] 10.2 Run `scripts/consumer_build.sh`, and build the example for iOS in release mode from a clean clone of the branch; verify that both succeed and that the app starts on the iPhone 13
+- [x] 10.1 Run `flutter analyze` and `flutter test` for all packages, `flutter pub publish --dry-run` for both, and `openspec validate adopt-ffi-0-202612-5 --strict`; verify that all pass. If `--strict` rejects only the length of requirements, ask the user whether to accept the run without it
+- [x] 10.2 Run `scripts/consumer_build.sh`, and build the example for iOS in release mode from a clean clone of the branch; verify that both succeed and that the app starts on the iPhone 13
 - [ ] 10.3 Ask the user before pushing and opening a pull request; verify that every CI workflow passes
 - [ ] 10.4 Ask the user before a run of the device tests on the cloud devices; verify that they pass, or record that the user skipped the run
 
