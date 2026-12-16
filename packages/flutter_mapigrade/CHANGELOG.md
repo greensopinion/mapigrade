@@ -4,6 +4,8 @@
 - Fixed: after a change to a style with another `glyphs` URL or other font faces, labels that the map already showed kept the previous font, or stayed blank.
 - Fixed: while the camera zoomed in over terrain, parts of the map could be transparent.
 - A change of the style takes less time, and the first map of an app shows sooner.
+- Maps limit the GPU memory of the layers that they draw over terrain to 256 MiB each. Past the limit, terrain far from the center of the view looks blurrier. Before, there was no limit, and on an iPhone a pitched view of terrain could use about 1 GB of graphics memory. To remove the limit, pass `experimental: const ExperimentalMapOptions(terrainDrapeMemoryLimitBytes: null)` to `MapigradeLayer`.
+- New experimental library `package:flutter_mapigrade/experimental.dart` with `ExperimentalMapOptions`, which `MapigradeLayer` takes as `experimental`. Its names and fields can change or be removed in any release; the CHANGELOG marks such a change as experimental, not **BREAKING**.
 
 ## 1.0.4
 

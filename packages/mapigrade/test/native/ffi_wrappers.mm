@@ -22,6 +22,7 @@ constexpr mln_resource_transform_request kTestRequest = UINT64_MAX;
 std::vector<Header> test_request_headers;
 std::string last_asset_path = "<null>";
 std::string last_user_agent = "<null>";
+std::optional<uint64_t> last_drape_memory_limit;
 std::function<mln_status(const std::string&)> feature_state_hook;
 std::vector<uint32_t> event_types;
 std::vector<uint32_t> demand_flags;
@@ -109,6 +110,7 @@ void Reset() {
   resource_transform = {};
   last_asset_path = "<null>";
   last_user_agent = "<null>";
+  last_drape_memory_limit.reset();
   feature_state_hook = nullptr;
   event_types.clear();
   demand_flags.clear();
@@ -260,6 +262,11 @@ std::string LastAssetPath() {
 std::string LastUserAgent() {
   std::lock_guard lock(mutex);
   return last_user_agent;
+}
+
+std::optional<uint64_t> LastDrapeMemoryLimit() {
+  std::lock_guard lock(mutex);
+  return last_drape_memory_limit;
 }
 
 }  // namespace ffi_wrappers
@@ -522,6 +529,15 @@ mln_status test_mln_runtime_create_map(mln_runtime runtime,
                                        const mln_completion* completion,
                                        mln_diagnostic* out_diagnostic) {
   Record("mln_runtime_create_map");
+  {
+    std::lock_guard lock(mutex);
+    last_drape_memory_limit.reset();
+    if (options != nullptr &&
+        (options->fields & MLN_MAP_CREATE_OPTION_TERRAIN_DRAPE_MEMORY_LIMIT) !=
+            0) {
+      last_drape_memory_limit = options->terrain_drape_memory_limit;
+    }
+  }
   return mln_runtime_create_map(runtime, options, out_map, completion,
                                 out_diagnostic);
 }

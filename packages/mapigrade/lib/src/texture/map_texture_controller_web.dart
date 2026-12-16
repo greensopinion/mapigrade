@@ -42,6 +42,7 @@ Future<MapTextureController> createMapTextureController({
   String? defaultUserAgent,
   NativeCamera? initialCamera,
   NativeLimits? limits,
+  int? terrainDrapeMemoryLimitBytes,
 }) async {
   final WebModule module;
   try {
@@ -56,7 +57,12 @@ Future<MapTextureController> createMapTextureController({
     ownsCamera: initialCamera != null,
   );
   try {
-    await controller._start(httpHeaders, initialCamera, limits);
+    await controller._start(
+      httpHeaders,
+      initialCamera,
+      limits,
+      terrainDrapeMemoryLimitBytes,
+    );
   } on Object catch (e) {
     controller.dispose();
     if (e is MapTextureException) rethrow;
@@ -282,11 +288,13 @@ class WebMapTextureController implements MapTextureController {
   int _needsRepaintFrames = 0;
   int _sleeps = 0;
   int _sessionAttachments = 0;
+  late final JSObject _createOptions;
 
   Future<void> _start(
     List<HeaderRule> httpHeaders,
     NativeCamera? initialCamera,
     NativeLimits? limits,
+    int? terrainDrapeMemoryLimitBytes,
   ) async {
     _runtime = _module.binding.runtimeHandle.create(JSObject());
     await _runtime
@@ -311,6 +319,12 @@ class WebMapTextureController implements MapTextureController {
             }.jsify()!
             as JSObject;
     options['eventMask'] = intToBigInt(mask);
+    if (terrainDrapeMemoryLimitBytes != null) {
+      options['terrainDrapeMemoryLimit'] = intToBigInt(
+        terrainDrapeMemoryLimitBytes,
+      );
+    }
+    _createOptions = options;
     _map = _runtime.createMap(options);
     await _map.ready.toDart;
     final mapOptions = limits == null ? JSObject() : _limitsOf(limits);
@@ -1658,6 +1672,18 @@ class WebMapTextureController implements MapTextureController {
   /// The overlay sources that the map added to the style.
   @visibleForTesting
   int overlaySourceAddsForTesting = 0;
+
+  /// The `terrainDrapeMemoryLimit` of the options that the map was created
+  /// with, or `null` without one.
+  @visibleForTesting
+  int? get terrainDrapeMemoryLimitForTesting {
+    final limit = _createOptions['terrainDrapeMemoryLimit'];
+    return limit == null
+        ? null
+        : int.parse(
+            globalContext.callMethod<JSString>('String'.toJS, limit).toDart,
+          );
+  }
 
   /// The tile detail tolerance that the map uses.
   @visibleForTesting

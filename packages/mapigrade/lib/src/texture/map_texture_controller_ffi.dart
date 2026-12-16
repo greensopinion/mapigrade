@@ -28,6 +28,7 @@ Future<MapTextureController> createMapTextureController({
   String? defaultUserAgent,
   NativeCamera? initialCamera,
   NativeLimits? limits,
+  int? terrainDrapeMemoryLimitBytes,
 }) async {
   final engine = await engineToken();
   late final _FfiMapTextureController controller;
@@ -77,6 +78,7 @@ Future<MapTextureController> createMapTextureController({
           : defaultUserAgent.toNativeUtf8(allocator: arena),
       camera,
       nativeLimits,
+      terrainDrapeMemoryLimitBytes ?? -1,
       outError,
     );
     String? error;

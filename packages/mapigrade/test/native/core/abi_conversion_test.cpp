@@ -141,6 +141,12 @@ TEST(ModesAndDurationsAreChecked) {
   CHECK(!ValidDuration(kInfinity));
 }
 
+TEST(NegativeDrapeMemoryLimitIsNone) {
+  CHECK(!DrapeMemoryLimitOf(-1));
+  CHECK(DrapeMemoryLimitOf(0) == 0U);
+  CHECK(DrapeMemoryLimitOf(268435456) == 268435456U);
+}
+
 map_texture_gesture_options GestureOptions() {
   map_texture_gesture_options options{};
   options.pan = 1;

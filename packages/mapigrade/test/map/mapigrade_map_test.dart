@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mapigrade/experimental.dart';
 import 'package:mapigrade/mapigrade.dart';
 import 'package:mapigrade/src/map/mapigrade_frame.dart';
 import 'package:mapigrade/src/map/mapigrade_map.dart';
@@ -13,11 +14,13 @@ void main() {
   late List<({NativeCamera camera, NativeLimits limits})> creations;
   late List<MapigradeException> errors;
   late List<String?> userAgents;
+  late List<int?> drapeLimits;
 
   setUp(() {
     map = FakeMapController();
     creations = [];
     userAgents = [];
+    drapeLimits = [];
     errors = [];
     debugCreateMapigradeMap =
         ({
@@ -26,9 +29,11 @@ void main() {
           required defaultUserAgent,
           required initialCamera,
           required limits,
+          required terrainDrapeMemoryLimitBytes,
         }) async {
           creations.add((camera: initialCamera, limits: limits));
           userAgents.add(defaultUserAgent);
+          drapeLimits.add(terrainDrapeMemoryLimitBytes);
           return map;
         };
   });
@@ -56,8 +61,12 @@ void main() {
     MapigradeCameraController? cameraController,
     List<Widget> children = const [],
     String? defaultUserAgent,
+    ExperimentalMapOptions experimental = const ExperimentalMapOptions(),
+    Key? key,
   }) => app(
     MapigradeMap(
+      key: key,
+      experimental: experimental,
       style: style,
       initialCamera: initial,
       defaultUserAgent: defaultUserAgent,
@@ -244,6 +253,7 @@ void main() {
       required defaultUserAgent,
       required initialCamera,
       required limits,
+      required terrainDrapeMemoryLimitBytes,
     }) async => throw const MapTextureException('not supported');
     await tester.pumpWidget(mapWidget(children: [const Text('child')]));
     await tester.pump();
@@ -299,6 +309,83 @@ void main() {
     await tester.pump();
     expect(tester.takeException(), isNull);
     expect(userAgents, ['ExampleApp/1.2']);
+  });
+
+  group('terrain drape memory limit', () {
+    testWidgets('the map is created with 256 MiB by default', (tester) async {
+      await tester.pumpWidget(mapWidget());
+      await tester.pump();
+      expect(drapeLimits, [268435456]);
+    });
+
+    testWidgets('null creates the map without a limit', (tester) async {
+      await tester.pumpWidget(
+        mapWidget(
+          experimental: const ExperimentalMapOptions(
+            terrainDrapeMemoryLimitBytes: null,
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(drapeLimits, [null]);
+    });
+
+    testWidgets('options changed on a map in the tree create no other map', (
+      tester,
+    ) async {
+      await tester.pumpWidget(mapWidget());
+      await tester.pump();
+      await tester.pumpWidget(
+        mapWidget(
+          experimental: const ExperimentalMapOptions(
+            terrainDrapeMemoryLimitBytes: null,
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(drapeLimits, [268435456]);
+    });
+
+    testWidgets('a new key creates a map with the new options', (tester) async {
+      await tester.pumpWidget(mapWidget(key: const ValueKey(1)));
+      await tester.pump();
+      await tester.pumpWidget(
+        mapWidget(
+          key: const ValueKey(2),
+          experimental: const ExperimentalMapOptions(
+            terrainDrapeMemoryLimitBytes: null,
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(drapeLimits, [268435456, null]);
+    });
+
+    final throwsForLimit = isA<ArgumentError>().having(
+      (e) => e.name,
+      'name',
+      'terrainDrapeMemoryLimitBytes',
+    );
+    const negative = ExperimentalMapOptions(terrainDrapeMemoryLimitBytes: -1);
+
+    testWidgets('a negative limit throws when the widget is inserted, and no '
+        'map is created', (tester) async {
+      await tester.pumpWidget(mapWidget(experimental: negative));
+      expect(tester.takeException(), throwsForLimit);
+      await tester.pump();
+      expect(creations, isEmpty);
+    });
+
+    testWidgets('a negative limit throws when the widget is rebuilt', (
+      tester,
+    ) async {
+      await tester.pumpWidget(mapWidget());
+      await tester.pump();
+      await tester.pumpWidget(mapWidget(experimental: negative));
+      expect(tester.takeException(), throwsForLimit);
+      expect(creations, hasLength(1));
+    });
   });
 
   testWidgets('new limits are sent to the map', (tester) async {
@@ -392,6 +479,7 @@ void main() {
         required defaultUserAgent,
         required initialCamera,
         required limits,
+        required terrainDrapeMemoryLimitBytes,
       }) async => FakeMapController();
       final controller = MapigradeController();
       final cameraController = MapigradeCameraController();

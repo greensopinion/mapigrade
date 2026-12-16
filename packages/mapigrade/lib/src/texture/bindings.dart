@@ -375,6 +375,7 @@ typedef MapTextureEventCallback = Void Function(
     Pointer<Utf8>,
     Pointer<MapTextureCameraStruct>,
     Pointer<MapTextureLimitsStruct>,
+    Int64,
     Pointer<Pointer<Utf8>>,
   )
 >(symbol: 'map_texture_create')
@@ -389,6 +390,7 @@ external int mapTextureCreate(
   Pointer<Utf8> userAgent,
   Pointer<MapTextureCameraStruct> initialCamera,
   Pointer<MapTextureLimitsStruct> limits,
+  int terrainDrapeMemoryLimit,
   Pointer<Pointer<Utf8>> outError,
 );
 

@@ -321,6 +321,39 @@ void main() {
     map.dispose();
   });
 
+  group('terrain drape memory limit', () {
+    Future<int?> limitOf(
+      WidgetTester tester, {
+      required bool given,
+      int? limit,
+    }) async {
+      final map = (await tester.runAsync(
+        () => given
+            ? MapTextureController.create(
+                pixelRatio: 2,
+                terrainDrapeMemoryLimitBytes: limit,
+              )
+            : MapTextureController.create(pixelRatio: 2),
+      ))!;
+      final result =
+          (map as WebMapTextureController).terrainDrapeMemoryLimitForTesting;
+      map.dispose();
+      return result;
+    }
+
+    testWidgets('the map is created with 256 MiB by default', (tester) async {
+      expect(await limitOf(tester, given: false), 268435456);
+    });
+
+    testWidgets('the map is created with a given limit', (tester) async {
+      expect(await limitOf(tester, given: true, limit: 134217728), 134217728);
+    });
+
+    testWidgets('null creates the map without a limit', (tester) async {
+      expect(await limitOf(tester, given: true), isNull);
+    });
+  });
+
   group('markers on the drawn ground (task 2.7)', () {
     final markers = [
       _sanFrancisco,

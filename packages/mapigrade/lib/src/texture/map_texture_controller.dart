@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:latlong2/latlong.dart';
 
 import '../default_user_agent.dart';
+import '../experimental_map_options.dart';
 import 'map_texture_controller_ffi.dart'
     if (dart.library.js_interop) 'map_texture_controller_web.dart'
     as platform;
@@ -911,6 +912,10 @@ abstract interface class MapTextureController {
   /// without calling native code for a value that is empty, contains only
   /// spaces and horizontal tabs, or contains a character other than printable
   /// ASCII and horizontal tab.
+  ///
+  /// The map limits the GPU memory of its terrain's drapes to
+  /// [terrainDrapeMemoryLimitBytes], and has no limit for `null`. Throws an
+  /// [ArgumentError] without calling native code for a negative value.
   static Future<MapTextureController> create({
     required double pixelRatio,
     bool copyFree = true,
@@ -918,8 +923,15 @@ abstract interface class MapTextureController {
     String? defaultUserAgent,
     NativeCamera? initialCamera,
     NativeLimits? limits,
+    int? terrainDrapeMemoryLimitBytes =
+        ExperimentalMapOptions.defaultTerrainDrapeMemoryLimitBytes,
   }) async {
     checkDefaultUserAgent(defaultUserAgent);
+    checkExperimentalMapOptions(
+      ExperimentalMapOptions(
+        terrainDrapeMemoryLimitBytes: terrainDrapeMemoryLimitBytes,
+      ),
+    );
     if (!nativeLibraryAvailable) {
       throw const MapTextureException(
         'the native library of mapigrade is not available in this '
@@ -933,6 +945,7 @@ abstract interface class MapTextureController {
       defaultUserAgent: defaultUserAgent,
       initialCamera: initialCamera,
       limits: limits,
+      terrainDrapeMemoryLimitBytes: terrainDrapeMemoryLimitBytes,
     );
   }
 

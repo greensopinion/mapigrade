@@ -88,6 +88,13 @@ inline bool ValidDuration(double duration_ms) {
   return std::isfinite(duration_ms);
 }
 
+// The terrain drape memory limit of map_texture_create(): nothing for a
+// negative value.
+inline std::optional<uint64_t> DrapeMemoryLimitOf(int64_t limit) {
+  if (limit < 0) return std::nullopt;
+  return static_cast<uint64_t>(limit);
+}
+
 // The camera of `camera`, or nothing for a value that isn't finite or a field
 // that isn't a MAP_TEXTURE_CAMERA_* bit.
 inline std::optional<Camera> CameraOf(const map_texture_camera& camera) {

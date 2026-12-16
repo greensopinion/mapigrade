@@ -1,7 +1,9 @@
 import 'package:flutter/widgets.dart';
+import 'package:mapigrade/experimental.dart';
 import 'package:mapigrade/mapigrade.dart';
 // ignore: implementation_imports
-import 'package:mapigrade/src/integration.dart' show checkDefaultUserAgent;
+import 'package:mapigrade/src/integration.dart'
+    show checkDefaultUserAgent, checkExperimentalMapOptions;
 
 import 'layer_alignment.dart';
 import 'map_texture_layer.dart';
@@ -24,6 +26,7 @@ final class MapigradeLayer extends StatelessWidget {
     this.alignment = const LayerAlignment.prediction(),
     this.httpHeaders = const [],
     this.defaultUserAgent,
+    this.experimental = const ExperimentalMapOptions(),
     this.onStyleLoaded,
     this.onError,
     this.metrics,
@@ -77,6 +80,14 @@ final class MapigradeLayer extends StatelessWidget {
   /// character other than printable ASCII and horizontal tab.
   final String? defaultUserAgent;
 
+  /// Options that can change or be removed in any release; import
+  /// `package:flutter_mapigrade/experimental.dart` to set them.
+  ///
+  /// Read when the layer creates its map. To change them, give the layer a
+  /// new [key]. The layer throws an [ArgumentError] when it is built with a
+  /// negative [ExperimentalMapOptions.terrainDrapeMemoryLimitBytes].
+  final ExperimentalMapOptions experimental;
+
   /// Called each time the map has loaded a style. For a style URL this can be
   /// twice: MapLibre loads a cached copy first, and loads the style again when
   /// the network response to the same request contains it.
@@ -115,11 +126,13 @@ final class MapigradeLayer extends StatelessWidget {
       throw ArgumentError.value(lead, 'lead', 'must be greater than 0');
     }
     checkDefaultUserAgent(defaultUserAgent);
+    checkExperimentalMapOptions(experimental);
     return MapTextureLayer(
       style: style,
       alignment: alignment,
       httpHeaders: httpHeaders,
       defaultUserAgent: defaultUserAgent,
+      experimental: experimental,
       onStyleLoaded: onStyleLoaded,
       onError: onError,
       metrics: metrics,

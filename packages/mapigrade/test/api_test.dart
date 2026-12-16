@@ -1,8 +1,8 @@
 // The API test of the package-api spec for mapigrade (design D70 of the
 // public-api change, D230 of the split-mapigrade-package change): what the
-// main library exports, the naming rule for its exported names, and the
-// class modifiers of exported classes. Adding API requires editing
-// `expectedNames`.
+// main library and the experimental library export, the naming rule for their
+// exported names, and the class modifiers of exported classes. Adding API
+// requires editing `expectedNames` or `expectedExperimentalNames`.
 @Timeout(Duration(minutes: 3))
 library;
 
@@ -17,6 +17,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
 const mainLibrary = 'package:mapigrade/mapigrade.dart';
+const experimentalLibrary = 'package:mapigrade/experimental.dart';
+
+const expectedExperimentalNames = {'ExperimentalMapOptions'};
 
 const expectedNames = {
   'MapigradeController',
@@ -99,14 +102,19 @@ void main() {
   final packageRoot = p.normalize(Directory.current.absolute.path);
   late AnalysisContext context;
   late LibraryElement library;
+  late LibraryElement experimental;
 
   setUpAll(() async {
     context = AnalysisContextCollection(
       includedPaths: [packageRoot],
       sdkPath: dartSdkPath(),
     ).contextFor(packageRoot);
-    final result = await context.currentSession.getLibraryByUri(mainLibrary);
-    library = (result as LibraryElementResult).element;
+    Future<LibraryElement> load(String uri) async =>
+        (await context.currentSession.getLibraryByUri(
+          uri,
+        ) as LibraryElementResult).element;
+    library = await load(mainLibrary);
+    experimental = await load(experimentalLibrary);
   });
 
   Map<String, Element> exportsOf(LibraryElement library) => {
@@ -114,6 +122,12 @@ void main() {
         in library.exportNamespace.definedNames2.entries)
       // A setter is listed as `name=`.
       key.endsWith('=') ? key.substring(0, key.length - 1) : key: value,
+  };
+
+  /// The exports of the main and the experimental library.
+  Map<String, Element> allExports() => {
+    ...exportsOf(library),
+    ...exportsOf(experimental),
   };
 
   test('the main library exports exactly the names of the spec', () {
@@ -132,14 +146,18 @@ void main() {
     );
   });
 
-  test('every export directive of the main library has a show list', () {
-    final path = p.join(packageRoot, 'lib', 'mapigrade.dart');
-    final unit =
-        (context.currentSession.getParsedUnit(path) as ParsedUnitResult).unit;
+  test('the experimental library exports exactly the names of the spec', () {
+    expect(exportsOf(experimental).keys.toSet(), expectedExperimentalNames);
+  });
+
+  test('every export directive of both libraries has a show list', () {
     final withoutShow = [
-      for (final directive in unit.directives.whereType<ExportDirective>())
-        if (!directive.combinators.any((c) => c is ShowCombinator))
-          directive.uri.stringValue,
+      for (final file in ['mapigrade.dart', 'experimental.dart'])
+        for (final directive in (context.currentSession.getParsedUnit(
+          p.join(packageRoot, 'lib', file),
+        ) as ParsedUnitResult).unit.directives.whereType<ExportDirective>())
+          if (!directive.combinators.any((c) => c is ShowCombinator))
+            '$file: ${directive.uri.stringValue}',
     ];
     expect(
       withoutShow,
@@ -153,9 +171,7 @@ void main() {
     for (final uri in otherLibraries) {
       final result = await context.currentSession.getLibraryByUri(uri);
       final other = exportsOf((result as LibraryElementResult).element);
-      for (final MapEntry(key: name, value: element) in exportsOf(
-        library,
-      ).entries) {
+      for (final MapEntry(key: name, value: element) in allExports().entries) {
         final otherElement = other[name];
         if (otherElement != null && otherElement != element) {
           violations.add('$name is also exported by $uri');
@@ -167,7 +183,7 @@ void main() {
 
   test('exported widgets start with $allowedPrefix', () {
     final violations = [
-      for (final MapEntry(key: name, :value) in exportsOf(library).entries)
+      for (final MapEntry(key: name, :value) in allExports().entries)
         if (value is ClassElement &&
             value.allSupertypes.any(
               (t) =>
@@ -183,7 +199,7 @@ void main() {
 
   test('exported classes are closed to applications', () {
     final violations = <String>[];
-    for (final MapEntry(key: name, :value) in exportsOf(library).entries) {
+    for (final MapEntry(key: name, :value) in allExports().entries) {
       // Applications can't extend or implement an enum.
       if (value is EnumElement) continue;
       // A re-exported class of another package keeps that package's
@@ -206,7 +222,8 @@ void main() {
     expect(violations, isEmpty);
   });
 
-  test('lib/ has no library outside lib/src/ other than the main library', () {
+  test('lib/ has no library outside lib/src/ other than the main and the '
+      'experimental library', () {
     final files = [
       for (final file
           in Directory(p.join(packageRoot, 'lib'))
@@ -215,8 +232,9 @@ void main() {
               .where((f) => f.path.endsWith('.dart')))
         p.relative(file.path, from: packageRoot),
     ];
-    expect(files.where((f) => !p.isWithin('lib/src', f)), [
-      'lib/mapigrade.dart',
-    ]);
+    expect(
+      files.where((f) => !p.isWithin('lib/src', f)),
+      unorderedEquals(['lib/mapigrade.dart', 'lib/experimental.dart']),
+    );
   });
 }
