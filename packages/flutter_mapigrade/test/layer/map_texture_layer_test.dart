@@ -15,6 +15,7 @@ import 'package:flutter_map/flutter_map.dart' as fm show MapCamera;
 // The layer's children read the camera through MapInheritedModel; the test
 // that builds it directly fails when a flutter_map release changes it.
 import 'package:flutter_map/src/map/inherited_model.dart';
+import 'package:mapigrade/experimental.dart';
 import 'package:mapigrade/src/camera_projection.dart';
 import 'package:mapigrade/src/style_source.dart';
 import 'package:flutter_mapigrade/src/layer/flutter_map_camera.dart';
@@ -35,6 +36,7 @@ Future<MapTextureController> _failingCreate({
   required bool copyFree,
   required List<HttpHeaderRule> httpHeaders,
   required String? defaultUserAgent,
+  required int? terrainDrapeMemoryLimitBytes,
 }) async =>
     throw const MapTextureException('map_texture_create failed with -3');
 
@@ -232,6 +234,7 @@ void main() {
         required bool copyFree,
         required List<HttpHeaderRule> httpHeaders,
         required String? defaultUserAgent,
+        required int? terrainDrapeMemoryLimitBytes,
       }) async => fake,
     );
     await tester.pumpWidget(
@@ -342,6 +345,7 @@ void main() {
       required bool copyFree,
       required List<HttpHeaderRule> httpHeaders,
       required String? defaultUserAgent,
+      required int? terrainDrapeMemoryLimitBytes,
     }) async {
       calls.add(defaultUserAgent);
       return _FakeController();
@@ -363,6 +367,62 @@ void main() {
     expect(calls, ['ExampleApp/1.2', null]);
   });
 
+  testWidgets('passes the terrain drape memory limit to the factory once', (
+    tester,
+  ) async {
+    final calls = <int?>[];
+    Future<MapTextureController> create({
+      required double pixelRatio,
+      required bool copyFree,
+      required List<HttpHeaderRule> httpHeaders,
+      required String? defaultUserAgent,
+      required int? terrainDrapeMemoryLimitBytes,
+    }) async {
+      calls.add(terrainDrapeMemoryLimitBytes);
+      return _FakeController();
+    }
+
+    MapTextureLayer layer([
+      ExperimentalMapOptions experimental = const ExperimentalMapOptions(),
+    ]) => MapTextureLayer(
+      style: StyleSource.url('https://example.com/style.json'),
+      createController: create,
+      experimental: experimental,
+    );
+
+    await tester.pumpWidget(_map(layer()));
+    await tester.pumpWidget(
+      _map(
+        layer(const ExperimentalMapOptions(terrainDrapeMemoryLimitBytes: null)),
+      ),
+    );
+    expect(tester.takeException(), isNull);
+    expect(calls, [268435456]);
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(
+      _map(
+        layer(
+          const ExperimentalMapOptions(
+            terrainDrapeMemoryLimitBytes: 128 * 1024 * 1024,
+          ),
+        ),
+      ),
+    );
+    expect(calls, [268435456, 134217728]);
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(
+      Column(
+        children: [
+          Expanded(child: _map(layer())),
+          Expanded(child: _map(layer())),
+        ],
+      ),
+    );
+    expect(calls, [268435456, 134217728, 268435456, 268435456]);
+  });
+
   testWidgets('passes httpHeaders to the factory once', (tester) async {
     final calls = <List<HttpHeaderRule>>[];
     final controllers = <_FakeController>[];
@@ -371,6 +431,7 @@ void main() {
       required bool copyFree,
       required List<HttpHeaderRule> httpHeaders,
       required String? defaultUserAgent,
+      required int? terrainDrapeMemoryLimitBytes,
     }) async {
       calls.add(httpHeaders);
       final controller = _FakeController();
@@ -420,6 +481,7 @@ void main() {
             required bool copyFree,
             required List<HttpHeaderRule> httpHeaders,
             required String? defaultUserAgent,
+            required int? terrainDrapeMemoryLimitBytes,
           }) async => throw const MapTextureException(message),
           onError: failures.add,
         ),
@@ -450,6 +512,7 @@ void main() {
                 required bool copyFree,
                 required List<HttpHeaderRule> httpHeaders,
                 required String? defaultUserAgent,
+                required int? terrainDrapeMemoryLimitBytes,
               }) {
                 creations++;
                 return creation.future;
@@ -524,6 +587,7 @@ void main() {
       required bool copyFree,
       required List<HttpHeaderRule> httpHeaders,
       required String? defaultUserAgent,
+      required int? terrainDrapeMemoryLimitBytes,
     }) async {
       final controller = _FakeController();
       controllers.add(controller);
@@ -692,6 +756,7 @@ void main() {
                   required bool copyFree,
                   required List<HttpHeaderRule> httpHeaders,
                   required String? defaultUserAgent,
+                  required int? terrainDrapeMemoryLimitBytes,
                 }) async => layerController,
                 onChildCamera: (id, camera) => childCameras.add((id, camera)),
                 children: children ?? [probe('child')],
@@ -968,6 +1033,7 @@ void main() {
           required bool copyFree,
           required List<HttpHeaderRule> httpHeaders,
           required String? defaultUserAgent,
+          required int? terrainDrapeMemoryLimitBytes,
         }) async => map;
 
     Widget map(List<MapTextureLayer> layers) => MediaQuery(
@@ -1117,6 +1183,7 @@ void main() {
               required bool copyFree,
               required List<HttpHeaderRule> httpHeaders,
               required String? defaultUserAgent,
+              required int? terrainDrapeMemoryLimitBytes,
             }) => creation.future,
           ),
         ]),

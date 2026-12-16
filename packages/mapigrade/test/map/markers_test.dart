@@ -29,6 +29,7 @@ void main() {
       required defaultUserAgent,
       required initialCamera,
       required limits,
+      required terrainDrapeMemoryLimitBytes,
     }) async => map;
   });
   tearDown(() => debugCreateMapigradeMap = null);

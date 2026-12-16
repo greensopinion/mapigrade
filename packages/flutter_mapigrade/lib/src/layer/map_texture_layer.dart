@@ -12,6 +12,7 @@ import 'package:flutter_map/flutter_map.dart' as fm;
 // that a flutter_map release that changes it fails the tests.
 // ignore: implementation_imports
 import 'package:flutter_map/src/map/inherited_model.dart';
+import 'package:mapigrade/experimental.dart';
 import 'package:mapigrade/mapigrade.dart';
 // ignore: implementation_imports
 import 'package:mapigrade/src/integration.dart';
@@ -27,6 +28,7 @@ typedef MapTextureControllerFactory = Future<MapTextureController> Function({
   required bool copyFree,
   required List<HttpHeaderRule> httpHeaders,
   required String? defaultUserAgent,
+  required int? terrainDrapeMemoryLimitBytes,
 });
 
 /// The widget that `MapigradeLayer` builds, with the parameters that only
@@ -42,6 +44,7 @@ class MapTextureLayer extends StatefulWidget {
     this.onError,
     this.httpHeaders = const [],
     this.defaultUserAgent,
+    this.experimental = const ExperimentalMapOptions(),
     this.copyFree = true,
     this.metrics,
     this.children = const [],
@@ -72,6 +75,9 @@ class MapTextureLayer extends StatefulWidget {
 
   /// Read when the layer creates its map.
   final String? defaultUserAgent;
+
+  /// Read when the layer creates its map.
+  final ExperimentalMapOptions experimental;
 
   /// Whether the map renders directly into the displayed buffers (the
   /// default); see [MapTextureController.create]. Read when the layer creates
@@ -111,6 +117,7 @@ Future<MapTextureController> _createController({
   required bool copyFree,
   required List<HttpHeaderRule> httpHeaders,
   required String? defaultUserAgent,
+  required int? terrainDrapeMemoryLimitBytes,
 }) => MapTextureController.create(
   pixelRatio: pixelRatio,
   copyFree: copyFree,
@@ -118,6 +125,7 @@ Future<MapTextureController> _createController({
     for (final rule in httpHeaders) (url: rule.url, headers: rule.headers),
   ],
   defaultUserAgent: defaultUserAgent,
+  terrainDrapeMemoryLimitBytes: terrainDrapeMemoryLimitBytes,
 );
 
 const _sentCameraCount = 32;
@@ -193,6 +201,8 @@ class _MapTextureLayerState extends State<MapTextureLayer> {
         copyFree: widget.copyFree,
         httpHeaders: widget.httpHeaders,
         defaultUserAgent: widget.defaultUserAgent,
+        terrainDrapeMemoryLimitBytes:
+            widget.experimental.terrainDrapeMemoryLimitBytes,
       );
     } on MapTextureException catch (e) {
       if (!mounted) return;

@@ -24,6 +24,7 @@ std::optional<std::string> Optional(const char* text) {
 using map_texture::MapTexture;
 using map_texture::MapRegistry;
 using map_texture::abi::CameraOf;
+using map_texture::abi::DrapeMemoryLimitOf;
 using map_texture::abi::GestureInputOf;
 using map_texture::abi::GestureResultOf;
 using map_texture::abi::LimitsOf;
@@ -87,6 +88,7 @@ int64_t map_texture_create(int64_t engine, double pixel_ratio,
                            const char* user_agent,
                            const map_texture_camera* initial_camera,
                            const map_texture_limits* limits,
+                           int64_t terrain_drape_memory_limit,
                            char** out_error) {
   if (out_error != nullptr) *out_error = nullptr;
   auto fail = [out_error](int64_t error, const std::string& message) {
@@ -121,7 +123,8 @@ int64_t map_texture_create(int64_t engine, double pixel_ratio,
   auto texture = MapTexture::Create(handle, engine, pixel_ratio, copy_free != 0,
                                     reservation.cache_size, std::move(rules),
                                     user_agent != nullptr ? user_agent : "",
-                                    callback, &error, owned);
+                                    callback, &error, owned,
+                                    DrapeMemoryLimitOf(terrain_drape_memory_limit));
   if (!texture) return fail(MAP_TEXTURE_ERROR_CREATE_FAILED, error);
   Registry().Add(handle, std::move(texture));
   return handle;

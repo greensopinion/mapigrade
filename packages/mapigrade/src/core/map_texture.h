@@ -71,14 +71,17 @@ class MapTexture : public std::enable_shared_from_this<MapTexture> {
   // MapLibre's default. With a non-empty `user_agent`, it is the runtime's
   // User-Agent; otherwise the runtime keeps MapLibre's default. With
   // `owned_camera`, the map owns its camera and starts at it; otherwise Dart
-  // owns the camera.
+  // owns the camera. With `terrain_drape_memory_limit`, the map limits the GPU
+  // memory of its terrain's drapes to that many bytes; otherwise it has no
+  // limit.
   // Returns null on failure and sets `out_error`.
   static std::shared_ptr<MapTexture> Create(
       int64_t handle, int64_t engine, double pixel_ratio, bool copy_free,
       std::optional<uint64_t> maximum_cache_size,
       std::vector<HttpHeaderRule> header_rules, std::string user_agent,
       map_texture_event_callback callback, std::string* out_error,
-      std::optional<OwnedCamera> owned_camera = std::nullopt);
+      std::optional<OwnedCamera> owned_camera = std::nullopt,
+      std::optional<uint64_t> terrain_drape_memory_limit = std::nullopt);
 
   ~MapTexture();
 
@@ -260,7 +263,8 @@ class MapTexture : public std::enable_shared_from_this<MapTexture> {
              std::optional<uint64_t> maximum_cache_size,
              std::vector<HttpHeaderRule> header_rules, std::string user_agent,
              map_texture_event_callback callback,
-             std::optional<OwnedCamera> owned_camera);
+             std::optional<OwnedCamera> owned_camera,
+             std::optional<uint64_t> terrain_drape_memory_limit);
 
   bool Start(bool copy_free, std::string* out_error);
   void Run();
@@ -525,6 +529,7 @@ class MapTexture : public std::enable_shared_from_this<MapTexture> {
   const double initial_pixel_ratio_;
   const std::optional<uint64_t> maximum_cache_size_;
   const std::optional<OwnedCamera> owned_camera_;
+  const std::optional<uint64_t> terrain_drape_memory_limit_;
 
   // Fixed after the constructor. The runtime copies them into its native
   // header rules.

@@ -350,6 +350,10 @@ typedef struct map_texture_stats {
 // each HTTP request whose header rule sets none; with null or an empty
 // string, it sends MapLibre's default.
 //
+// With `terrain_drape_memory_limit` of 0 or more, the map limits the GPU
+// memory of its terrain's drapes to that many bytes; with a negative value it
+// has no limit.
+//
 // Returns a handle (> 0) or a negative MAP_TEXTURE_ERROR_* value. On failure
 // `*out_error`, if non-null, is a message to free with
 // map_texture_string_free().
@@ -358,7 +362,8 @@ MAP_TEXTURE_EXPORT int64_t map_texture_create(
     const char* const* header_strings, const int32_t* header_counts,
     int32_t rule_count, const char* user_agent,
     const map_texture_camera* initial_camera,
-    const map_texture_limits* limits, char** out_error);
+    const map_texture_limits* limits, int64_t terrain_drape_memory_limit,
+    char** out_error);
 
 // Frees a string returned by map_texture_create().
 MAP_TEXTURE_EXPORT void map_texture_string_free(char* string);

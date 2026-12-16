@@ -6,6 +6,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -125,5 +126,8 @@ int PartialFramesReported();
 std::string LastAssetPath();
 // The User-Agent option of the last runtime created, or "<null>" for none.
 std::string LastUserAgent();
+// The terrain drape memory limit of the last map created, or nothing when its
+// options didn't set one.
+std::optional<uint64_t> LastDrapeMemoryLimit();
 
 }  // namespace ffi_wrappers

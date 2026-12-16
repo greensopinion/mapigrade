@@ -225,6 +225,7 @@ void main() {
     required bool copyFree,
     required List<dynamic> httpHeaders,
     required String? defaultUserAgent,
+    required int? terrainDrapeMemoryLimitBytes,
   }) async => fake;
 
   setUp(() {
@@ -243,6 +244,7 @@ void main() {
         required bool copyFree,
         required List<dynamic> httpHeaders,
         required String? defaultUserAgent,
+        required int? terrainDrapeMemoryLimitBytes,
       }) => creation.future;
       await tester.pumpWidget(
         _app([
@@ -276,6 +278,7 @@ void main() {
         required bool copyFree,
         required List<dynamic> httpHeaders,
         required String? defaultUserAgent,
+        required int? terrainDrapeMemoryLimitBytes,
       }) => creation.future;
       await tester.pumpWidget(
         _app([
@@ -658,6 +661,7 @@ void main() {
         required bool copyFree,
         required List<dynamic> httpHeaders,
         required String? defaultUserAgent,
+        required int? terrainDrapeMemoryLimitBytes,
       }) async => throw const MapTextureException('map_texture_create failed');
       await tester.pumpWidget(
         _app(

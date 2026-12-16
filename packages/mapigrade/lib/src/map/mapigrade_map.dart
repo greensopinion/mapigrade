@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 
 import '../camera_projection.dart';
 import '../default_user_agent.dart';
+import '../experimental_map_options.dart';
 import '../http_header_rule.dart';
 import '../mapigrade_controller.dart';
 import '../mapigrade_exception.dart';
@@ -27,6 +28,7 @@ typedef MapigradeMapCreate = Future<MapTextureController> Function({
   required String? defaultUserAgent,
   required NativeCamera initialCamera,
   required NativeLimits limits,
+  required int? terrainDrapeMemoryLimitBytes,
 });
 
 /// For tests: when not null, a [MapigradeMap] creates its map with this.
@@ -39,6 +41,7 @@ Future<MapTextureController> _create({
   required String? defaultUserAgent,
   required NativeCamera initialCamera,
   required NativeLimits limits,
+  required int? terrainDrapeMemoryLimitBytes,
 }) => MapTextureController.create(
   pixelRatio: pixelRatio,
   httpHeaders: [
@@ -47,6 +50,7 @@ Future<MapTextureController> _create({
   defaultUserAgent: defaultUserAgent,
   initialCamera: initialCamera,
   limits: limits,
+  terrainDrapeMemoryLimitBytes: terrainDrapeMemoryLimitBytes,
 );
 
 /// The native limits of [limits].
@@ -89,6 +93,7 @@ final class MapigradeMap extends StatefulWidget {
     this.onLongPress,
     this.onSecondaryTap,
     this.hapticFeedback = true,
+    this.experimental = const ExperimentalMapOptions(),
     this.children = const [],
   });
 
@@ -164,6 +169,15 @@ final class MapigradeMap extends StatefulWidget {
   /// platform's selection feedback on iOS and Android.
   final bool hapticFeedback;
 
+  /// Options that can change or be removed in any release; import
+  /// `package:mapigrade/experimental.dart` to set them.
+  ///
+  /// Read when the map is created. To change them, give the widget a new
+  /// [key]. The widget throws an [ArgumentError] when it is inserted into the
+  /// tree or rebuilt with a negative
+  /// [ExperimentalMapOptions.terrainDrapeMemoryLimitBytes].
+  final ExperimentalMapOptions experimental;
+
   /// Drawn above the map.
   final List<Widget> children;
 
@@ -226,6 +240,7 @@ class MapigradeMapState extends State<MapigradeMap> {
     super.initState();
     // Before the map is created, so that an invalid value creates none.
     checkDefaultUserAgent(widget.defaultUserAgent);
+    checkExperimentalMapOptions(widget.experimental);
     checkCameraFocus(widget.initialCamera);
     if (widget.controller case final controller?) {
       bindControllerWithWorld(
@@ -290,6 +305,8 @@ class MapigradeMapState extends State<MapigradeMap> {
         defaultUserAgent: widget.defaultUserAgent,
         initialCamera: nativeCamera(widget.initialCamera),
         limits: nativeLimits(_limits),
+        terrainDrapeMemoryLimitBytes:
+            widget.experimental.terrainDrapeMemoryLimitBytes,
       );
     } on MapTextureException catch (e) {
       if (!mounted) return;
@@ -498,6 +515,7 @@ class MapigradeMapState extends State<MapigradeMap> {
     // throw from build, and leaves the element inconsistent for a throw from
     // didUpdateWidget.
     checkDefaultUserAgent(widget.defaultUserAgent);
+    checkExperimentalMapOptions(widget.experimental);
     checkCameraFocus(widget.initialCamera);
     final map = _map;
     final chosen = map == null ? null : _chooseFrame(map);

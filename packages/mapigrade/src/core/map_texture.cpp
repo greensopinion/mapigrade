@@ -302,7 +302,8 @@ std::shared_ptr<MapTexture> MapTexture::Create(
     std::optional<uint64_t> maximum_cache_size,
     std::vector<HttpHeaderRule> header_rules, std::string user_agent,
     map_texture_event_callback callback, std::string* out_error,
-    std::optional<OwnedCamera> owned_camera) {
+    std::optional<OwnedCamera> owned_camera,
+    std::optional<uint64_t> terrain_drape_memory_limit) {
   if (!(pixel_ratio > 0) || !std::isfinite(pixel_ratio)) {
     *out_error = "invalid pixel ratio";
     return nullptr;
@@ -310,7 +311,7 @@ std::shared_ptr<MapTexture> MapTexture::Create(
   std::shared_ptr<MapTexture> texture(
       new MapTexture(handle, engine, pixel_ratio, maximum_cache_size,
                      std::move(header_rules), std::move(user_agent), callback,
-                     owned_camera));
+                     owned_camera, terrain_drape_memory_limit));
   if (!texture->Start(copy_free, out_error)) return nullptr;
   return texture;
 }
@@ -320,12 +321,14 @@ MapTexture::MapTexture(int64_t handle, int64_t engine, double pixel_ratio,
                        std::vector<HttpHeaderRule> header_rules,
                        std::string user_agent,
                        map_texture_event_callback callback,
-                       std::optional<OwnedCamera> owned_camera)
+                       std::optional<OwnedCamera> owned_camera,
+                       std::optional<uint64_t> terrain_drape_memory_limit)
     : handle_(handle),
       engine_(engine),
       initial_pixel_ratio_(pixel_ratio),
       maximum_cache_size_(maximum_cache_size),
       owned_camera_(owned_camera),
+      terrain_drape_memory_limit_(terrain_drape_memory_limit),
       header_rules_(std::move(header_rules)),
       user_agent_(std::move(user_agent)),
       callback_(callback) {
@@ -1297,6 +1300,10 @@ bool MapTexture::Init() {
   // Without the field bit, the map queues every event type.
   map_options.fields = MLN_MAP_CREATE_OPTION_EVENT_MASK;
   map_options.event_mask = owns_camera() ? kOwnedCameraEventMask : kMapEventMask;
+  if (terrain_drape_memory_limit_) {
+    map_options.fields |= MLN_MAP_CREATE_OPTION_TERRAIN_DRAPE_MEMORY_LIMIT;
+    map_options.terrain_drape_memory_limit = *terrain_drape_memory_limit_;
+  }
   // An accepted creation writes the map before it completes; Teardown()
   // releases it whether or not creation succeeds.
   if (!AwaitInit("mln_runtime_create_map", 30'000'000'000, [&](AsyncCall call) {

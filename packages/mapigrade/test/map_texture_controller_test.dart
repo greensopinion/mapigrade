@@ -40,6 +40,26 @@ void main() {
     expect(calls, isEmpty);
   });
 
+  test('create throws ArgumentError for a negative terrain drape memory '
+      'limit, before asking for the engine token', () async {
+    nativeLibraryAvailableOverride = true;
+    final calls = mockChannel(() async => 1);
+    await expectLater(
+      MapTextureController.create(
+        pixelRatio: 1,
+        terrainDrapeMemoryLimitBytes: -1,
+      ),
+      throwsA(
+        isA<ArgumentError>().having(
+          (e) => e.name,
+          'name',
+          'terrainDrapeMemoryLimitBytes',
+        ),
+      ),
+    );
+    expect(calls, isEmpty);
+  });
+
   test('create throws MapTextureException without the native library, '
       'before asking for the engine token', () async {
     nativeLibraryAvailableOverride = false;

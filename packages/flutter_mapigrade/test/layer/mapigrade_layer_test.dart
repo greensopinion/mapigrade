@@ -4,6 +4,7 @@
 // ignore_for_file: implementation_imports
 import 'package:flutter/widgets.dart';
 import 'package:flutter_map/flutter_map.dart';
+import 'package:mapigrade/experimental.dart';
 import 'package:mapigrade/src/http_header_rule.dart';
 import 'package:mapigrade/src/style_source.dart';
 import 'package:flutter_mapigrade/src/layer/layer_alignment.dart';
@@ -108,6 +109,39 @@ void main() {
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(layer(''));
     expect(tester.takeException(), throwsForDefaultUserAgent);
+  });
+
+  testWidgets('passes the experimental options, and throws an ArgumentError '
+      'for a negative terrain drape memory limit when it is inserted and when '
+      'it is rebuilt', (tester) async {
+    Widget layer(ExperimentalMapOptions experimental) => MediaQuery(
+      data: const MediaQueryData(size: Size.zero),
+      child: MapigradeLayer(
+        style: const StyleSource.url('https://example.com/style.json'),
+        experimental: experimental,
+      ),
+    );
+    final throwsForLimit = isA<ArgumentError>().having(
+      (e) => e.name,
+      'name',
+      'terrainDrapeMemoryLimitBytes',
+    );
+    const negative = ExperimentalMapOptions(terrainDrapeMemoryLimitBytes: -1);
+
+    await tester.pumpWidget(layer(negative));
+    expect(tester.takeException(), throwsForLimit);
+    expect(find.byType(MapTextureLayer), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+
+    const none = ExperimentalMapOptions(terrainDrapeMemoryLimitBytes: null);
+    await tester.pumpWidget(layer(none));
+    expect(tester.takeException(), isNull);
+    expect(
+      tester.widget<MapTextureLayer>(find.byType(MapTextureLayer)).experimental,
+      none,
+    );
+    await tester.pumpWidget(layer(negative));
+    expect(tester.takeException(), throwsForLimit);
   });
 
   testWidgets('passes a style document, the default alignment and no rules', (
