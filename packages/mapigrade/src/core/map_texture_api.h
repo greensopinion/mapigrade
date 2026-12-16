@@ -56,6 +56,10 @@ enum {
   // MAP_TEXTURE_OVERLAY_REJECTED. Each failure other than a rejection is sent
   // once for each style load.
   MAP_TEXTURE_EVENT_OVERLAY_FAILED = 11,
+  // A map that owns its camera: a gesture or its glide moved the camera to or
+  // across a notch. `notch_axis` is the mln_camera_axis, `notch_kind` the
+  // notch's kind and `notch_value` its value, in zoom levels or degrees.
+  MAP_TEXTURE_EVENT_NOTCH = 12,
 };
 
 // Why an overlay failed.
@@ -106,21 +110,19 @@ enum {
 #define MAP_TEXTURE_CAMERA_BEARING 4
 #define MAP_TEXTURE_CAMERA_PITCH 8
 #define MAP_TEXTURE_CAMERA_CENTER_ALTITUDE 16
-#define MAP_TEXTURE_CAMERA_PADDING 32
+#define MAP_TEXTURE_CAMERA_FOCUS 32
 #define MAP_TEXTURE_CAMERA_ROLL 128
 #define MAP_TEXTURE_CAMERA_FIELD_OF_VIEW 256
 
-// A camera with the fields of mln_camera, in its conventions. The padding is
-// in logical pixels.
+// A camera with the fields of mln_camera, in its conventions. The focus is
+// mln_focus: each fraction is between 0 and 1.
 typedef struct map_texture_camera {
   int32_t fields;
   double latitude;
   double longitude;
   double center_altitude;
-  double padding_top;
-  double padding_left;
-  double padding_bottom;
-  double padding_right;
+  double focus_x;
+  double focus_y;
   double zoom;
   double bearing;
   double pitch;
@@ -149,8 +151,9 @@ typedef struct map_texture_limits {
 #define MAP_TEXTURE_FIT_PITCH 4
 
 // The area and options of map_texture_fit_bounds(). `fields` has the
-// MAP_TEXTURE_FIT_* bits of the fields it sets. The padding is the camera's
-// padding after the fit, and the area fits inside the view less it.
+// MAP_TEXTURE_FIT_* bits of the fields it sets. The area fits inside the map
+// less the padding, in logical pixels, centered in what remains. The camera's
+// focus after the fit is the middle of what remains.
 typedef struct map_texture_fit {
   double south;
   double west;
@@ -170,10 +173,8 @@ typedef struct map_texture_fit {
 typedef struct map_texture_frame_view {
   double pitch;
   double center_altitude;
-  double padding_top;
-  double padding_left;
-  double padding_bottom;
-  double padding_right;
+  double focus_x;
+  double focus_y;
   double roll;
   double field_of_view;
   // mln_frame_transform.matrix, column-major: the 16 doubles of columns x, y,
@@ -237,6 +238,10 @@ typedef struct map_texture_event {
   // Set for MAP_TEXTURE_EVENT_OVERLAY_FAILED; otherwise null. UTF-8,
   // null-terminated.
   char* id;
+  // Set for MAP_TEXTURE_EVENT_NOTCH.
+  int32_t notch_axis;
+  int32_t notch_kind;
+  double notch_value;
 } map_texture_event;
 
 typedef void (*map_texture_event_callback)(map_texture_event* event);
@@ -424,11 +429,11 @@ MAP_TEXTURE_EXPORT int32_t map_texture_set_limits(
 // recognizer, from map_texture_gesture_create() until the map is disposed.
 
 // The options of the recognizer. A part that isn't enabled doesn't move the
-// camera. `momentum_model` is an mln_momentum_decay_model: with
-// MLN_MOMENTUM_DECAY_MODEL_FRICTION every part glides with a half-life of
-// `half_life_ms`, and with MLN_MOMENTUM_DECAY_MODEL_CURVE with Android's
-// fling defaults. A zoom of 0 for `double_tap_zoom` or `two_finger_tap_zoom`
-// leaves those taps to Dart.
+// camera. With `glides` on, a positive `half_life_ms` replaces the half-life
+// of each part that the FFI glides by friction, and 0 keeps the FFI's
+// momentum (designs D561 and D562 of the adopt-ffi-0-202612-5 change). A zoom
+// of 0 for `double_tap_zoom` or `two_finger_tap_zoom` leaves those taps to
+// Dart.
 typedef struct map_texture_gesture_options {
   int32_t pan;
   int32_t zoom;
@@ -438,7 +443,6 @@ typedef struct map_texture_gesture_options {
   int32_t snap_to_north;
   double double_tap_zoom;
   double two_finger_tap_zoom;
-  int32_t momentum_model;
   double half_life_ms;
 } map_texture_gesture_options;
 
@@ -469,16 +473,12 @@ typedef struct map_texture_gesture_input {
 } map_texture_gesture_input;
 
 // One mln_gesture_event, flattened. `type` is an mln_gesture_event_type. Taps
-// and long presses set `pointer_id`, `x` and `y`; notches `axis`, `kind` and
-// `value`.
+// and long presses set `pointer_id`, `x` and `y`.
 typedef struct map_texture_gesture_event {
   int32_t type;
   int32_t pointer_id;
   double x;
   double y;
-  int32_t axis;
-  int32_t kind;
-  double value;
 } map_texture_gesture_event;
 
 // An mln_gesture_result, flattened.

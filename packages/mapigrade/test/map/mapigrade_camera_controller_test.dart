@@ -44,22 +44,31 @@ void main() {
     expect(await fly, CameraTransitionOutcome.cancelled);
   });
 
-  test('a command camera that sets only the padding sets only its bit', () {
+  test('a command camera that sets only the focus sets only its bit', () {
     attach();
     controller.jumpTo(
-      const MapigradeCamera(padding: EdgeInsets.fromLTRB(1, 2, 3, 4)),
+      const MapigradeCamera(focus: FractionalOffset(0.25, 0.75)),
     );
     final camera = map.commands.single.$3;
     expect(camera.fields, 32);
-    expect(
-      (
-        camera.paddingLeft,
-        camera.paddingTop,
-        camera.paddingRight,
-        camera.paddingBottom,
+    expect((camera.focusX, camera.focusY), (0.25, 0.75));
+  });
+
+  test('a command with a focus outside the widget fails', () async {
+    attach();
+    await expectLater(
+      controller.jumpTo(
+        const MapigradeCamera(focus: FractionalOffset(0.5, 1.5)),
       ),
-      (1, 2, 3, 4),
+      throwsA(isA<ArgumentError>().having((e) => e.name, 'name', 'focus')),
     );
+    await expectLater(
+      controller.easeTo(
+        const MapigradeCamera(focus: FractionalOffset(-0.1, 0.5)),
+      ),
+      throwsA(isA<ArgumentError>().having((e) => e.name, 'name', 'focus')),
+    );
+    expect(map.commands, isEmpty);
   });
 
   test('fitBounds passes the area, padding and optional angles', () {
@@ -118,7 +127,7 @@ void main() {
         pitch: 0,
         roll: 0,
         fieldOfView: defaultFieldOfView,
-        padding: EdgeInsets.zero,
+        focus: FractionalOffset.center,
       ),
     );
     cameraControllerFrameDisplayed(

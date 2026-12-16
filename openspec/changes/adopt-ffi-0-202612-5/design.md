@@ -13,6 +13,20 @@ See proposal.md, "Why". The current pin is release v0.202612.3: FFI commit `5a5e
 
 Types also changed behind names that stayed. For example, `mln_camera_options` lost `padding` and gained `focus`. So a successful compile doesn't show that the port is complete.
 
+We read the header contract of each FFI function and type that `packages/mapigrade/src/` uses (task 2.1). These differences behind names that stayed change our code:
+
+| Changed | Our use | Change in our code |
+|---|---|---|
+| `mln_gesture_event_type`: with `MLN_GESTURE_EVENT_NOTCH` removed, `LONG_PRESS` is 4, `SINGLE_TAP` 5 and `DRAG_PENDING` 6 | Dart's `GestureEventType` repeats the numbers | `GestureEventType.longPress` is 4 |
+| `mln_gesture_event` has no axis, kind or value | `map_texture_gesture_event` copied them for the notch | `map_texture_gesture_event` has the type, the pointer and the position only |
+| `mln_map_snapshot.bounds` is `camera_settings` (`mln_camera_settings`), which also has the momentum and the detents | none before | the base momentum and detents come from `camera_settings` after the map's creation (D561) |
+| `mln_camera_fit_options` sets `margin` and `focus`; the bits of its `fields` have new values | `FitCommandOf()` and the fit in `map_texture.cpp` | the fit sets `MLN_CAMERA_FIT_OPTION_MARGIN` and `MLN_CAMERA_FIT_OPTION_FOCUS` from the padding and the map's size (D560); the code uses the bits by name |
+| `mln_gesture_options.axes` is `mln_gesture_axes`, with one `bool` per axis and an `MLN_GESTURE_AXES_*` bit for each | `GestureOptionsOf()` | sets the four bits and the four `bool`s |
+| The runtime event `MLN_RUNTIME_EVENT_MAP_CAMERA_NOTCH` arrives only with `MLN_RUNTIME_EVENT_FLAG_MAP_CAMERA_NOTCH` in the map's event mask | the event mask of a map that owns its camera | the mask has the flag (D563) |
+| In the TypeScript binding: `MapHandle.viewConverterCreate` is removed, and `pixelsForLatLngs`, `latLngsForPixels` and `getLocationInfo` of `MapHandle` take the view; `Camera.padding` is `focus`; `CameraFitOptions` has `margin` and `focus`; `GestureAxes` has one `boolean` per axis; `MapSnapshot` has `cameraSettings`; the runtime event 25 has the payload `cameraNotch` | `binding.dart` and `map_texture_controller_web.dart` | as in the C++ core |
+
+`mln_map_viewport` gained `padding`, `mln_tile_id` lost `wrap`, and `MLN_TILE_OPERATION_NULL` was removed. Our code uses none of them, and `MLN_TILE_OPERATION_ERROR` kept its value.
+
 **The npm packages.** We examined the three packages at 0.202612.5 on 2026-12-16 with `scripts/check_ffi_npm_packages.py --accept-npm-age 0.202612.5`, and compared them with those of 0.202612.3, for which the user made the earlier exception after the review in the design of adopt-ffi-0-202612-3:
 
 | Check | Result |

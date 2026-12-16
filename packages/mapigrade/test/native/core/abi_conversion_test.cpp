@@ -65,15 +65,13 @@ map_texture_camera AllCameraFields() {
   camera.fields = MAP_TEXTURE_CAMERA_CENTER | MAP_TEXTURE_CAMERA_ZOOM |
                   MAP_TEXTURE_CAMERA_BEARING | MAP_TEXTURE_CAMERA_PITCH |
                   MAP_TEXTURE_CAMERA_CENTER_ALTITUDE |
-                  MAP_TEXTURE_CAMERA_PADDING | MAP_TEXTURE_CAMERA_ROLL |
+                  MAP_TEXTURE_CAMERA_FOCUS | MAP_TEXTURE_CAMERA_ROLL |
                   MAP_TEXTURE_CAMERA_FIELD_OF_VIEW;
   camera.latitude = 1;
   camera.longitude = 2;
   camera.center_altitude = 3;
-  camera.padding_top = 4;
-  camera.padding_left = 5;
-  camera.padding_bottom = 6;
-  camera.padding_right = 7;
+  camera.focus_x = 0.25;
+  camera.focus_y = 0.75;
   camera.zoom = 8;
   camera.bearing = 9;
   camera.pitch = 10;
@@ -86,7 +84,8 @@ TEST(CameraOfCopiesEveryField) {
   auto camera = CameraOf(AllCameraFields());
   CHECK(camera.has_value());
   if (!camera) return;
-  CHECK((*camera == map_texture::Camera{1, 2, 8, 9, 10, 3, {4, 5, 6, 7}, 11, 12}));
+  CHECK((*camera ==
+         map_texture::Camera{1, 2, 8, 9, 10, 3, {0.25, 0.75}, 11, 12}));
 }
 
 TEST(CameraOfRejectsUnknownFieldsAndValuesThatAreNotFinite) {
@@ -152,8 +151,7 @@ map_texture_gesture_options GestureOptions() {
   options.snap_to_north = 1;
   options.double_tap_zoom = 1;
   options.two_finger_tap_zoom = 0;
-  options.momentum_model = MLN_MOMENTUM_DECAY_MODEL_FRICTION;
-  options.half_life_ms = 250;
+  options.half_life_ms = 346;
   return options;
 }
 
@@ -161,37 +159,116 @@ TEST(GestureOptionsAreTranslated) {
   mln_gesture_options out = GestureOptionsOf(GestureOptions());
   CHECK(out.size == sizeof(out));
   const mln_gesture_axes& axes = out.axes;
-  CHECK(axes.pan.enabled && axes.pan.glides);
-  CHECK(axes.pan.momentum.model == MLN_MOMENTUM_DECAY_MODEL_FRICTION);
-  CHECK(axes.pan.momentum.fields ==
-        (MLN_MOMENTUM_DECAY_MODEL | MLN_MOMENTUM_DECAY_HALF_LIFE_MS));
-  CHECK(axes.pan.momentum.half_life_ms == 250);
-  CHECK(!axes.zoom.enabled && axes.zoom.glides);
-  CHECK(axes.bearing.enabled && axes.bearing.snaps);
-  CHECK((axes.bearing.fields & MLN_GESTURE_AXIS_OPTION_SNAPS) != 0);
-  CHECK((axes.zoom.fields & MLN_GESTURE_AXIS_OPTION_SNAPS) == 0);
-  CHECK(axes.bearing.detents);
-  CHECK((axes.bearing.fields & MLN_GESTURE_AXIS_OPTION_DETENTS) != 0);
-  CHECK((axes.zoom.fields & MLN_GESTURE_AXIS_OPTION_DETENTS) == 0);
-  CHECK(axes.pitch.enabled);
+  CHECK(axes.fields == (MLN_GESTURE_AXES_PAN | MLN_GESTURE_AXES_ZOOM |
+                        MLN_GESTURE_AXES_BEARING | MLN_GESTURE_AXES_PITCH));
+  CHECK(axes.pan && !axes.zoom && axes.bearing && axes.pitch);
   CHECK(out.gestures.double_tap.enabled &&
         out.gestures.double_tap.zoom_levels == 1);
   CHECK(!out.gestures.two_finger_tap.enabled);
 }
 
-TEST(CurveMomentumHasNoHalfLife) {
+TEST(GestureOptionsTurnEachPartOnAndOff) {
   map_texture_gesture_options options = GestureOptions();
-  options.momentum_model = MLN_MOMENTUM_DECAY_MODEL_CURVE;
-  options.glides = 0;
-  options.snap_to_north = 0;
+  options.pan = 0;
+  options.zoom = 1;
+  options.rotate = 0;
+  options.pitch = 0;
+  options.double_tap_zoom = 0;
+  options.two_finger_tap_zoom = -1;
   mln_gesture_options out = GestureOptionsOf(options);
-  CHECK(out.axes.pan.momentum.model == MLN_MOMENTUM_DECAY_MODEL_CURVE);
-  CHECK(out.axes.pan.momentum.fields == MLN_MOMENTUM_DECAY_MODEL);
-  CHECK(out.axes.pitch.momentum.half_life_ms == 0);
-  CHECK(!out.axes.pan.glides && !out.axes.bearing.snaps);
-  // Without the field's bit, MapLibre's default would turn the resistance on.
-  CHECK(!out.axes.bearing.detents);
-  CHECK((out.axes.bearing.fields & MLN_GESTURE_AXIS_OPTION_DETENTS) != 0);
+  CHECK(!out.axes.pan && out.axes.zoom && !out.axes.bearing &&
+        !out.axes.pitch);
+  CHECK(!out.gestures.double_tap.enabled);
+  CHECK(out.gestures.two_finger_tap.enabled &&
+        out.gestures.two_finger_tap.zoom_levels == -1);
+}
+
+mln_axis_momentum Friction(double half_life_ms, double stop_speed) {
+  mln_axis_momentum momentum{};
+  momentum.model = MLN_MOMENTUM_MODEL_FRICTION;
+  momentum.data.friction = {half_life_ms, stop_speed};
+  momentum.min_speed = 200;
+  momentum.max_speed = 10000;
+  momentum.max_distance = kInfinity;
+  return momentum;
+}
+
+// Momentum and detents as the FFI's defaults, with a curve for the pitch.
+CameraMotion BaseMotion() {
+  CameraMotion base;
+  base.momentum.pan = Friction(140, 10);
+  base.momentum.zoom = Friction(140, 0.01);
+  base.momentum.bearing = Friction(140, 1);
+  base.momentum.pitch.model = MLN_MOMENTUM_MODEL_CURVE;
+  base.momentum.pitch.data.curve = {1000, 555, 0.7, {0.175, 0.5, 0.35, 1}};
+  base.detents.bearing = {360, 0, 12, 0.5, 7, 300};
+  base.detents.zoom = {1, 0, 0, 0, 0, 0};
+  return base;
+}
+
+TEST(MotionOptionsReplaceTheHalfLifeOfFriction) {
+  mln_map_options out = MotionOptionsOf(BaseMotion(), GestureOptions());
+  CHECK(out.size == sizeof(out));
+  CHECK(out.fields == (MLN_MAP_OPTION_MOMENTUM | MLN_MAP_OPTION_DETENTS));
+  const mln_camera_momentum& momentum = out.momentum;
+  CHECK(momentum.pan.model == MLN_MOMENTUM_MODEL_FRICTION &&
+        momentum.pan.data.friction.half_life_ms == 346 &&
+        momentum.pan.data.friction.stop_speed == 10);
+  CHECK(momentum.pan.min_speed == 200 && momentum.pan.max_speed == 10000 &&
+        std::isinf(momentum.pan.max_distance));
+  CHECK(momentum.zoom.data.friction.half_life_ms == 346 &&
+        momentum.zoom.data.friction.stop_speed == 0.01);
+  CHECK(momentum.bearing.data.friction.half_life_ms == 346);
+  // An axis whose base isn't friction keeps its base.
+  CHECK(momentum.pitch.model == MLN_MOMENTUM_MODEL_CURVE &&
+        momentum.pitch.data.curve.duration_ms == 555);
+  CHECK(out.detents.bearing.width == 12 &&
+        out.detents.bearing.snap_tolerance == 7);
+  CHECK(out.detents.zoom.spacing == 1);
+}
+
+TEST(MotionOptionsWithoutAHalfLifeKeepTheBase) {
+  map_texture_gesture_options options = GestureOptions();
+  options.half_life_ms = 0;
+  mln_map_options out = MotionOptionsOf(BaseMotion(), options);
+  CHECK(out.momentum.pan.data.friction.half_life_ms == 140);
+  CHECK(out.momentum.bearing.data.friction.half_life_ms == 140);
+  CHECK(out.momentum.pan.min_speed == 200);
+}
+
+TEST(MotionOptionsWithoutGlidesHaveNoMomentum) {
+  map_texture_gesture_options options = GestureOptions();
+  options.glides = 0;
+  mln_map_options out = MotionOptionsOf(BaseMotion(), options);
+  CHECK(out.momentum.pan.model == MLN_MOMENTUM_MODEL_NONE);
+  CHECK(out.momentum.zoom.model == MLN_MOMENTUM_MODEL_NONE);
+  CHECK(out.momentum.bearing.model == MLN_MOMENTUM_MODEL_NONE);
+  CHECK(out.momentum.pitch.model == MLN_MOMENTUM_MODEL_NONE);
+  CHECK(out.detents.bearing.snap_tolerance == 7);
+}
+
+TEST(MotionOptionsWithoutTheSnapHaveNoBearingDetent) {
+  map_texture_gesture_options options = GestureOptions();
+  options.snap_to_north = 0;
+  mln_map_options out = MotionOptionsOf(BaseMotion(), options);
+  CHECK(out.detents.bearing.spacing == 0 && out.detents.bearing.width == 0 &&
+        out.detents.bearing.strength == 0 &&
+        out.detents.bearing.snap_tolerance == 0);
+  CHECK(out.detents.zoom.spacing == 1);
+  CHECK(out.momentum.pan.data.friction.half_life_ms == 346);
+}
+
+TEST(GestureOptionsNeedAHalfLifeThatIsFiniteAndNotNegative) {
+  map_texture_gesture_options options = GestureOptions();
+  CHECK(ValidGestureOptions(options));
+  options.half_life_ms = 0;
+  CHECK(ValidGestureOptions(options));
+  options.half_life_ms = -1;
+  CHECK(!ValidGestureOptions(options));
+  options.half_life_ms = kNaN;
+  CHECK(!ValidGestureOptions(options));
+  options.half_life_ms = kInfinity;
+  CHECK(!ValidGestureOptions(options));
 }
 
 map_texture_gesture_input Input(int32_t type) {
@@ -275,26 +352,25 @@ TEST(GestureResultIsFlattened) {
   result.box_zoom_active = true;
   result.box_zoom = {{1, 2}, {3, 4}};
   result.event_count = 2;
-  result.events[0].type = MLN_GESTURE_EVENT_NOTCH;
-  result.events[0].data.notch = {MLN_GESTURE_AXIS_BEARING, 7, 90,
-                                    MLN_GESTURE_NOTCH_SOURCE_ACTIVE};
+  result.events[0].type = MLN_GESTURE_EVENT_LONG_PRESS;
+  result.events[0].data.long_press = {2, {7, 8}};
   result.events[1].type = MLN_GESTURE_EVENT_DOUBLE_TAP;
   result.events[1].data.double_tap = {4, {5, 6}};
   map_texture_gesture_result out;
-  out.events[1].axis = 9;
+  out.events[2].x = 9;
   GestureResultOf(result, &out);
   CHECK(out.handled == 1 && out.next_tick == MLN_GESTURE_NEXT_TICK_FRAME &&
         out.next_tick_ms == 16 && out.box_zoom_active == 1);
   CHECK(out.box_min_x == 1 && out.box_min_y == 2 && out.box_max_x == 3 &&
         out.box_max_y == 4);
   CHECK(out.event_count == 2);
-  CHECK(out.events[0].type == MLN_GESTURE_EVENT_NOTCH &&
-        out.events[0].axis == MLN_GESTURE_AXIS_BEARING &&
-        out.events[0].kind == 7 && out.events[0].value == 90 &&
-        out.events[0].pointer_id == 0);
+  CHECK(out.events[0].type == MLN_GESTURE_EVENT_LONG_PRESS &&
+        out.events[0].pointer_id == 2 && out.events[0].x == 7 &&
+        out.events[0].y == 8);
   CHECK(out.events[1].type == MLN_GESTURE_EVENT_DOUBLE_TAP &&
         out.events[1].pointer_id == 4 && out.events[1].x == 5 &&
-        out.events[1].y == 6 && out.events[1].axis == 0);
+        out.events[1].y == 6);
+  CHECK(out.events[2].x == 0);
 }
 
 TEST(GestureResultKeepsAtMostFourEvents) {
@@ -324,15 +400,43 @@ TEST(FitCommandTranslatesTheFitFields) {
         none->duration_ms == 500);
   CHECK(none->south == -1 && none->west == -2 && none->north == 1 &&
         none->east == 2);
-  CHECK((none->camera.padding == map_texture::EdgeInsets{10, 20, 30, 40}));
+  // Without its bit, the fit has no padding.
+  CHECK((none->fit_padding == map_texture::EdgeInsets{}));
   CHECK(none->camera.bearing == 45 && none->camera.pitch == 30);
   map_texture_fit all = Fit();
   all.fields = MAP_TEXTURE_FIT_PADDING | MAP_TEXTURE_FIT_BEARING |
                MAP_TEXTURE_FIT_PITCH;
   auto every = FitCommandOf(7, MLN_CAMERA_UPDATE_MODE_JUMP, all, -1);
-  CHECK(every && every->fields == (MLN_CAMERA_FIT_OPTION_PADDING |
-                                   MLN_CAMERA_FIT_OPTION_BEARING |
-                                   MLN_CAMERA_FIT_OPTION_PITCH));
+  CHECK(every.has_value());
+  if (!every) return;
+  CHECK(every->fields ==
+        (MLN_CAMERA_FIT_OPTION_BEARING | MLN_CAMERA_FIT_OPTION_PITCH));
+  CHECK((every->fit_padding == map_texture::EdgeInsets{10, 20, 30, 40}));
+}
+
+TEST(FitPlacementCentersTheAreaInTheMapLessThePadding) {
+  mln_camera_fit_options fit{};
+  FitPlacementOf({400, 20, 20, 20}, 600, 800, &fit);
+  CHECK(fit.fields ==
+        (MLN_CAMERA_FIT_OPTION_MARGIN | MLN_CAMERA_FIT_OPTION_FOCUS));
+  CHECK(fit.margin.top == 400 && fit.margin.left == 20 &&
+        fit.margin.bottom == 20 && fit.margin.right == 20);
+  CHECK(fit.focus.x == 0.5 && fit.focus.y == 0.7375);
+  mln_camera_fit_options uneven{};
+  FitPlacementOf({0, 100, 0, 0}, 400, 300, &uneven);
+  CHECK(uneven.focus.x == 0.625 && uneven.focus.y == 0.5);
+  mln_camera_fit_options none{};
+  FitPlacementOf({}, 400, 300, &none);
+  CHECK(none.focus.x == 0.5 && none.focus.y == 0.5);
+}
+
+TEST(FitPlacementWithoutASizeHasNoFocus) {
+  mln_camera_fit_options fit{};
+  FitPlacementOf({10, 10, 10, 10}, 0, 800, &fit);
+  CHECK(fit.fields == MLN_CAMERA_FIT_OPTION_MARGIN && fit.margin.top == 10);
+  mln_camera_fit_options flat{};
+  FitPlacementOf({10, 10, 10, 10}, 400, 0, &flat);
+  CHECK(flat.fields == MLN_CAMERA_FIT_OPTION_MARGIN);
 }
 
 TEST(FitCommandRejectsInvalidArguments) {

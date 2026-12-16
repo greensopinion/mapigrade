@@ -122,16 +122,23 @@ class MapTexture : public std::enable_shared_from_this<MapTexture> {
   // The gesture recognizer (designs D237 and D240), on any thread. Each
   // returns the FFI's status. Create fails with MLN_STATUS_INVALID_STATE when
   // the map has a recognizer, or doesn't own its camera; the others fail with
-  // it when the map has none.
-  mln_status GestureCreate(const mln_gesture_options& options,
+  // it when the map has none. Create and SetOptions also set the map's
+  // momentum and detents (designs D561 and D562 of the adopt-ffi-0-202612-5
+  // change), without waiting for the map thread.
+  mln_status GestureCreate(const map_texture_gesture_options& options,
                            std::string* out_error);
-  mln_status GestureSetOptions(const mln_gesture_options& options);
+  mln_status GestureSetOptions(const map_texture_gesture_options& options);
   mln_status GestureHandle(const mln_gesture_input& input, double time_ms,
                            mln_gesture_result* out_result);
   mln_status GestureTick(double time_ms, mln_gesture_result* out_result);
 
   // For tests, any thread: the map's camera as of the last command that ran.
   std::optional<Camera> CameraForTesting();
+  // For tests, any thread: the momentum and detents that the map had after
+  // its creation, for a map that owns its camera.
+  std::optional<abi::CameraMotion> BaseMotionForTesting();
+  // For tests, any thread: the map's momentum and detents now.
+  std::optional<abi::CameraMotion> MotionForTesting();
   std::optional<double> LodZoomToleranceForTesting();
 
   // Any thread except the map thread. While paused, the map thread submits no
@@ -741,9 +748,20 @@ class MapTexture : public std::enable_shared_from_this<MapTexture> {
   uint64_t camera_events_seen_ = 0;
   bool settle_pending_ = false;
 
-  // The gesture recognizer, or MLN_HANDLE_NULL.
+  // Sets the momentum and the detents of `motion_options_` on the map once
+  // `base_motion_` is known. Needs recognizer_mutex_.
+  void ApplyMotionLocked();
+  // Map thread, after the map's creation: reads the FFI's momentum and
+  // detents.
+  void ReadBaseMotion();
+
+  // The gesture recognizer, or MLN_HANDLE_NULL, the map's momentum and
+  // detents before any gesture options, and the gesture options to apply to
+  // them.
   std::mutex recognizer_mutex_;
   mln_gesture_recognizer recognizer_ = MLN_HANDLE_NULL;
+  std::optional<abi::CameraMotion> base_motion_;
+  std::optional<map_texture_gesture_options> motion_options_;
 };
 
 // Writes the camera fields beyond the center, zoom and bearing, the matrix,

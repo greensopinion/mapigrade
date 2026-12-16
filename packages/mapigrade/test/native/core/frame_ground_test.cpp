@@ -1,4 +1,4 @@
-// Tests of frame_ground.h, with the view converter functions of
+// Tests of frame_ground.h, with the conversion functions of
 // fake_projection.cpp.
 #include <cmath>
 #include <cstdint>
@@ -44,16 +44,20 @@ std::vector<double> Positions(FrameGround& ground, uint64_t frame_id,
 TEST(FrameGroundProjectsWithTheFramesView) {
   fake_projection::Reset();
   FrameGround ground;
-  ground.Record(kMap, 1, {});
-  // Without markers, Record creates no view converter; the first query does.
-  CHECK(ground.ConvertersCreatedForTesting() == 0);
+  mln_map_view view{};
+  view.camera.zoom = 5;
+  ground.Record(kMap, 1, view);
+  // Without markers, Record converts nothing.
+  CHECK(ground.ConversionsForTesting() == 0);
   CHECK(Projects(ground, 1, 10, 20, {40, 30, 110}));
   double latitude = 0;
   double longitude = 0;
   CHECK(ground.Unproject(1, 40, 30, &latitude, &longitude));
   CHECK(latitude == 10 && longitude == 20);
-  CHECK(ground.ConvertersCreatedForTesting() == 1);
-  CHECK((Fake().maps == std::vector<mln_map>{kMap}));
+  // A projection and its location, and an unprojection.
+  CHECK(ground.ConversionsForTesting() == 3);
+  CHECK((Fake().maps == std::vector<mln_map>{kMap, kMap, kMap}));
+  CHECK((Fake().zooms == std::vector<double>{5, 5, 5}));
 }
 
 TEST(FrameGroundKnowsOnlyTheKeptFrames) {
@@ -70,10 +74,8 @@ TEST(FrameGroundKnowsOnlyTheKeptFrames) {
     ground.Record(kMap, frame, {});
     CHECK(ground.Project(frame, 0, 0, &point));
   }
-  CHECK(Fake().released.empty());
-  // The next frame takes the place of the first and disposes its converter.
+  // The next frame takes the place of the first.
   ground.Record(kMap, FrameGround::kFrames + 1, {});
-  CHECK((Fake().released == std::vector<mln_view_converter>{1}));
   CHECK(!ground.Project(1, 0, 0, &point));
   CHECK(ground.Project(FrameGround::kFrames + 1, 0, 0, &point));
 }
@@ -104,25 +106,19 @@ TEST(FrameGroundKeepsTheDisplayedFrame) {
 
   ground.Clear();
   CHECK(!ground.Project(second, 0, 0, &point));
-  CHECK(Fake().released.size() == Fake().maps.size());
 }
 
-TEST(FrameGroundFailsWhenTheConverterFails) {
+TEST(FrameGroundFailsWhenTheConversionFails) {
   fake_projection::Reset();
   FrameGround ground;
   ground.Record(kMap, 1, {});
   GroundPoint point;
   double latitude = 0;
   double longitude = 0;
-  Fake().create = MLN_STATUS_INVALID_STATE;
+  Fake().pixels_for_lat_lngs = MLN_STATUS_INVALID_STATE;
   CHECK(!ground.Project(1, 0, 0, &point));
+  Fake().lat_lngs_for_pixels = MLN_STATUS_INVALID_STATE;
   CHECK(!ground.Unproject(1, 0, 0, &latitude, &longitude));
-  Fake().create = MLN_STATUS_OK;
-  Fake().pixels_for_lat_lngs = MLN_STATUS_INVALID_ARGUMENT;
-  CHECK(!ground.Project(1, 0, 0, &point));
-  Fake().lat_lngs_for_pixels = MLN_STATUS_INVALID_ARGUMENT;
-  CHECK(!ground.Unproject(1, 0, 0, &latitude, &longitude));
-  CHECK(ground.ConvertersCreatedForTesting() == 1);
 }
 
 TEST(FrameGroundElevationIsZeroWithoutTerrain) {
@@ -178,31 +174,23 @@ TEST(FrameGroundHasNoMarkerPositionsWhenTheConverterFails) {
   FrameGround ground;
   const double markers[] = {10, 20};
   ground.SetMarkers(1, markers, 1);
-  Fake().create = MLN_STATUS_INVALID_STATE;
+  Fake().pixels_for_lat_lngs = MLN_STATUS_INVALID_STATE;
   ground.Record(kMap, 1, {});
   CHECK(Positions(ground, 1, 1).empty());
-  Fake().create = MLN_STATUS_OK;
-  Fake().pixels_for_lat_lngs = MLN_STATUS_INVALID_ARGUMENT;
-  ground.Record(kMap, 2, {});
-  CHECK(Positions(ground, 2, 1).empty());
 }
 
-TEST(FrameGroundDisposesItsConverters) {
+TEST(FrameGroundClearForgetsTheFrames) {
   fake_projection::Reset();
-  {
-    FrameGround ground;
-    GroundPoint point;
-    ground.Record(kMap, 1, {});
-    ground.Record(kMap, 2, {});
-    CHECK(ground.Project(1, 0, 0, &point));
-    CHECK(ground.Project(2, 0, 0, &point));
-    ground.Clear();
-    CHECK((Fake().released == std::vector<mln_view_converter>{1, 2}));
-    CHECK(!ground.Project(1, 0, 0, &point));
-    ground.Record(kMap, 3, {});
-    CHECK(ground.Project(3, 0, 0, &point));
-  }
-  CHECK((Fake().released == std::vector<mln_view_converter>{1, 2, 3}));
+  FrameGround ground;
+  GroundPoint point;
+  ground.Record(kMap, 1, {});
+  ground.Record(kMap, 2, {});
+  CHECK(ground.Project(1, 0, 0, &point));
+  ground.Clear();
+  CHECK(!ground.Project(1, 0, 0, &point));
+  CHECK(!ground.Project(2, 0, 0, &point));
+  ground.Record(kMap, 3, {});
+  CHECK(ground.Project(3, 0, 0, &point));
 }
 
 mln_map_view ViewOf(const char* from, const char* to) {

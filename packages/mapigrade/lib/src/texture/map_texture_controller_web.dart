@@ -87,6 +87,7 @@ const _eventSpriteLoaded = 8388608;
 const _eventSpriteError = 16777216;
 const _eventCameraWillChange = 2;
 const _eventCameraDidChange = 8;
+const _eventCameraNotch = 33554432;
 const _mapEventMask =
     _eventStyleLoaded |
     _eventLoadingFailed |
@@ -114,6 +115,7 @@ const _typeSourceChanged = 16;
 const _typeSpriteRequested = 22;
 const _typeSpriteLoaded = 23;
 const _typeSpriteError = 24;
+const _typeCameraNotch = 25;
 
 // `TileOperation.error`.
 const _tileError = 6;
@@ -151,29 +153,25 @@ const _settleCheck = Duration(milliseconds: 50);
 // FrameGround::kFrames of the C++ core.
 const _keptFrames = 8;
 
+@JS('Object.assign')
+external JSObject _objectAssign(JSObject target, JSObject source);
+
 // `GestureEvent` kinds of the binding, by their `mln_gesture_event_type`.
 const _gestureEventTypes = {
   'tap': GestureEventType.tap,
   'doubleTap': GestureEventType.doubleTap,
   'twoFingerTap': GestureEventType.twoFingerTap,
-  'notch': GestureEventType.notch,
   'longPress': GestureEventType.longPress,
 };
 
-/// A rendered frame, with the view that its converter needs and the
+/// A rendered frame, with the view that its conversions need and the
 /// positions of the marker lists on its ground.
 class _Frame {
   _Frame(this.camera, this.view);
 
   final FrameCamera camera;
   final MapViewJs view;
-  ViewConverterJs? converter;
   final positions = <int, ({Float64List points, int version})>{};
-
-  void release() {
-    converter?.dispose();
-    converter = null;
-  }
 }
 
 /// The controller of a map on web. Public only for the package's tests, which
@@ -249,6 +247,9 @@ class WebMapTextureController implements MapTextureController {
   FrameCamera? _displayedFrame;
   FrameCamera? _readyFrame;
   MapViewJs? _lastView;
+  // The map's momentum and detents after its creation: the FFI's defaults.
+  JSObject? _baseMomentum;
+  JSObject? _baseDetents;
 
   // Dart's cameras: the last sequence number, the cameras whose update hasn't
   // completed, and the render update generation and sequence number of each
@@ -296,7 +297,9 @@ class WebMapTextureController implements MapTextureController {
     }
     final mask =
         _mapEventMask |
-        (_ownsCamera ? _eventCameraWillChange | _eventCameraDidChange : 0);
+        (_ownsCamera
+            ? _eventCameraWillChange | _eventCameraDidChange | _eventCameraNotch
+            : 0);
     final options =
         {
               'initialExtent': {
@@ -317,6 +320,9 @@ class WebMapTextureController implements MapTextureController {
     mapOptions['lodZoomTolerance'] = _lodZoomTolerance.toJS;
     await _map.setOptions(mapOptions).toDart;
     if (_ownsCamera) {
+      final settings = _map.getSnapshot().cameraSettings;
+      _baseMomentum = settings.momentum;
+      _baseDetents = settings.detents;
       final camera = initialCamera!;
       if (camera.fields != 0) {
         await _map
@@ -402,44 +408,25 @@ class WebMapTextureController implements MapTextureController {
       if (has(4)) 'bearing': camera.bearing,
       if (has(8)) 'pitch': camera.pitch,
       if (has(16)) 'centerAltitude': camera.centerAltitude,
-      if (has(32))
-        'padding': {
-          'top': camera.paddingTop,
-          'left': camera.paddingLeft,
-          'bottom': camera.paddingBottom,
-          'right': camera.paddingRight,
-        },
+      if (has(32)) 'focus': {'x': camera.focusX, 'y': camera.focusY},
       if (has(128)) 'roll': camera.roll,
       if (has(256)) 'fieldOfView': camera.fieldOfView,
     };
   }
 
   // The FFI's options for [options], as GestureOptionsOf() of the C++ core
-  // makes them (designs D240 and D285).
+  // makes them.
   static JSObject _gestureOptionsOf(NativeGestureOptions options) {
-    final momentum = {
-      'model': options.momentumModel,
-      if (options.momentumModel == 0) 'halfLifeMs': options.halfLifeMs,
-    };
-    Map<String, Object> axis(bool enabled) => {
-      'enabled': enabled,
-      'glides': options.glides,
-      'momentum': momentum,
-    };
     Map<String, Object> tapZoom(double zoomLevels) => {
       'enabled': zoomLevels != 0,
       'zoomLevels': zoomLevels,
     };
     return {
           'axes': {
-            'pan': axis(options.pan),
-            'zoom': axis(options.zoom),
-            'bearing': {
-              ...axis(options.rotate),
-              'snaps': options.snapToNorth,
-              'detents': options.snapToNorth,
-            },
-            'pitch': axis(options.pitch),
+            'pan': options.pan,
+            'zoom': options.zoom,
+            'bearing': options.rotate,
+            'pitch': options.pitch,
           },
           'gestures': {
             'doubleTap': tapZoom(options.doubleTapZoom),
@@ -447,6 +434,68 @@ class WebMapTextureController implements MapTextureController {
           },
         }.jsify()!
         as JSObject;
+  }
+
+  // The map's momentum and detents for [options], from the FFI's defaults
+  // that the map had after its creation, as MotionOptionsOf() of the C++ core
+  // makes them (designs D561 and D562).
+  JSObject _motionOptionsOf(NativeGestureOptions options) {
+    final momentum = JSObject();
+    for (final axis in const ['pan', 'zoom', 'bearing', 'pitch']) {
+      momentum[axis] = _axisMomentumOf(
+        _baseMomentum![axis]! as JSObject,
+        options,
+      );
+    }
+    final detents = _copyOf(_baseDetents!);
+    if (!options.snapToNorth) {
+      detents['bearing'] = {
+        'spacing': 0,
+        'offset': 0,
+        'width': 0,
+        'strength': 0,
+        'snapTolerance': 0,
+        'snapDurationMs': 0,
+      }.jsify();
+    }
+    return JSObject()
+      ..['momentum'] = momentum
+      ..['detents'] = detents;
+  }
+
+  static JSObject _axisMomentumOf(JSObject base, NativeGestureOptions options) {
+    if (!options.glides) {
+      return {
+            'data': {'kind': 'none'},
+            'minSpeed': 0,
+            'maxSpeed': 0,
+            'maxDistance': 0,
+          }.jsify()!
+          as JSObject;
+    }
+    final axis = _copyOf(base);
+    final data = axis['data']! as JSObject;
+    if (options.halfLifeMs > 0 &&
+        (data['kind']! as JSString).toDart == 'friction') {
+      final friction = _copyOf(data['value']! as JSObject)
+        ..['halfLifeMs'] = options.halfLifeMs.toJS;
+      axis['data'] = JSObject()
+        ..['kind'] = 'friction'.toJS
+        ..['value'] = friction;
+    }
+    return axis;
+  }
+
+  static JSObject _copyOf(JSObject object) => _objectAssign(JSObject(), object);
+
+  void _applyMotion(NativeGestureOptions options) {
+    _map
+        .setOptions(_motionOptionsOf(options))
+        .toDart
+        .then(
+          (_) {},
+          onError: (Object e) => _report('mln_map_set_options: $e'),
+        );
   }
 
   // ---------------------------------------------------------------------
@@ -519,6 +568,18 @@ class WebMapTextureController implements MapTextureController {
           final payload = event.payload;
           if (payload.kind == 'glyphs') {
             _events.add(LoadingFailed(_glyphFailure(payload.value!, message)));
+          }
+        case _typeCameraNotch:
+          final payload = event.payload;
+          if (payload.kind == 'cameraNotch') {
+            final notch = payload.value!;
+            _events.add(
+              CameraNotch(
+                axis: (notch['axis']! as JSNumber).toDartInt,
+                kind: (notch['kind']! as JSNumber).toDartInt,
+                value: (notch['value']! as JSNumber).toDartDouble,
+              ),
+            );
           }
         case _typeCameraWillChange || _typeCameraDidChange:
           final payload = event.payload;
@@ -719,7 +780,7 @@ class WebMapTextureController implements MapTextureController {
         column.w,
       ],
     ]);
-    final padding = camera.padding;
+    final focus = camera.focus;
     final frameCamera = FrameCamera(
       frameId: _nextFrameId++,
       camera: MapCamera(
@@ -738,10 +799,8 @@ class WebMapTextureController implements MapTextureController {
       view: FrameView(
         pitch: camera.pitch,
         centerAltitude: camera.centerAltitude,
-        paddingTop: padding.top,
-        paddingLeft: padding.left,
-        paddingBottom: padding.bottom,
-        paddingRight: padding.right,
+        focusX: focus.x,
+        focusY: focus.y,
         roll: camera.roll,
         fieldOfView: camera.fieldOfView,
         matrix: matrix,
@@ -753,8 +812,6 @@ class WebMapTextureController implements MapTextureController {
     );
     _lastView = view;
     final index = frameCamera.frameId % _keptFrames;
-    final evicted = _kept[index];
-    if (evicted != null && !identical(evicted, _displayed)) evicted.release();
     final frame = _Frame(frameCamera, view);
     _kept[index] = frame;
     if (_markers.isNotEmpty) _recordMarkers(frame);
@@ -762,19 +819,20 @@ class WebMapTextureController implements MapTextureController {
   }
 
   void _recordMarkers(_Frame frame) {
-    final converter = _converterOf(frame);
-    if (converter == null) return;
     for (final MapEntry(key: list, :value) in _markers.entries) {
       final coordinates = value.coordinates;
       try {
-        final points = converter
-            .pixelsForLatLngs([for (final c in coordinates) _latLngJs(c)].toJS)
+        final points = _map
+            .pixelsForLatLngs(
+              frame.view,
+              [for (final c in coordinates) _latLngJs(c)].toJS,
+            )
             .toDart;
         final out = Float64List(3 * coordinates.length);
         final globe = frame.camera.view!.globe;
         for (var i = 0; i < coordinates.length; ++i) {
           final (:hidden, :elevation) = _locationOf(
-            converter,
+            frame.view,
             coordinates[i],
             globe: globe,
           );
@@ -794,12 +852,13 @@ class WebMapTextureController implements MapTextureController {
 
   // Whether the globe hides [coordinate] (design D434 of the globe-markers
   // change), and the elevation of the terrain there, or 0.
-  static ({bool hidden, double elevation}) _locationOf(
-    ViewConverterJs converter,
+  ({bool hidden, double elevation}) _locationOf(
+    MapViewJs view,
     LatLng coordinate, {
     required bool globe,
   }) {
-    final info = converter.getLocationInfo(
+    final info = _map.getLocationInfo(
+      view,
       _latLngJs(coordinate),
       _locationElevation | (globe ? _locationOccluded : 0),
     );
@@ -809,19 +868,8 @@ class WebMapTextureController implements MapTextureController {
     );
   }
 
-  static ScreenPointJs _pixelOf(ViewConverterJs converter, JSObject latLng) =>
-      converter.pixelsForLatLngs([latLng].toJS).toDart.single;
-
-  ViewConverterJs? _converterOf(_Frame frame) {
-    if (frame.converter == null) {
-      try {
-        frame.converter = _map.viewConverterCreate(frame.view);
-      } on Object {
-        return null;
-      }
-    }
-    return frame.converter;
-  }
+  ScreenPointJs _pixelOf(MapViewJs view, JSObject latLng) =>
+      _map.pixelsForLatLngs(view, [latLng].toJS).toDart.single;
 
   _Frame? _find(int frameId) {
     if (frameId <= 0) return null;
@@ -1150,14 +1198,7 @@ class WebMapTextureController implements MapTextureController {
     _selectedFrame = frame;
     _displayedFrame = frame;
     final kept = _find(frame.frameId);
-    if (kept != null && !identical(kept, _displayed)) {
-      final previous = _displayed;
-      _displayed = kept;
-      if (previous != null &&
-          !identical(_kept[previous.camera.frameId % _keptFrames], previous)) {
-        previous.release();
-      }
-    }
+    if (kept != null) _displayed = kept;
     _presentedFrames++;
     _frames.add(frame);
     return frame;
@@ -1285,13 +1326,7 @@ class WebMapTextureController implements MapTextureController {
         {
               'mode': mode,
               'fit': {
-                if (fit.fields & 1 != 0)
-                  'padding': {
-                    'top': fit.paddingTop,
-                    'left': fit.paddingLeft,
-                    'bottom': fit.paddingBottom,
-                    'right': fit.paddingRight,
-                  },
+                ..._fitPlacementOf(fit, _map.getSnapshot().view.extent),
                 if (fit.fields & 2 != 0) 'bearing': fit.bearing,
                 if (fit.fields & 4 != 0) 'pitch': fit.pitch,
               },
@@ -1303,6 +1338,29 @@ class WebMapTextureController implements MapTextureController {
       'mln_map_fit_camera',
       () => _map.fitCamera(area, update).toDart,
     );
+  }
+
+  // The margin and focus of a fit, as FitPlacementOf() of the C++ core makes
+  // them (design D560).
+  static Map<String, Object> _fitPlacementOf(
+    NativeFit fit,
+    LogicalExtentJs extent,
+  ) {
+    final padded = fit.fields & 1 != 0;
+    final top = padded ? fit.paddingTop : 0.0;
+    final left = padded ? fit.paddingLeft : 0.0;
+    final bottom = padded ? fit.paddingBottom : 0.0;
+    final right = padded ? fit.paddingRight : 0.0;
+    final width = extent.width;
+    final height = extent.height;
+    return {
+      'margin': {'top': top, 'left': left, 'bottom': bottom, 'right': right},
+      if (width > 0 && height > 0)
+        'focus': {
+          'x': (left + (width - left - right) / 2) / width,
+          'y': (top + (height - top - bottom) / 2) / height,
+        },
+    };
   }
 
   @override
@@ -1339,6 +1397,7 @@ class WebMapTextureController implements MapTextureController {
     } on Object catch (e) {
       throw MapTextureException('$e');
     }
+    _applyMotion(options);
   }
 
   GestureRecognizerJs _recognizerOrThrow() {
@@ -1358,6 +1417,7 @@ class WebMapTextureController implements MapTextureController {
     } on Object catch (e) {
       throw MapTextureException('$e');
     }
+    _applyMotion(options);
   }
 
   @override
@@ -1434,26 +1494,16 @@ class WebMapTextureController implements MapTextureController {
       final type = _gestureEventTypes[event.kind];
       final value = event.value;
       if (type == null || value == null) continue;
-      if (type == GestureEventType.notch) {
-        events.add(
-          GestureEvent(
-            type: type,
-            axis: (value['axis']! as JSNumber).toDartInt,
-            kind: (value['kind']! as JSNumber).toDartInt,
-            value: (value['value']! as JSNumber).toDartDouble,
-          ),
-        );
-      } else {
-        final position = value['position']! as ScreenPointJs;
-        events.add(
-          GestureEvent(
-            type: type,
-            pointerId: (value['id']! as JSNumber).toDartInt,
-            position: Offset(position.x, position.y),
-          ),
-        );
-      }
+      final position = value['position']! as ScreenPointJs;
+      events.add(
+        GestureEvent(
+          type: type,
+          pointerId: (value['id']! as JSNumber).toDartInt,
+          position: Offset(position.x, position.y),
+        ),
+      );
     }
+
     final box = result.boxZoom;
     return GestureResult(
       handled: result.handled,
@@ -1505,14 +1555,13 @@ class WebMapTextureController implements MapTextureController {
   ) {
     if (_disposed) return null;
     final frame = _find(frameId);
-    final converter = frame == null ? null : _converterOf(frame);
-    if (converter == null) return null;
+    if (frame == null) return null;
     try {
-      final point = _pixelOf(converter, _latLngJs(coordinate));
+      final point = _pixelOf(frame.view, _latLngJs(coordinate));
       final (:hidden, :elevation) = _locationOf(
-        converter,
+        frame.view,
         coordinate,
-        globe: frame!.camera.view!.globe,
+        globe: frame.camera.view!.globe,
       );
       return (
         x: hidden ? double.nan : point.x,
@@ -1528,18 +1577,17 @@ class WebMapTextureController implements MapTextureController {
   LatLng? frameUnproject(int frameId, Offset position) {
     if (_disposed) return null;
     final frame = _find(frameId);
-    final converter = frame == null ? null : _converterOf(frame);
-    if (converter == null) return null;
+    if (frame == null) return null;
     try {
       final point = {'x': position.dx, 'y': position.dy}.jsify()! as JSObject;
-      final coordinate = converter
-          .latLngsForPixels([point].toJS, true)
+      final coordinate = _map
+          .latLngsForPixels(frame.view, [point].toJS, true)
           .toDart
           .single;
-      // Outside a globe, the converter gives a coordinate on its edge
+      // Outside a globe, the conversion gives a coordinate on its edge
       // (design D436 of the globe-markers change).
-      if (frame!.camera.view!.globe) {
-        final back = _pixelOf(converter, coordinate);
+      if (frame.camera.view!.globe) {
+        final back = _pixelOf(frame.view, coordinate);
         if ((Offset(back.x, back.y) - position).distance > 1) return null;
       }
       return LatLng(coordinate.latitude, coordinate.longitude);
@@ -1553,13 +1601,8 @@ class WebMapTextureController implements MapTextureController {
     _checkNotDisposed();
     final view = _lastView;
     if (view == null) return null;
-    final converter = _map.viewConverterCreate(view);
-    try {
-      final point = _pixelOf(converter, _latLngJs(LatLng(latitude, longitude)));
-      return Offset(point.x, point.y);
-    } finally {
-      converter.dispose();
-    }
+    final point = _pixelOf(view, _latLngJs(LatLng(latitude, longitude)));
+    return Offset(point.x, point.y);
   }
 
   // ---------------------------------------------------------------------
@@ -2477,9 +2520,6 @@ class WebMapTextureController implements MapTextureController {
       // Released with the map.
     }
     _recognizer = null;
-    for (final frame in {..._kept.nonNulls, ?_displayed}) {
-      frame.release();
-    }
     try {
       _map.dispose();
     } on Object {

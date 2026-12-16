@@ -98,6 +98,9 @@ final class MapigradeMap extends StatefulWidget {
 
   /// The camera that the map starts at. Fields that it leaves null get
   /// MapLibre's defaults. Read when the map is created.
+  ///
+  /// The widget throws an [ArgumentError] when it is inserted into the tree
+  /// or rebuilt with a camera whose `focus` has a fraction outside 0 to 1.
   final MapigradeCamera initialCamera;
 
   /// The limits of the camera, or the defaults of [CameraLimits]. Rebuilding
@@ -180,6 +183,10 @@ class _ControllerSink implements GestureSink {
   @override
   GestureResult tick(double timeMs) =>
       map.isDisposed ? const GestureResult() : map.tickGesture(timeMs);
+
+  @override
+  Stream<CameraNotch> get notches =>
+      map.events.where((event) => event is CameraNotch).cast<CameraNotch>();
 }
 
 /// The state of a [MapigradeMap].
@@ -219,6 +226,7 @@ class MapigradeMapState extends State<MapigradeMap> {
     super.initState();
     // Before the map is created, so that an invalid value creates none.
     checkDefaultUserAgent(widget.defaultUserAgent);
+    checkCameraFocus(widget.initialCamera);
     if (widget.controller case final controller?) {
       bindControllerWithWorld(
         controller,
@@ -390,7 +398,10 @@ class MapigradeMapState extends State<MapigradeMap> {
         _report(MapigradeRenderException(message));
       case OverlayFailed():
         if (_host.exceptionOf(event) case final exception?) _report(exception);
-      case MapIdle() || CameraTransitionEnded() || CameraSettled():
+      case MapIdle() ||
+          CameraTransitionEnded() ||
+          CameraSettled() ||
+          CameraNotch():
         break;
     }
   }
@@ -487,6 +498,7 @@ class MapigradeMapState extends State<MapigradeMap> {
     // throw from build, and leaves the element inconsistent for a throw from
     // didUpdateWidget.
     checkDefaultUserAgent(widget.defaultUserAgent);
+    checkCameraFocus(widget.initialCamera);
     final map = _map;
     final chosen = map == null ? null : _chooseFrame(map);
     final children = Positioned.fill(

@@ -185,6 +185,26 @@ void main() {
     });
   });
 
+  testWidgets('an initial focus outside the widget throws at the map', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      app(
+        MapigradeMap(
+          style: const StyleSource.url('https://example.com/style.json'),
+          initialCamera: const MapigradeCamera(
+            center: LatLng(48.2, 16.37),
+            zoom: 14,
+            focus: FractionalOffset(0.5, 1.5),
+          ),
+        ),
+      ),
+    );
+    final error = tester.takeException();
+    expect(error, isA<ArgumentError>().having((e) => e.name, 'name', 'focus'));
+    expect(creations, isEmpty);
+  });
+
   testWidgets('a new style keeps the camera and calls onStyleLoaded again', (
     tester,
   ) async {

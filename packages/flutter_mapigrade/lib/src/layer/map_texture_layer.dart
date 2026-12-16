@@ -285,7 +285,10 @@ class _MapTextureLayerState extends State<MapTextureLayer> {
         if (_host.exceptionOf(event) case final exception?) _report(exception);
       // A layer's map doesn't own its camera, so it reports no camera
       // events.
-      case MapIdle() || CameraTransitionEnded() || CameraSettled():
+      case MapIdle() ||
+          CameraTransitionEnded() ||
+          CameraSettled() ||
+          CameraNotch():
         break;
     }
   }

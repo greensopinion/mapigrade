@@ -621,6 +621,9 @@ struct Event {
   map_texture_frame_view view{};
   double bearing = 0;
   std::string id;
+  int32_t notch_axis = 0;
+  int32_t notch_kind = 0;
+  double notch_value = 0;
 };
 std::mutex events_mutex;
 std::vector<Event> events;
@@ -637,7 +640,9 @@ void OnEvent(map_texture_event* event) {
                       event->slot, event->seq, event->request_id,
                       event->status, event->latitude, event->longitude,
                       event->view, event->bearing,
-                      event->id == nullptr ? "" : event->id});
+                      event->id == nullptr ? "" : event->id,
+                      event->notch_axis, event->notch_kind,
+                      event->notch_value});
   }
   map_texture_event_free(event);
 }
@@ -4139,12 +4144,13 @@ void OwnedMapRendersItsInitialCamera() {
   map_texture_camera camera = CenterCamera(10, 20, 5);
   camera.fields |= MAP_TEXTURE_CAMERA_BEARING | MAP_TEXTURE_CAMERA_PITCH |
                    MAP_TEXTURE_CAMERA_ROLL | MAP_TEXTURE_CAMERA_FIELD_OF_VIEW |
-                   MAP_TEXTURE_CAMERA_PADDING;
+                   MAP_TEXTURE_CAMERA_FOCUS;
   camera.bearing = 30;
   camera.pitch = 40;
   camera.roll = 10;
   camera.field_of_view = 50;
-  camera.padding_top = 20;
+  camera.focus_x = 0.5;
+  camera.focus_y = 0.75;
   int64_t handle = CreateOwnedMap(camera);
   auto owner = last_owner.lock();
   SurfaceDart dart(handle);
@@ -4158,7 +4164,8 @@ void OwnedMapRendersItsInitialCamera() {
   CHECK(std::abs(ready.view.pitch - 40) < 1e-6);
   CHECK(std::abs(ready.view.roll - 10) < 1e-6);
   CHECK(std::abs(ready.view.field_of_view - 50) < 1e-6);
-  CHECK(std::abs(ready.view.padding_top - 20) < 1e-9);
+  CHECK(std::abs(ready.view.focus_x - 0.5) < 1e-9);
+  CHECK(std::abs(ready.view.focus_y - 0.75) < 1e-9);
   // The camera slot is never submitted: only the initial jump reached the FFI.
   size_t updates = CallCount("mln_map_update_camera");
   CHECK(updates == 1);
@@ -4396,6 +4403,207 @@ map_texture_gesture_input Pointer(int32_t type, double x, double y) {
   return input;
 }
 
+// Waits until the newest ready frame is the last rendered one, so that
+// ProjectForTesting() uses its view.
+bool NewestReadyIsLastRendered(int64_t handle) {
+  return WaitFor([handle] {
+    auto ready = ReadyEvents();
+    return !ready.empty() &&
+           ready.back().frame_id == Stats(handle).rendered_frames;
+  });
+}
+
+// A camera with focus (0.5, 0.75) draws its center 200 logical pixels below
+// the middle of an 800-pixel map, and a command moves the focus.
+void FocusMovesTheCenter() {
+  map_texture_camera camera = CenterCamera(10, 20, 5);
+  camera.fields |= MAP_TEXTURE_CAMERA_FOCUS;
+  camera.focus_x = 0.5;
+  camera.focus_y = 0.75;
+  int64_t handle = CreateOwnedMap(camera);
+  auto owner = last_owner.lock();
+  SurfaceDart dart(handle);
+  map_texture_resize(handle, 300, 800, 2.0);
+  REQUIRE(Settled(handle, 1));
+  REQUIRE(NewestReadyIsLastRendered(handle));
+  CHECK(std::abs(NewestReady().view.focus_y - 0.75) < 1e-9);
+  auto center = owner->ProjectForTesting(10, 20);
+  REQUIRE(center.has_value());
+  CHECK(std::abs(center->x - 150) < 0.5);
+  CHECK(std::abs(center->y - 600) < 0.5);
+  map_texture_camera target{};
+  target.fields = MAP_TEXTURE_CAMERA_FOCUS;
+  target.focus_x = 0.25;
+  target.focus_y = 0.5;
+  CHECK(map_texture_camera_command(handle, 41, 0, &target, -1) ==
+        MAP_TEXTURE_OK);
+  CHECK(WaitFor([] { return !TransitionEnds(41).empty(); }));
+  REQUIRE(Settled(handle, 1));
+  REQUIRE(NewestReadyIsLastRendered(handle));
+  CHECK(std::abs(NewestReady().view.focus_x - 0.25) < 1e-9);
+  center = owner->ProjectForTesting(10, 20);
+  REQUIRE(center.has_value());
+  CHECK(std::abs(center->x - 75) < 0.5);
+  CHECK(std::abs(center->y - 400) < 0.5);
+  owner.reset();
+  map_texture_dispose(handle);
+}
+
+// The fit of the map-widget scenario "Fit with uneven padding".
+void FitWithUnevenPaddingCentersTheAreaInTheRest() {
+  int64_t handle = CreateOwnedMap(CenterCamera(30, 30, 3));
+  auto owner = last_owner.lock();
+  SurfaceDart dart(handle);
+  map_texture_resize(handle, 400, 800, 2.0);
+  REQUIRE(Settled(handle, 1));
+  map_texture_fit fit{};
+  fit.south = -1;
+  fit.west = -1;
+  fit.north = 1;
+  fit.east = 1;
+  fit.fields = MAP_TEXTURE_FIT_PADDING;
+  fit.padding_top = 400;
+  fit.padding_left = 20;
+  fit.padding_bottom = 20;
+  fit.padding_right = 20;
+  CHECK(map_texture_fit_bounds(handle, 42, 0, &fit, -1) == MAP_TEXTURE_OK);
+  CHECK(WaitFor([] { return !TransitionEnds(42).empty(); }));
+  CHECK(TransitionEnds(42).front().status == MAP_TEXTURE_OUTCOME_COMPLETED);
+  REQUIRE(Settled(handle, 1));
+  REQUIRE(NewestReadyIsLastRendered(handle));
+  CHECK(std::abs(NewestReady().view.focus_x - 0.5) < 1e-3);
+  CHECK(std::abs(NewestReady().view.focus_y - 0.7375) < 1e-3);
+  auto middle = owner->ProjectForTesting(0, 0);
+  REQUIRE(middle.has_value());
+  CHECK(std::abs(middle->x - 200) < 1);
+  CHECK(std::abs(middle->y - 590) < 1);
+  const double corners[][2] = {{-1, -1}, {-1, 1}, {1, -1}, {1, 1}};
+  for (const auto& c : corners) {
+    auto corner = owner->ProjectForTesting(c[0], c[1]);
+    REQUIRE(corner.has_value());
+    CHECK(corner->y >= 400 - 1 && corner->y <= 780 + 1);
+    CHECK(corner->x >= 20 - 1 && corner->x <= 380 + 1);
+  }
+  owner.reset();
+  map_texture_dispose(handle);
+}
+
+// The momentum and detents that the map has after its creation are those
+// that the FFI's header states.
+void BaseMotionIsTheFfisDefault() {
+  int64_t handle = CreateOwnedMap(CenterCamera(0, 0, 3));
+  auto owner = last_owner.lock();
+  SurfaceDart dart(handle);
+  map_texture_resize(handle, 200, 200, 2.0);
+  REQUIRE(Settled(handle, 1));
+  auto base = owner->BaseMotionForTesting();
+  REQUIRE(base.has_value());
+  const mln_camera_momentum& momentum = base->momentum;
+  for (const mln_axis_momentum* axis :
+       {&momentum.pan, &momentum.zoom, &momentum.bearing, &momentum.pitch}) {
+    CHECK(axis->model == MLN_MOMENTUM_MODEL_FRICTION);
+    CHECK(axis->data.friction.half_life_ms == 140);
+  }
+  CHECK(momentum.pan.data.friction.stop_speed == 10);
+  CHECK(momentum.pan.min_speed == 200 && momentum.pan.max_speed == 10000);
+  CHECK(std::isinf(momentum.pan.max_distance));
+  CHECK(momentum.zoom.data.friction.stop_speed == 0.01);
+  CHECK(momentum.zoom.max_distance == 2.5);
+  CHECK(momentum.bearing.data.friction.stop_speed == 1);
+  CHECK(momentum.bearing.min_speed == 60);
+  CHECK(momentum.pitch.data.friction.stop_speed == 1);
+  CHECK(momentum.pitch.min_speed == 5);
+  const mln_axis_detent& bearing = base->detents.bearing;
+  CHECK(bearing.offset == 0 && bearing.width == 12 && bearing.strength == 0.5);
+  CHECK(bearing.snap_tolerance == 7 && bearing.snap_duration_ms == 300);
+  CHECK(base->detents.zoom.strength == 0 &&
+        base->detents.zoom.snap_tolerance == 0);
+  CHECK(base->detents.pitch.strength == 0 &&
+        base->detents.pitch.snap_tolerance == 0);
+  owner.reset();
+  map_texture_dispose(handle);
+}
+
+// The recognizer's options set the map's momentum and detents.
+void GestureOptionsSetTheMapsMotion() {
+  int64_t handle = CreateOwnedMap(CenterCamera(0, 0, 3));
+  auto owner = last_owner.lock();
+  SurfaceDart dart(handle);
+  map_texture_resize(handle, 200, 200, 2.0);
+  REQUIRE(Settled(handle, 1));
+  map_texture_gesture_options options{};
+  options.pan = options.zoom = options.rotate = options.pitch = 1;
+  options.glides = 1;
+  options.snap_to_north = 0;
+  options.half_life_ms = 346;
+  CHECK(map_texture_gesture_create(handle, &options) == MAP_TEXTURE_OK);
+  CHECK(WaitFor([&owner] {
+    auto motion = owner->MotionForTesting();
+    return motion && motion->momentum.pan.data.friction.half_life_ms == 346;
+  }));
+  auto motion = owner->MotionForTesting();
+  REQUIRE(motion.has_value());
+  CHECK(motion->momentum.pan.data.friction.stop_speed == 10);
+  CHECK(motion->momentum.pitch.data.friction.half_life_ms == 346);
+  CHECK(motion->detents.bearing.snap_tolerance == 0 &&
+        motion->detents.bearing.strength == 0);
+  options.glides = 0;
+  options.snap_to_north = 1;
+  CHECK(map_texture_gesture_set_options(handle, &options) == MAP_TEXTURE_OK);
+  CHECK(WaitFor([&owner] {
+    auto motion = owner->MotionForTesting();
+    return motion && motion->momentum.pan.model == MLN_MOMENTUM_MODEL_NONE;
+  }));
+  motion = owner->MotionForTesting();
+  REQUIRE(motion.has_value());
+  CHECK(motion->momentum.bearing.model == MLN_MOMENTUM_MODEL_NONE);
+  CHECK(motion->detents.bearing.snap_tolerance == 7);
+  options.half_life_ms = -1;
+  CHECK(map_texture_gesture_set_options(handle, &options) ==
+        MAP_TEXTURE_ERROR_INVALID_ARGUMENT);
+  owner.reset();
+  map_texture_dispose(handle);
+}
+
+// A twist from a bearing of 20 degrees across north reports one notch.
+void TwistAcrossNorthReportsOneNotch() {
+  map_texture_camera camera = CenterCamera(10, 20, 6);
+  camera.fields |= MAP_TEXTURE_CAMERA_BEARING;
+  camera.bearing = 20;
+  int64_t handle = CreateOwnedMap(camera);
+  SurfaceDart dart(handle);
+  map_texture_resize(handle, 400, 400, 2.0);
+  REQUIRE(Settled(handle, 1));
+  map_texture_gesture_options options{};
+  options.pan = options.zoom = options.rotate = options.pitch = 1;
+  options.snap_to_north = 1;
+  CHECK(map_texture_gesture_create(handle, &options) == MAP_TEXTURE_OK);
+  auto rotate = [](int32_t type, double x) {
+    map_texture_gesture_input input = Pointer(type, x, 200);
+    input.pointer_kind = MLN_POINTER_KIND_MOUSE;
+    input.drag_action = MLN_GESTURE_DRAG_ROTATE;
+    return input;
+  };
+  Gesture(handle, rotate(MLN_GESTURE_INPUT_POINTER_DOWN, 300), 0);
+  for (int i = 1; i <= 20; ++i) {
+    Gesture(handle, rotate(MLN_GESTURE_INPUT_POINTER_MOVE, 300 - 10 * i),
+            16.0 * i);
+    Sleep(16);
+  }
+  Gesture(handle, rotate(MLN_GESTURE_INPUT_POINTER_UP, 100), 336);
+  REQUIRE(WaitFor([] {
+    return !EventsOfType(MAP_TEXTURE_EVENT_NOTCH).empty();
+  }));
+  REQUIRE(Settled(handle, 1));
+  auto notches = EventsOfType(MAP_TEXTURE_EVENT_NOTCH);
+  CHECK(notches.size() == 1);
+  CHECK(notches.front().notch_axis == MLN_CAMERA_AXIS_BEARING);
+  CHECK(notches.front().notch_kind == 0);
+  CHECK(std::abs(notches.front().notch_value) < 1e-9);
+  CHECK(std::abs(NewestReady().bearing - 20) > 15);
+  map_texture_dispose(handle);
+}
+
 void DragMovesCameraByItsDistance() {
   int64_t handle = CreateOwnedMap(CenterCamera(0, 0, 4));
   auto owner = last_owner.lock();
@@ -4408,7 +4616,6 @@ void DragMovesCameraByItsDistance() {
   options.snap_to_north = 1;
   options.double_tap_zoom = 1;
   options.two_finger_tap_zoom = -1;
-  options.momentum_model = MLN_MOMENTUM_DECAY_MODEL_FRICTION;
   options.half_life_ms = 346;
   CHECK(map_texture_gesture_create(handle, &options) == MAP_TEXTURE_OK);
   // One recognizer per map.
@@ -4456,7 +4663,6 @@ void TapIsReportedByRecognizer() {
   REQUIRE(Settled(handle, 1));
   map_texture_gesture_options options{};
   options.pan = options.zoom = options.rotate = options.pitch = 1;
-  options.momentum_model = MLN_MOMENTUM_DECAY_MODEL_CURVE;
   CHECK(map_texture_gesture_create(handle, &options) == MAP_TEXTURE_OK);
   Gesture(handle, Pointer(MLN_GESTURE_INPUT_POINTER_DOWN, 120, 80), 0);
   map_texture_gesture_result up =
@@ -4684,7 +4890,6 @@ void FrameLookupsFollowANegativePitch() {
   REQUIRE(Settled(handle, 1));
   map_texture_gesture_options options{};
   options.pan = options.zoom = options.rotate = options.pitch = 1;
-  options.momentum_model = MLN_MOMENTUM_DECAY_MODEL_CURVE;
   CHECK(map_texture_gesture_create(handle, &options) == MAP_TEXTURE_OK);
   auto rotate = [](int32_t type, double y) {
     map_texture_gesture_input input = Pointer(type, 100, y);
@@ -4836,8 +5041,8 @@ void MarkerPositionsFollowTheList() {
   map_texture_dispose(handle);
 }
 
-// Without marker lists and lookups, frames make no view converter.
-void FramesWithoutMarkersMakeNoConverter() {
+// Without marker lists and lookups, frames convert nothing.
+void FramesWithoutMarkersConvertNothing() {
   int64_t handle = CreateOwnedMap(CenterCamera(0, 0, 3));
   auto owner = last_owner.lock();
   SurfaceDart dart(handle);
@@ -4850,7 +5055,44 @@ void FramesWithoutMarkersMakeNoConverter() {
   CHECK(WaitFor([] { return !TransitionEnds(31).empty(); }));
   REQUIRE(Settled(handle, 1));
   CHECK(Stats(handle).rendered_frames >= 2);
-  CHECK(owner->ground().ConvertersCreatedForTesting() == 0);
+  CHECK(owner->ground().ConversionsForTesting() == 0);
+  map_texture_dispose(handle);
+}
+
+// Lookups on another thread while the map renders an ease succeed.
+void FrameLookupsRunWhileTheMapRenders() {
+  int64_t handle = CreateOwnedMap(CenterCamera(10, 20, 4));
+  SurfaceDart dart(handle);
+  map_texture_resize(handle, 200, 200, 2.0);
+  REQUIRE(Settled(handle, 1));
+  map_texture_camera target = CenterCamera(12, 24, 6);
+  CHECK(map_texture_camera_command(handle, 43, 1, &target, 800) ==
+        MAP_TEXTURE_OK);
+  std::atomic<int> lookups{0};
+  std::atomic<int> failures{0};
+  std::thread lookup([&] {
+    while (TransitionEnds(43).empty()) {
+      int64_t frame = NewestReady().frame_id;
+      double x = 0, y = 0, elevation = 0;
+      if (map_texture_frame_project(handle, frame, 11, 22, &x, &y,
+                                    &elevation) != MAP_TEXTURE_OK) {
+        // A frame can leave the kept frames between the two calls.
+        continue;
+      }
+      double latitude = 0, longitude = 0;
+      if (map_texture_frame_unproject(handle, frame, x, y, &latitude,
+                                      &longitude) == MAP_TEXTURE_OK &&
+          (std::abs(latitude - 11) > 1e-6 || std::abs(longitude - 22) > 1e-6)) {
+        ++failures;
+      }
+      ++lookups;
+    }
+  });
+  CHECK(WaitFor([] { return !TransitionEnds(43).empty(); }));
+  lookup.join();
+  CHECK(lookups.load() > 10);
+  CHECK(failures.load() == 0);
+  CHECK(TransitionEnds(43).front().status == MAP_TEXTURE_OUTCOME_COMPLETED);
   map_texture_dispose(handle);
 }
 
@@ -5972,6 +6214,12 @@ int main(int argc, char** argv) {
       {"CancelledEaseReportsCancelled", CancelledEaseReportsCancelled},
       {"LimitsKeepJumpWithinBounds", LimitsKeepJumpWithinBounds},
       {"FitBoundsWithoutRoomIsCancelled", FitBoundsWithoutRoomIsCancelled},
+      {"FocusMovesTheCenter", FocusMovesTheCenter},
+      {"FitWithUnevenPaddingCentersTheAreaInTheRest",
+       FitWithUnevenPaddingCentersTheAreaInTheRest},
+      {"BaseMotionIsTheFfisDefault", BaseMotionIsTheFfisDefault},
+      {"GestureOptionsSetTheMapsMotion", GestureOptionsSetTheMapsMotion},
+      {"TwistAcrossNorthReportsOneNotch", TwistAcrossNorthReportsOneNotch},
       {"DragMovesCameraByItsDistance", DragMovesCameraByItsDistance},
       {"TapIsReportedByRecognizer", TapIsReportedByRecognizer},
       {"FrameReportsItsMatrix", FrameReportsItsMatrix},
@@ -5979,8 +6227,10 @@ int main(int argc, char** argv) {
       {"FrameLookupsFollowTerrain", FrameLookupsFollowTerrain}, {"FrameLookupsFollowANegativePitch", FrameLookupsFollowANegativePitch},
       {"FrameLookupsEndForOldFrames", FrameLookupsEndForOldFrames},
       {"MarkerPositionsFollowTheList", MarkerPositionsFollowTheList},
-      {"FramesWithoutMarkersMakeNoConverter",
-       FramesWithoutMarkersMakeNoConverter},
+      {"FramesWithoutMarkersConvertNothing",
+       FramesWithoutMarkersConvertNothing},
+      {"FrameLookupsRunWhileTheMapRenders",
+       FrameLookupsRunWhileTheMapRenders},
       {"StylePropertiesRoundTrip", StylePropertiesRoundTrip},
       {"StyleFailuresAreReportedWithTheirStatus",
        StyleFailuresAreReportedWithTheirStatus},

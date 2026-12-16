@@ -20,10 +20,10 @@ final class MapigradeCamera {
     this.pitch,
     this.roll,
     this.fieldOfView,
-    this.padding,
+    this.focus,
   });
 
-  /// The coordinate at the center of the area that [padding] leaves.
+  /// The coordinate that the camera centers on, which is drawn at [focus].
   final LatLng? center;
 
   /// The altitude of [center] in meters above sea level.
@@ -45,9 +45,14 @@ final class MapigradeCamera {
   /// The vertical field of view in degrees.
   final double? fieldOfView;
 
-  /// The insets in logical pixels from the widget's edges of the area in
-  /// which the camera centers.
-  final EdgeInsets? padding;
+  /// The point of the widget where [center] is drawn, as a fraction of the
+  /// widget's width and height: (0, 0) is the top-left corner, (1, 1) the
+  /// bottom-right corner, and (0.5, 0.5), the default, the middle. Both
+  /// fractions are between 0 and 1.
+  ///
+  /// The focus is a fraction, so when the widget changes size, [center] is
+  /// drawn at the same fraction of the new size.
+  final FractionalOffset? focus;
 
   /// A copy with the fields that [other] sets replaced.
   MapigradeCamera merge(MapigradeCamera other) => MapigradeCamera(
@@ -58,7 +63,7 @@ final class MapigradeCamera {
     pitch: other.pitch ?? pitch,
     roll: other.roll ?? roll,
     fieldOfView: other.fieldOfView ?? fieldOfView,
-    padding: other.padding ?? padding,
+    focus: other.focus ?? focus,
   );
 
   @override
@@ -71,7 +76,7 @@ final class MapigradeCamera {
       other.pitch == pitch &&
       other.roll == roll &&
       other.fieldOfView == fieldOfView &&
-      other.padding == padding;
+      other.focus == focus;
 
   @override
   int get hashCode => Object.hash(
@@ -82,7 +87,7 @@ final class MapigradeCamera {
     pitch,
     roll,
     fieldOfView,
-    padding,
+    focus,
   );
 
   @override
@@ -95,9 +100,24 @@ final class MapigradeCamera {
       if (pitch != null) 'pitch: $pitch',
       if (roll != null) 'roll: $roll',
       if (fieldOfView != null) 'fieldOfView: $fieldOfView',
-      if (padding != null) 'padding: $padding',
+      if (focus case final f?) 'focus: ${f.dx}, ${f.dy}',
     ];
     return 'MapigradeCamera(${fields.join(', ')})';
+  }
+}
+
+/// Throws an [ArgumentError] naming `focus` when the focus of [camera] has a
+/// fraction outside 0 to 1.
+void checkCameraFocus(MapigradeCamera camera) {
+  final focus = camera.focus;
+  if (focus == null) return;
+  bool valid(double fraction) => fraction >= 0 && fraction <= 1;
+  if (!valid(focus.dx) || !valid(focus.dy)) {
+    throw ArgumentError.value(
+      '(${focus.dx}, ${focus.dy})',
+      'focus',
+      'needs fractions between 0 and 1',
+    );
   }
 }
 
