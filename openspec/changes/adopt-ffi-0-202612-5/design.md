@@ -73,6 +73,8 @@ Port each call where it is, as D487 did. Read the header contract of every FFI f
 
 `frame_ground.h` and `map_texture.cpp` call `mln_map_pixels_for_lat_lngs`, `mln_map_lat_lngs_for_pixels` and `mln_map_get_location_info` with the map and the frame's `mln_view`, and no longer create or cache a converter per frame. The functions are marked `execution=snapshot`. Before the port, read their thread contract in the header. Today the conversions of `frame_ground.h` run on any thread, including the Dart thread, so the functions must allow calls from any thread. If they don't, stop and report.
 
+The functions convert on the ground that the map drew last, not on the ground of the frame that the view comes from. Before the port, each frame's converter kept its ground. So after the map draws different terrain, for example a newly loaded elevation tile, a frame that Flutter still displays converts on the newer ground: `MapigradeFrame.project`, taps and raised markers can differ from where that frame draws the ground. Marker positions computed when the frame is recorded are unaffected. The C API has no function that converts on a frame's own ground. We accept a difference of up to 1 logical pixel for all releases, the tolerance of the marker scenarios; the terrain integration test checks it.
+
 On web, the controller calls the binding's matching methods of the map handle in place of `viewConverterCreate`.
 
 ### D559: `MapigradeCamera.focus` replaces `padding`
@@ -131,6 +133,7 @@ Run the benchmarks of `docs/benchmarks.md` for pitch 0, pitch 60, terrain and gl
 ## Risks / Trade-offs
 
 - [The conversion functions don't allow calls outside the map thread] → D558 reads the contract first and stops if it doesn't hold. The frame-ground tests run conversions from the Dart thread while the map renders.
+- [A displayed frame converts on a newer ground] → D558 accepts up to 1 logical pixel. In the failure on the iOS simulator in CI (2026-12-16), the difference was under 0.05 px.
 - [The base settings are read before the FFI applies its defaults] → read them only after the map's creation completes. A native test compares the base momentum with the defaults that the header states.
 - [Apps that compute padding in pixels see the center move after a resize] → the CHANGELOG states it with the migration. The Epic Ride Weather app is the only known consumer of `padding`.
 - [Haptic feedback is late] → task 7.4 checks by hand on the iPhone 13 and the Pixel. If the feedback is noticeably late, stop and report.

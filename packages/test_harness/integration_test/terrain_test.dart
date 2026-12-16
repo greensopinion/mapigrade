@@ -388,9 +388,10 @@ void main() {
       await tester.pump(const Duration(milliseconds: 16));
       final frame = map.frame(tester);
       final position = frame.project(_target)!;
-      // The map renders more frames than it keeps.
+      // The map renders more frames than it keeps. A frame converts on the
+      // ground the map drew last (design D558).
       sleep(const Duration(milliseconds: 300));
-      expect(frame.project(_target), position);
+      expect((frame.project(_target)! - position).distance, lessThan(1));
     }
   });
 
