@@ -3,8 +3,6 @@
 `mapigrade` 1.0.4 pins FFI release v0.202612.3, with mln-rs `ed7821d`. FFI release v0.202612.5 (FFI commit `6df17f1`, mln-rs `7c072e8`) contains 134 mln-rs commits more, with fixes that apps observe:
 
 - On Android, maps loaded slowly on networks with broken IPv6 (mln-rs#1886).
-- Android apps without the `ACCESS_NETWORK_STATE` permission crashed on their first HTTP request (mln-rs#1909).
-- GL on Adreno didn't keep the depth and stencil that a pass loads (mln-rs#1929).
 - Labels kept the previous style's glyphs, and draped layers uncovered terrain.
 - A style change costs 83% less (mln-rs#1925), and the first map no longer waits 20–40 ms for the system fonts (mln-rs#1918).
 
