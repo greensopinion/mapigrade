@@ -1,4 +1,4 @@
-## Unreleased
+## 1.0.4
 
 - Clarified the API documentation.
 
