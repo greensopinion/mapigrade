@@ -398,23 +398,6 @@ The app calls nothing for any of the following.
 - A camera command sent while the map sleeps takes effect, and the map shows the new camera after it wakes.
 - A map releases its resources when its widget is removed from the tree. The controllers have no `dispose`.
 
-## Limit the memory of terrain (experimental)
-
-Each map limits the GPU memory of the layers that it draws over its terrain to 256 MiB. Past the limit, it draws the terrain farthest from the center of the view at a lower resolution, so that terrain looks blurrier. To change the limit, or to remove it with `null`:
-
-```dart
-import 'package:mapigrade/experimental.dart';
-
-MapigradeMap(
-  experimental: const ExperimentalMapOptions(terrainDrapeMemoryLimitBytes: null),
-  // ...
-)
-```
-
-- The limit applies to each map on its own.
-- The map reads the options when it creates its map. To change them, give it a new `key`.
-- `ExperimentalMapOptions` and the library `experimental.dart` can change or be removed in any release. The CHANGELOG marks such a change as experimental, not breaking.
-
 ## Web
 
 On web, the map renders into a canvas element of its own, which `MapigradeMap` shows with a platform view, and Flutter draws the map's children and markers above it. The map uses WebGPU where the browser has a WebGPU adapter, except in Safari, and WebGL2 otherwise. We tested in Chrome, Safari and Firefox on a Mac.
