@@ -42,7 +42,7 @@ When every workflow run of the pull request's commit has passed, the command mer
 - a workflow run hasn't finished or has failed. It lists them; run `publish` again after CI.
 - `main` has moved since the release commit. It makes the release commit again on `main`, with the CHANGELOG entries that `main` has now, force-pushes it, and CI runs again.
 
-The `Publish` workflow checks that the tag matches both versions, fetches the browser modules, and, for each package, runs the publish dry run (no warnings; `mapigrade`'s archive has `assets/web/webgpu/` and `assets/web/webgl/`) and pana (full points), and publishes it. It publishes `flutter_mapigrade` after pub.dev lists `mapigrade`, and at the end it checks that pub.dev lists both packages with Android, iOS, macOS and web.
+The `Publish` workflow checks that the tag matches both versions, fetches the browser modules, and, for each package, runs the publish dry run (no warnings; `mapigrade`'s archive has `assets/web/webgpu/` and `assets/web/webgl/`) and pana (full points), and publishes it. It publishes `flutter_mapigrade` after pub.dev lists `mapigrade`.
 
 ## When a step fails
 

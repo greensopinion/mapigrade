@@ -94,9 +94,9 @@ Alternative: run pana in a PR check. It can't check `flutter_mapigrade` before `
 
 Before each upload, the workflow asks `https://pub.dev/api/packages/<package>/versions/<version>`, and skips the upload when pub.dev lists the version. After the upload of `mapigrade`, it polls that address every 15 s for up to 10 minutes. A rerun of a failed run completes the release.
 
-### D549: Check after publishing
+### D549: No check after publishing
 
-The workflow polls `https://pub.dev/api/packages/<package>/score` until its tags for the version include `platform:android`, `platform:ios`, `platform:macos` and `platform:web`, for up to 30 minutes. pub.dev adds the tags after its analysis.
+The workflow ends with the upload of `flutter_mapigrade` and doesn't wait for pub.dev's analysis. pana runs before each upload and must grant full points, which include the platform points, and pub.dev derives its platform tags from the same analysis. pub.dev's analysis queue has no deadline, so a wait for it could fail a correct release, and a failure after the upload can't undo the upload. `flutter pub publish` fails when pub.dev doesn't accept a package.
 
 ### D550: Hosted pins are eligible for every version
 

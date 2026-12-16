@@ -113,14 +113,7 @@ The workflow SHALL upload `flutter_mapigrade` only after pub.dev lists `mapigrad
 
 #### Scenario: Rerun after a failed second upload
 - **WHEN** `mapigrade` 1.0.4 was published, the upload of `flutter_mapigrade` failed, and the maintainer reruns the workflow
-- **THEN** the run skips `mapigrade`, publishes `flutter_mapigrade` 1.0.4, and runs the checks after publishing
-
-### Requirement: Checks after publishing
-After the uploads, the workflow SHALL fail unless pub.dev lists both packages at the version, and pub.dev's tags of each package include the platforms Android, iOS, macOS and web.
-
-#### Scenario: Platform missing
-- **WHEN** pub.dev's tags of `mapigrade` at the new version don't include `platform:android`
-- **THEN** the workflow fails and names the package and the platform
+- **THEN** the run skips `mapigrade`, and publishes `flutter_mapigrade` 1.0.4
 
 ### Requirement: No device tests in a release
 Neither command nor the workflow SHALL run the device tests on a connected device or in the cloud. The checks of the release pull request SHALL be the checks that CI runs on every pull request.
