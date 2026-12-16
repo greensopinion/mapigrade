@@ -15,7 +15,7 @@ The repository SHALL publish two packages, each with one public library:
   - re-exported from `package:latlong2/latlong.dart`: `LatLng`, the type of the coordinates in the API, so that an application that imports only this library can name it.
 - `package:flutter_mapigrade/flutter_mapigrade.dart`, for applications that display the map in a `flutter_map` map. It SHALL export exactly `MapigradeLayer` and `LayerAlignment`, and the twenty-three names that `mapigrade` shares with it, which it re-exports from `mapigrade`. It SHALL NOT export `LatLng`.
 
-Every export directive of either library SHALL list the names it exports. Neither package SHALL contain another library outside `lib/src/`.
+Every export directive of either library SHALL list the names it exports. Neither package SHALL contain another library outside `lib/src/`, except its experimental library, which the requirement "Experimental libraries" describes.
 
 #### Scenario: Export namespace
 - **WHEN** the API test of `mapigrade` resolves its main library
@@ -31,7 +31,7 @@ Every export directive of either library SHALL list the names it exports. Neithe
 
 #### Scenario: No other public library
 - **WHEN** the API test of each package lists the Dart files under `lib/` outside `lib/src/`
-- **THEN** the only file is `lib/mapigrade.dart` in `mapigrade` and `lib/flutter_mapigrade.dart` in `flutter_mapigrade`
+- **THEN** the only files are `lib/mapigrade.dart` and `lib/experimental.dart` in `mapigrade`, and `lib/flutter_mapigrade.dart` and `lib/experimental.dart` in `flutter_mapigrade`
 
 #### Scenario: Both packages imported
 - **WHEN** an application imports both main libraries without a prefix or a `hide` combinator, and uses every shared name
@@ -118,11 +118,11 @@ Each package SHALL include an example app that imports only the package's main l
 - **THEN** its attribution shows the entries of the style's sources
 
 ### Requirement: Integration library for flutter_mapigrade
-`mapigrade` SHALL provide what `flutter_mapigrade` needs and `mapigrade`'s main library doesn't export, such as the map controller that the internal layer widget drives and attaching a `MapigradeController` to a map, through one library under `lib/src/`. That library SHALL NOT be API: the naming rule doesn't apply to it, it MAY change in any version, and `mapigrade`'s README SHALL state that applications must not import it. `flutter_mapigrade` SHALL import `mapigrade`'s internals only through that library, and SHALL depend on `mapigrade` with the range from its own version to the next patch version, such as `>=0.2.0 <0.2.1`, which allows no other release of `mapigrade`. Both packages SHALL always have the same version.
+`mapigrade` SHALL provide what `flutter_mapigrade` needs and `mapigrade`'s main library doesn't export, such as the map controller that the internal layer widget drives and attaching a `MapigradeController` to a map, through one library under `lib/src/`. That library SHALL NOT be API: the naming rule doesn't apply to it, it MAY change in any version, and `mapigrade`'s README SHALL state that applications must not import it. `flutter_mapigrade` SHALL import `mapigrade`'s internals only through that library, and MAY also import `mapigrade`'s experimental library, and SHALL depend on `mapigrade` with the range from its own version to the next patch version, such as `>=0.2.0 <0.2.1`, which allows no other release of `mapigrade`. Both packages SHALL always have the same version.
 
 #### Scenario: flutter_mapigrade imports mapigrade internals
 - **WHEN** the Dart files of `flutter_mapigrade` under `lib/` are inspected
-- **THEN** they import `package:mapigrade/mapigrade.dart` and `package:mapigrade/src/integration.dart`, and no other library of `mapigrade`
+- **THEN** they import `package:mapigrade/mapigrade.dart`, `package:mapigrade/experimental.dart` and `package:mapigrade/src/integration.dart`, and no other library of `mapigrade`
 
 #### Scenario: Version constraint
 - **WHEN** `flutter_mapigrade`'s `pubspec.yaml` is read
@@ -173,3 +173,29 @@ When a widget is rebuilt, it SHALL decide whether a value that the application g
 #### Scenario: Equal values rebuilt
 - **WHEN** an application rebuilds a `MapigradePolylineLayer` with a new list of new `MapigradePolyline` values that are equal to the values it had
 - **THEN** the polyline layer sends nothing to the map
+
+### Requirement: Experimental libraries
+Each package SHALL have one experimental library: `package:mapigrade/experimental.dart` SHALL export exactly `ExperimentalMapOptions`, and `package:flutter_mapigrade/experimental.dart` SHALL re-export exactly that declaration from `mapigrade`. The rules of the requirements "Naming rule for exported names" and "Exported types are closed to applications" SHALL apply to the names that the experimental libraries export. The main libraries SHALL NOT export these names.
+
+#### Scenario: Export namespace of the experimental libraries
+- **WHEN** the API test of each package resolves its experimental library
+- **THEN** the library exports exactly `ExperimentalMapOptions`, and in `flutter_mapigrade` it is the declaration that `mapigrade` exports
+
+#### Scenario: Application uses only the main library
+- **WHEN** an application imports only `package:mapigrade/mapigrade.dart` and places a `MapigradeMap` without `experimental`
+- **THEN** the application compiles, and the map has the default experimental options
+
+#### Scenario: Application extends the options
+- **WHEN** application code declares a class that extends or implements `ExperimentalMapOptions`
+- **THEN** the code doesn't compile
+
+### Requirement: Stability of experimental APIs
+Each experimental library and `ExperimentalMapOptions` SHALL document that their names and fields can change or be removed in any release. A CHANGELOG entry for such a change SHALL be marked as experimental and SHALL NOT be marked **BREAKING**. `ExperimentalMapOptions` SHALL implement `==` and `hashCode` as value equality.
+
+#### Scenario: Field removed in a later release
+- **WHEN** a later release removes a field of `ExperimentalMapOptions`
+- **THEN** its CHANGELOG entry is marked as experimental and not **BREAKING**, and the version follows the package's rules for a release without a breaking change
+
+#### Scenario: Equal options
+- **WHEN** an application compares two `ExperimentalMapOptions` with the same `terrainDrapeMemoryLimitBytes`
+- **THEN** they are equal and have the same `hashCode`
