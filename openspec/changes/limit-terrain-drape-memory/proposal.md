@@ -28,5 +28,5 @@ None.
 - Dart: `ExperimentalMapOptions`, the two experimental libraries, the `experimental` parameter of `MapigradeMap` and `MapigradeLayer`, and the path to the native and web controllers.
 - Native core: `map_texture_create` takes the limit, and `mln_map_create_options` sets `MLN_MAP_CREATE_OPTION_TERRAIN_DRAPE_MEMORY_LIMIT`.
 - Web: `createMap` sets `terrainDrapeMemoryLimit`.
-- API tests of both packages, the native tests, the web controller tests, the READMEs and the CHANGELOGs.
+- API tests of both packages, the native tests, the web controller tests and the CHANGELOGs.
 - No new dependency.

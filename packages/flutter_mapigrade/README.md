@@ -384,23 +384,6 @@ The app calls nothing for any of the following.
 - When a map wakes, it displays the frame from before the sleep, or no frame after the app was in the background, until it has rendered a frame with its tiles loaded, for at most 2 s.
 - A map releases its resources when its layer is removed from the tree. The controller has no `dispose`.
 
-## Limit the memory of terrain (experimental)
-
-Each map limits the GPU memory of the layers that it draws over its terrain to 256 MiB. Past the limit, it draws the terrain farthest from the center of the view at a lower resolution, so that terrain looks blurrier. To change the limit, or to remove it with `null`:
-
-```dart
-import 'package:flutter_mapigrade/experimental.dart';
-
-MapigradeLayer(
-  experimental: const ExperimentalMapOptions(terrainDrapeMemoryLimitBytes: null),
-  // ...
-)
-```
-
-- The limit applies to each map on its own.
-- The layer reads the options when it creates its map. To change them, give it a new `key`.
-- `ExperimentalMapOptions` and the library `experimental.dart` can change or be removed in any release. The CHANGELOG marks such a change as experimental, not breaking.
-
 ## Web
 
 On web, the map renders into a canvas element of its own, which the layer shows with a platform view, and Flutter draws the layer's children and the layers after it above the map. The browsers, the browser modules of MapLibre Native FFI, the download size, the server and CORS requirements and the differences of header rules, `User-Agent` and the tile cache are those of the `mapigrade` package; see the section "Web" of its [README](https://pub.dev/packages/mapigrade#web). We tested the layer in Chrome on a Mac.
