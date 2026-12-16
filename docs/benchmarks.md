@@ -4,13 +4,13 @@
 
 ## Summary
 
-We measured `MapigradeMap` in release builds, panning for 10 s over central London at 500 logical pixels per second with the OpenFreeMap Liberty style. The table gives the average number of map frames that MapLibre rendered per second over the pan: on the Mac from one run per pitch on 2026-11-27, and on the phones the median of 3 runs on 2026-12-14 with MapLibre Native FFI 0.202612.3. The map rendered at or near the display's refresh rate on every device, except on the Pixel at pitch 60:
+We measured `MapigradeMap` in release builds, panning for 10 s over central London at 500 logical pixels per second with the OpenFreeMap Liberty style. The table gives the average number of map frames that MapLibre rendered per second over the pan, the median of 3 runs: on the Mac, the iPhone 13 and the Pixel on 2026-12-16 with MapLibre Native FFI 0.202612.5, and on the iPhone 15 Pro Max on 2026-12-14 with 0.202612.3. The map rendered at or near the display's refresh rate on every device, except on the Pixel at pitch 60:
 
 | Device (display refresh rate) | Pitch 0 | Pitch 60 |
 | --- | --- | --- |
-| MacBook Pro, M2 Max (120 Hz) | 118 | 113 |
+| MacBook Pro, M2 Max (120 Hz) | 117 | 115 |
 | iPhone 15 Pro Max (120 Hz) | 116 | 122 |
-| iPhone 13 (60 Hz) | 59 | 58 |
+| iPhone 13 (60 Hz) | 60 | 60 |
 | Pixel 4a (5G) (60 Hz) | 56 | 46 |
 
 All the benchmarks below also used release builds and the OpenFreeMap Liberty style over central London.
@@ -18,8 +18,8 @@ All the benchmarks below also used release builds and the OpenFreeMap Liberty st
 Other `MapigradeMap` results:
 
 - On the Mac and both iPhones, markers and children were drawn within 0.03 logical pixels of the position the displayed map frame draws them at, in every Flutter frame (2026-11-27). Android reports no display times, so we couldn't measure this on the Pixel.
-- On the Mac and both iPhones, Flutter displayed frames at the display's refresh rate during pans, with 0, 100 or 1,000 markers, at pitch 0 and pitch 60, over terrain and on the globe. At pitch 0 and pitch 60, the map rendered at least 107 frames per second on the 120 Hz devices and at least 56 on the iPhone 13. Over terrain and on the globe, it rendered 101 to 114 on the iPhone 15 Pro Max and 49 to 60 on the iPhone 13. 1,000 markers added 0.6 to 1.6 ms to the build time of a Flutter frame.
-- On the Pixel, the map rendered 56 frames per second at pitch 0, 45 to 46 at pitch 60, 32 to 34 over terrain and 59 on the globe. Flutter displayed 58 to 59, 50 to 54, 40 to 46 and 59 to 60.
+- On the Mac and both iPhones, Flutter displayed frames at the display's refresh rate during pans, with 0, 100 or 1,000 markers, at pitch 0 and pitch 60, over terrain and on the globe. At pitch 0 and pitch 60, the map rendered at least 107 frames per second on the 120 Hz devices and at least 57 on the iPhone 13. Over terrain and on the globe, it rendered 111 to 119 on the Mac, 101 to 114 on the iPhone 15 Pro Max and 50 to 60 on the iPhone 13. 1,000 markers added 0.7 to 2.1 ms to the build time of a Flutter frame.
+- On the Pixel, the map rendered 56 frames per second at pitch 0, 45 to 46 at pitch 60, 35 over terrain and 59 on the globe. Flutter displayed 58 to 60, 49 to 54, 43 to 47 and 59 to 60.
 - Mapigrade sets the FFI's tile level of detail tolerance to 1. Pitched views, with and without terrain, draw buildings except in about the top 15% of the view.
 - From Flutter's dispatch of a pointer move until the first displayed map frame that includes the move took, at the median, 16.5 to 26.2 ms on the Mac and the iPhone 15 Pro Max, 23.3 to 36.5 ms on the iPhone 13, and 44.6 ms at pitch 0 and 97.8 ms at pitch 60 on the Pixel (2026-11-27).
 
@@ -93,35 +93,35 @@ The alignment and latency phases were measured 2026-11-27, one run per device an
 
 Besides pitch 0 and pitch 60, the markers phase runs at pitch 60 with Mapterhorn's terrain (`MAP_BENCHMARK_TERRAIN=true`, exaggeration 1.3) and with the globe projection at zoom 3 and pitch 0 (`MAP_BENCHMARK_GLOBE=true`).
 
-The phones were measured 2026-12-14 at commit `04fd1e5` with MapLibre Native FFI 0.202612.3, Flutter 3.47.9, Xcode 27.2, iOS 27.2.1 on both iPhones and Android 14 on the Pixel. The values are the medians of 3 runs. Mapigrade sets the FFI's tile level of detail tolerance (`lod_zoom_tolerance`) to 1. At the end of the runs, the thermal state of the iPhone 15 Pro Max was nominal at pitch 0, serious at pitch 60 and over terrain, and fair or serious on the globe; the iPhone 13's was fair. The Mac was measured 2026-11-27 with the conditions above, at pitch 0 and pitch 60 only.
+The Mac, the iPhone 13 and the Pixel were measured 2026-12-16 at commit `f609441` with MapLibre Native FFI 0.202612.5, Flutter 3.47.9, Xcode 27.2, macOS 26.7.3, iOS 27.2.1 and Android 14. The Mac ran with the conditions above, while other programs used its CPU. The iPhone 15 Pro Max was measured 2026-12-14 at commit `04fd1e5` with MapLibre Native FFI 0.202612.3 and iOS 27.2.1. The values are the medians of 3 runs. Mapigrade sets the FFI's tile level of detail tolerance (`lod_zoom_tolerance`) to 1. At the end of the runs, the thermal state of the iPhone 15 Pro Max was nominal at pitch 0, serious at pitch 60 and over terrain, and fair or serious on the globe; on the other devices it was nominal.
 
 Flutter / map frames per second:
 
 | | Mac | iPhone 15 Pro Max | iPhone 13 | Pixel 4a (5G) |
 | --- | --- | --- | --- | --- |
-| Pitch 0, 0 markers | 119.9 / 117.8 | 119.9 / 115.5 | 59.9 / 58.6 | 59.2 / 56.4 |
-| Pitch 0, 100 markers | 120.0 / 119.3 | 119.9 / 115.0 | 59.9 / 56.9 | 59.0 / 56.2 |
-| Pitch 0, 1,000 markers | 120.0 / 118.8 | 119.9 / 107.6 | 59.9 / 58.1 | 58.2 / 56.0 |
-| Pitch 60, 0 markers | 120.0 / 113.0 | 119.9 / 121.7 | 59.9 / 57.8 | 54.2 / 46.2 |
-| Pitch 60, 100 markers | 120.0 / 111.5 | 119.9 / 120.2 | 59.9 / 56.4 | 53.8 / 46.2 |
-| Pitch 60, 1,000 markers | 120.0 / 116.3 | 119.9 / 115.4 | 59.9 / 56.5 | 50.4 / 45.3 |
-| Terrain, 0 markers | not measured | 119.9 / 114.2 | 59.9 / 54.0 | 45.5 / 32.1 |
-| Terrain, 100 markers | not measured | 119.9 / 110.5 | 59.9 / 53.0 | 44.8 / 33.9 |
-| Terrain, 1,000 markers | not measured | 119.9 / 106.5 | 59.9 / 48.8 | 40.0 / 33.2 |
-| Globe, 0 markers | not measured | 119.9 / 102.0 | 59.9 / 59.9 | 59.8 / 59.1 |
-| Globe, 100 markers | not measured | 119.9 / 101.5 | 59.9 / 59.9 | 59.8 / 59.2 |
-| Globe, 1,000 markers | not measured | 119.9 / 101.3 | 59.9 / 59.9 | 59.0 / 59.2 |
+| Pitch 0, 0 markers | 120.0 / 117.1 | 119.9 / 115.5 | 59.9 / 59.6 | 59.5 / 55.6 |
+| Pitch 0, 100 markers | 120.0 / 117.4 | 119.9 / 115.0 | 59.9 / 59.5 | 59.1 / 56.3 |
+| Pitch 0, 1,000 markers | 120.0 / 114.8 | 119.9 / 107.6 | 59.9 / 59.0 | 58.4 / 56.1 |
+| Pitch 60, 0 markers | 120.0 / 115.2 | 119.9 / 121.7 | 59.9 / 60.1 | 54.4 / 45.5 |
+| Pitch 60, 100 markers | 120.0 / 118.0 | 119.9 / 120.2 | 59.9 / 59.1 | 52.9 / 45.2 |
+| Pitch 60, 1,000 markers | 120.0 / 115.4 | 119.9 / 115.4 | 59.9 / 57.6 | 49.0 / 44.6 |
+| Terrain, 0 markers | 120.0 / 111.6 | 119.9 / 114.2 | 59.9 / 54.1 | 47.3 / 34.8 |
+| Terrain, 100 markers | 120.0 / 112.4 | 119.9 / 110.5 | 59.9 / 53.1 | 46.9 / 34.7 |
+| Terrain, 1,000 markers | 120.0 / 112.1 | 119.9 / 106.5 | 59.9 / 49.8 | 43.1 / 34.8 |
+| Globe, 0 markers | 120.0 / 118.6 | 119.9 / 102.0 | 59.9 / 59.8 | 59.8 / 59.0 |
+| Globe, 100 markers | 120.0 / 119.1 | 119.9 / 101.5 | 59.9 / 59.9 | 59.8 / 59.2 |
+| Globe, 1,000 markers | 120.0 / 118.8 | 119.9 / 101.3 | 59.9 / 59.8 | 59.0 / 59.0 |
 
 Build and raster times of the Flutter frames, p50 / p90:
 
 | | Mac | iPhone 15 Pro Max | iPhone 13 | Pixel 4a (5G) |
 | --- | --- | --- | --- | --- |
-| Build, pitch 0, 0 markers | 0.11 / 0.16 ms | 0.20 / 0.25 ms | 0.35 / 0.41 ms | 0.71 / 6.14 ms |
-| Build, pitch 0, 1,000 markers | 0.85 / 1.46 ms | 0.98 / 1.74 ms | 1.91 / 2.63 ms | 2.77 / 10.58 ms |
-| Build, pitch 60, 0 markers | 0.09 / 0.13 ms | 0.10 / 0.23 ms | 0.32 / 0.39 ms | 4.86 / 15.71 ms |
-| Build, pitch 60, 1,000 markers | 0.66 / 1.08 ms | 0.83 / 1.24 ms | 1.63 / 2.30 ms | 6.53 / 18.30 ms |
-| Raster, pitch 60, 0 markers | 0.18 / 0.27 ms | 0.67 / 2.07 ms | 1.54 / 1.86 ms | 1.98 / 7.57 ms |
-| Raster, terrain, 0 markers | not measured | 0.66 / 2.14 ms | 1.35 / 1.86 ms | 3.83 / 22.64 ms |
+| Build, pitch 0, 0 markers | 0.14 / 0.32 ms | 0.20 / 0.25 ms | 0.39 / 0.48 ms | 0.70 / 7.76 ms |
+| Build, pitch 0, 1,000 markers | 1.12 / 2.20 ms | 0.98 / 1.74 ms | 2.45 / 3.07 ms | 2.77 / 10.64 ms |
+| Build, pitch 60, 0 markers | 0.14 / 0.21 ms | 0.10 / 0.23 ms | 0.29 / 0.33 ms | 5.59 / 15.63 ms |
+| Build, pitch 60, 1,000 markers | 0.99 / 1.63 ms | 0.83 / 1.24 ms | 1.47 / 2.14 ms | 7.64 / 19.24 ms |
+| Raster, pitch 60, 0 markers | 0.24 / 0.32 ms | 0.67 / 2.07 ms | 0.35 / 0.41 ms | 1.79 / 7.65 ms |
+| Raster, terrain, 0 markers | 0.25 / 0.34 ms | 0.66 / 2.14 ms | 0.35 / 0.52 ms | 2.93 / 20.33 ms |
 
 On the Pixel, the pitch and the terrain lower the frame rates. A pitched view shows many more tiles toward the horizon, and Flutter's build and raster times increase with the map's GPU work, because Flutter and the map use the same GPU. With a tile level of detail tolerance of 1, pitched views draw buildings except in about the top 15% of the view. On the iPhone 15 Pro Max the map renders ahead of the display (design D19), so a map frame rate above 120 doesn't increase the frames that Flutter displays.
 

@@ -51,8 +51,8 @@
 
 ## 8. Measurements
 
-- [ ] 8.1 Run the benchmarks of `docs/benchmarks.md` for pitch 0, pitch 60, terrain and globe with the old and the new pin on the Pixel, the iPhone 13 and in the browsers; verify the limits of D565, or stop and report
-- [ ] 8.2 Update the results in `docs/benchmarks.md` with the new pin
+- [x] 8.1 Run the benchmarks of `docs/benchmarks.md` for pitch 0, pitch 60, terrain and globe with the old and the new pin on the Pixel, the iPhone 13 and in the browsers; verify the limits of D565, or stop and report. Done 2026-12-16 on the Mac, the iPhone 13 and the Pixel against the 0.202612.3 values of `docs/benchmarks.md`; every median within 10%. The user skipped the browsers.
+- [x] 8.2 Update the results in `docs/benchmarks.md` with the new pin
 
 ## 9. Documents
 
