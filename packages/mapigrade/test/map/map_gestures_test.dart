@@ -26,10 +26,9 @@ class FakeRecognizer {
   final FakeMapController map;
   final _moved = <int>{};
   double? _lastTapMs;
-  List<GestureEvent> Function(GestureInput input)? extraEvents;
 
   GestureResult _handle(GestureInput input, double time) {
-    final events = <GestureEvent>[...?extraEvents?.call(input)];
+    final events = <GestureEvent>[];
     switch (input.type) {
       case GestureInputType.pointerDown:
         _moved.remove(input.pointerId);
@@ -63,11 +62,10 @@ class FakeRecognizer {
 
 void main() {
   late FakeMapController map;
-  late FakeRecognizer recognizer;
 
   setUp(() {
     map = FakeMapController();
-    recognizer = FakeRecognizer(map);
+    FakeRecognizer(map);
     debugCreateMapigradeMap = ({
       required pixelRatio,
       required httpHeaders,
@@ -91,6 +89,7 @@ void main() {
     void Function(MapigradeTap)? onTap,
     void Function(MapigradeTap)? onSecondaryTap,
     List<Widget> children = const [],
+    bool hapticFeedback = true,
   }) => SizedBox(
     width: 400,
     height: 400,
@@ -100,6 +99,7 @@ void main() {
       gestures: gestures,
       onTap: onTap,
       onSecondaryTap: onSecondaryTap,
+      hapticFeedback: hapticFeedback,
       children: children,
     ),
   );
@@ -634,7 +634,10 @@ void main() {
       expect(taps, isEmpty);
     });
 
-    testWidgets('a notch plays feedback once', (tester) async {
+    Future<List<String>> notchFeedback(
+      WidgetTester tester, {
+      required bool hapticFeedback,
+    }) async {
       debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
       final haptics = <String>[];
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
@@ -646,17 +649,25 @@ void main() {
           return null;
         },
       );
-      recognizer.extraEvents = (input) => [
-        if (input.type == GestureInputType.pointerUp)
-          const GestureEvent(type: GestureEventType.notch, axis: 1),
-      ];
-      await pumpMap(
-        tester,
-        Align(alignment: Alignment.topLeft, child: mapWidget()),
-      );
-      await drag(tester, const Offset(200, 200), const Offset(80, 0));
-      expect(haptics, ['HapticFeedbackType.selectionClick']);
+      await pumpMap(tester, mapWidget(hapticFeedback: hapticFeedback));
+      map
+        ..send(const CameraNotch(axis: CameraAxis.bearing))
+        ..send(const CameraNotch(axis: CameraAxis.zoom, value: 4));
+      await tester.pump();
       debugDefaultTargetPlatformOverride = null;
+      return haptics;
+    }
+
+    testWidgets('a bearing notch plays feedback once', (tester) async {
+      expect(await notchFeedback(tester, hapticFeedback: true), [
+        'HapticFeedbackType.selectionClick',
+      ]);
+    });
+
+    testWidgets('without haptic feedback a notch plays nothing', (
+      tester,
+    ) async {
+      expect(await notchFeedback(tester, hapticFeedback: false), isEmpty);
     });
   });
 
@@ -715,21 +726,24 @@ void main() {
       }
     });
 
-    test('each platform gets its momentum', () {
-      for (final (platform, web, model) in [
-        (TargetPlatform.iOS, false, 0),
-        (TargetPlatform.macOS, false, 0),
-        (TargetPlatform.android, false, 1),
-        (TargetPlatform.android, true, 0),
-        (TargetPlatform.macOS, true, 0),
+    test('each platform gets its half-life', () {
+      for (final (platform, web, halfLifeMs) in [
+        (TargetPlatform.iOS, false, 346.0),
+        (TargetPlatform.macOS, false, 346.0),
+        (TargetPlatform.android, false, 0.0),
+        (TargetPlatform.fuchsia, false, 0.0),
+        (TargetPlatform.linux, false, 0.0),
+        (TargetPlatform.windows, false, 0.0),
+        (TargetPlatform.android, true, 0.0),
+        (TargetPlatform.iOS, true, 0.0),
+        (TargetPlatform.macOS, true, 0.0),
       ]) {
         final options = nativeGestureOptions(
           const MapigradeGestures(),
           platform,
           web: web,
         );
-        expect(options.momentumModel, model, reason: '$platform web: $web');
-        expect(options.halfLifeMs, 346);
+        expect(options.halfLifeMs, halfLifeMs, reason: '$platform web: $web');
       }
     });
 

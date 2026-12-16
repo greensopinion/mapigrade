@@ -57,10 +57,8 @@ class FrameView {
   const FrameView({
     required this.pitch,
     required this.centerAltitude,
-    required this.paddingTop,
-    required this.paddingLeft,
-    required this.paddingBottom,
-    required this.paddingRight,
+    required this.focusX,
+    required this.focusY,
     required this.roll,
     required this.fieldOfView,
     required this.matrix,
@@ -76,17 +74,11 @@ class FrameView {
   /// The altitude of the center in meters.
   final double centerAltitude;
 
-  /// The top padding in logical pixels.
-  final double paddingTop;
+  /// Where the center is drawn, as a fraction of the frame's width.
+  final double focusX;
 
-  /// The left padding in logical pixels.
-  final double paddingLeft;
-
-  /// The bottom padding in logical pixels.
-  final double paddingBottom;
-
-  /// The right padding in logical pixels.
-  final double paddingRight;
+  /// Where the center is drawn, as a fraction of the frame's height.
+  final double focusY;
 
   /// The roll in degrees.
   final double roll;
@@ -246,6 +238,34 @@ class CameraSettled extends MapEvent {
   final int mapUpdateGeneration;
 }
 
+/// The camera axis of a [CameraNotch]; `mln_camera_axis`.
+abstract final class CameraAxis {
+  /// The zoom.
+  static const zoom = 0;
+
+  /// The bearing.
+  static const bearing = 1;
+
+  /// The pitch.
+  static const pitch = 2;
+}
+
+/// A gesture or its glide moved the camera of a map that owns its camera to
+/// or across a notch.
+class CameraNotch extends MapEvent {
+  /// A notch on [axis] at [value], of [kind].
+  const CameraNotch({required this.axis, this.kind = 0, this.value = 0});
+
+  /// A [CameraAxis].
+  final int axis;
+
+  /// The notch's kind.
+  final int kind;
+
+  /// The notch's value, in zoom levels or degrees.
+  final double value;
+}
+
 /// A camera for the native map: the fields that [fields] sets, as the bits
 /// `MAP_TEXTURE_CAMERA_*` of `map_texture_api.h`.
 class NativeCamera {
@@ -255,10 +275,8 @@ class NativeCamera {
     this.latitude = 0,
     this.longitude = 0,
     this.centerAltitude = 0,
-    this.paddingTop = 0,
-    this.paddingLeft = 0,
-    this.paddingBottom = 0,
-    this.paddingRight = 0,
+    this.focusX = 0.5,
+    this.focusY = 0.5,
     this.zoom = 0,
     this.bearing = 0,
     this.pitch = 0,
@@ -278,17 +296,11 @@ class NativeCamera {
   /// The center's altitude in meters.
   final double centerAltitude;
 
-  /// The top padding in logical pixels.
-  final double paddingTop;
+  /// Where the center is drawn, as a fraction of the map's width.
+  final double focusX;
 
-  /// The left padding in logical pixels.
-  final double paddingLeft;
-
-  /// The bottom padding in logical pixels.
-  final double paddingBottom;
-
-  /// The right padding in logical pixels.
-  final double paddingRight;
+  /// Where the center is drawn, as a fraction of the map's height.
+  final double focusY;
 
   /// The zoom.
   final double zoom;
@@ -380,6 +392,8 @@ class NativeFit {
   final double east;
 
   /// 1 for the padding, 2 for the bearing, 4 for the pitch.
+  ///
+  /// The area fits in the map less the padding, centered in what remains.
   final int fields;
 
   /// The top padding in logical pixels.
@@ -413,7 +427,6 @@ class NativeGestureOptions {
     required this.snapToNorth,
     required this.doubleTapZoom,
     required this.twoFingerTapZoom,
-    required this.momentumModel,
     required this.halfLifeMs,
   });
 
@@ -441,10 +454,8 @@ class NativeGestureOptions {
   /// Zoom levels of a two-finger tap; 0 leaves them to Dart.
   final double twoFingerTapZoom;
 
-  /// `mln_momentum_decay_model`: 0 friction, 1 curve.
-  final int momentumModel;
-
-  /// The half-life of friction.
+  /// The half-life of glides by friction, in milliseconds; 0 keeps the FFI's
+  /// momentum.
   final double halfLifeMs;
 
   @override
@@ -458,7 +469,6 @@ class NativeGestureOptions {
       other.snapToNorth == snapToNorth &&
       other.doubleTapZoom == doubleTapZoom &&
       other.twoFingerTapZoom == twoFingerTapZoom &&
-      other.momentumModel == momentumModel &&
       other.halfLifeMs == halfLifeMs;
 
   @override
@@ -471,7 +481,6 @@ class NativeGestureOptions {
     snapToNorth,
     doubleTapZoom,
     twoFingerTapZoom,
-    momentumModel,
     halfLifeMs,
   );
 
@@ -480,7 +489,7 @@ class NativeGestureOptions {
       'NativeGestureOptions(pan: $pan, zoom: $zoom, rotate: $rotate, '
       'pitch: $pitch, glides: $glides, snapToNorth: $snapToNorth, '
       'doubleTapZoom: $doubleTapZoom, twoFingerTapZoom: $twoFingerTapZoom, '
-      'momentumModel: $momentumModel, halfLifeMs: $halfLifeMs)';
+      'halfLifeMs: $halfLifeMs)';
 }
 
 /// The kinds of [GestureInput]; `mln_gesture_input_type`.
@@ -588,11 +597,8 @@ abstract final class GestureEventType {
   /// Two fingers tapped together.
   static const twoFingerTap = 3;
 
-  /// A part reached a notch.
-  static const notch = 4;
-
   /// A pointer stayed pressed and still for 500 ms.
-  static const longPress = 5;
+  static const longPress = 4;
 }
 
 /// An event of the gesture recognizer; `map_texture_gesture_event`.
@@ -602,28 +608,16 @@ class GestureEvent {
     required this.type,
     this.pointerId = 0,
     this.position = Offset.zero,
-    this.axis = 0,
-    this.kind = 0,
-    this.value = 0,
   });
 
   /// A [GestureEventType].
   final int type;
 
-  /// For taps and long presses: the pointer.
+  /// The pointer.
   final int pointerId;
 
-  /// For taps and long presses: the position in logical pixels.
+  /// The position in logical pixels.
   final Offset position;
-
-  /// For notches: the `mln_gesture_axis`.
-  final int axis;
-
-  /// For notches: the notch's kind.
-  final int kind;
-
-  /// For notches: the value in the part's unit.
-  final double value;
 }
 
 /// When the recognizer next needs a tick; `mln_gesture_next_tick`.

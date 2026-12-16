@@ -31,6 +31,7 @@ const int mapTextureEventCameraSettled = 8;
 const int mapTextureEventStyleResult = 9;
 const int mapTextureEventAttribution = 10;
 const int mapTextureEventOverlayFailed = 11;
+const int mapTextureEventNotch = 12;
 
 const int mapTextureStyleRoot = 0;
 const int mapTextureStyleLayer = 1;
@@ -41,7 +42,7 @@ const int mapTextureCameraZoom = 2;
 const int mapTextureCameraBearing = 4;
 const int mapTextureCameraPitch = 8;
 const int mapTextureCameraCenterAltitude = 16;
-const int mapTextureCameraPadding = 32;
+const int mapTextureCameraFocus = 32;
 const int mapTextureCameraRoll = 128;
 const int mapTextureCameraFieldOfView = 256;
 
@@ -51,13 +52,9 @@ final class MapTextureFrameViewStruct extends Struct {
   @Double()
   external double centerAltitude;
   @Double()
-  external double paddingTop;
+  external double focusX;
   @Double()
-  external double paddingLeft;
-  @Double()
-  external double paddingBottom;
-  @Double()
-  external double paddingRight;
+  external double focusY;
   @Double()
   external double roll;
   @Double()
@@ -84,13 +81,9 @@ final class MapTextureCameraStruct extends Struct {
   @Double()
   external double centerAltitude;
   @Double()
-  external double paddingTop;
+  external double focusX;
   @Double()
-  external double paddingLeft;
-  @Double()
-  external double paddingBottom;
-  @Double()
-  external double paddingRight;
+  external double focusY;
   @Double()
   external double zoom;
   @Double()
@@ -166,8 +159,6 @@ final class MapTextureGestureOptionsStruct extends Struct {
   external double doubleTapZoom;
   @Double()
   external double twoFingerTapZoom;
-  @Int32()
-  external int momentumModel;
   @Double()
   external double halfLifeMs;
 }
@@ -214,12 +205,6 @@ final class MapTextureGestureEventStruct extends Struct {
   external double x;
   @Double()
   external double y;
-  @Int32()
-  external int axis;
-  @Int32()
-  external int kind;
-  @Double()
-  external double value;
 }
 
 final class MapTextureGestureResultStruct extends Struct {
@@ -279,6 +264,12 @@ final class MapTextureEventStruct extends Struct {
   external int status;
   external MapTextureFrameViewStruct view;
   external Pointer<Utf8> id;
+  @Int32()
+  external int notchAxis;
+  @Int32()
+  external int notchKind;
+  @Double()
+  external double notchValue;
 }
 
 final class MapTextureFrameStruct extends Struct {

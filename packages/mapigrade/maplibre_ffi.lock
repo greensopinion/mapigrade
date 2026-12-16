@@ -13,17 +13,17 @@
 MAPLIBRE_FFI_PIN=release
 # The upstream release's version, without the tag's leading v. Empty for a
 # hosted pin.
-MAPLIBRE_FFI_VERSION=0.202612.3
+MAPLIBRE_FFI_VERSION=0.202612.5
 # The hosted build's release tag. Empty for a release pin.
 MAPLIBRE_FFI_HOSTED_TAG=
 # The URL of the release's assets; an asset's URL is this URL, a slash and the
 # asset's name.
-MAPLIBRE_FFI_ASSETS_URL=https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.3
+MAPLIBRE_FFI_ASSETS_URL=https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.5
 # The xcframework zip and its `swift package compute-checksum` value, which is
 # its SHA-256. scripts/update_ffi_pins.sh writes both into
 # darwin/mapigrade/Package.swift.
-MAPLIBRE_FFI_XCFRAMEWORK_URL=https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.3/MaplibreNativeC.xcframework.zip
-MAPLIBRE_FFI_XCFRAMEWORK_CHECKSUM=3e2ec6276036c39be411df1298fb0c5f9a8608b0b388cc21475c4988f336675e
+MAPLIBRE_FFI_XCFRAMEWORK_URL=https://github.com/maplibre/maplibre-native-ffi/releases/download/v0.202612.5/MaplibreNativeC.xcframework.zip
+MAPLIBRE_FFI_XCFRAMEWORK_CHECKSUM=431f6111d75ccb2ab7f600767e4586c9acd7598e8ceabceec62a09a00db28a45
 # For a hosted pin, the SHA-256 of the Android archive
 # maplibre-native-c-<preset>.tar.gz of each preset of
 # MAPLIBRE_FFI_ANDROID_PRESETS, as <preset>:<sha256>, space-separated. The
@@ -36,16 +36,16 @@ MAPLIBRE_FFI_ANDROID_CHECKSUMS=""
 # space-separated. scripts/fetch_web_ffi.sh downloads and checks these
 # packages (design D479 of the adopt-ffi-0-202612-3 change). Empty for a hosted
 # pin, whose browser archives are among its assets.
-MAPLIBRE_FFI_NPM_INTEGRITY="@maplibre/native-ffi:sha512-vr6Li7iyBDe44BvOv14VpJbTaye+09WlTJLM4SZpNjM7WSgXq0O3IZ9+xb3hneMeSP9OgOulsihOcjFVR8isjg== @maplibre/native-ffi-runtime-webgl:sha512-OlyPcsq6ma6dXfcVjjx18UEGFHbAZt1IprLWwuVWR7w8n9mjW5E0Q+0XrDr9Xs50r6FSmLmbVvlihG1MsmL13Q== @maplibre/native-ffi-runtime-webgpu:sha512-U+OoPnINFBxkdWSck1XXdgmK9qpQHAylplXiUacWAag2lykpIt7WwhtFwe1MtJRoUmekVo+2wsWeDsFaj1OxAg=="
+MAPLIBRE_FFI_NPM_INTEGRITY="@maplibre/native-ffi:sha512-57yjoGv3JjRO8P2Zp7Fk6/8/VZNXH0d6r+L0Y7VeKFYkiv+HwLEs7Aq0PZewVPu6QiAwc/X8vrCnlrCJbkZuWw== @maplibre/native-ffi-runtime-webgl:sha512-74nalkOVS9DTQ2QQhqYknkJoxX7OMnc11yqJ9NVgH0jUYFF8YK/FxOGNd9uS2Xtn6F/RvjmuIuqykItLXK3HXA== @maplibre/native-ffi-runtime-webgpu:sha512-U1tM3p6ug9uvPkt8CfgzItQJ3PPS8Q68qGJ73j5cNNkHwbi9XOVbDlKd6gBPC5rtdoppdSPoRS1Eby3DiWHrdg=="
 # The repository and commit of the FFI source. With a release, the commit is
 # the release tag's, which artifact.json in the release's tarballs states as
 # gitSha. scripts/build_maplibre_ffi.sh builds this commit locally, and
 # scripts/build_hosted_ffi.sh makes a hosted build of it.
 MAPLIBRE_FFI_REPO=https://github.com/maplibre/maplibre-native-ffi.git
-MAPLIBRE_FFI_COMMIT=5a5e38e3513ce25c1a4c83c891c8bad0f00eb3c4
+MAPLIBRE_FFI_COMMIT=6df17f1feba0f988db0e3be499d3851315bdd057
 # The mln-rs commit that MAPLIBRE_FFI_COMMIT records for its third_party/mln-rs
 # submodule. scripts/build_maplibre_ffi.sh fails when it differs.
-MAPLIBRE_MLN_RS_COMMIT=ed7821d6aedd9a5d7c55effb317f0b1966f77991
+MAPLIBRE_MLN_RS_COMMIT=7c072e8ce2137bcd3f74143bd044ee8569207009
 # Every preset of the pinned build whose library applications contain, Apple
 # and Android, as the pinned build names them: scripts/fetch_ffi_release.sh
 # downloads their tarballs, and scripts/copy_ffi_notices.sh copies their

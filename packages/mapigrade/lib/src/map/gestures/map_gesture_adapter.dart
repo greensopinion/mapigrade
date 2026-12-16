@@ -19,6 +19,10 @@ abstract interface class GestureSink {
 
   /// Ticks at [timeMs].
   GestureResult tick(double timeMs);
+
+  /// The notches that gestures and their glides move the camera to or
+  /// across (design D563 of the adopt-ffi-0-202612-5 change).
+  Stream<CameraNotch> get notches;
 }
 
 /// `MLN_GESTURE_MODE_ROTATE`.
@@ -46,10 +50,10 @@ const int gesturePointerAllowTapDrag = 2;
 /// Flutter multiplies a wheel's line delta by 20.
 const double wheelDetentPixels = 20;
 
-/// The recognizer's options for [gestures] on [platform] (design D240): on
-/// iOS, macOS and [web] friction with a half-life of 346 ms, as UIScrollView's
-/// normal deceleration, and on Android the curve model with Android's fling
-/// defaults.
+/// The recognizer's options for [gestures] on [platform]: on iOS and macOS
+/// glides by friction with a half-life of 346 ms, as UIScrollView's normal
+/// deceleration (design D240), and on Android and [web] the FFI's momentum
+/// (design D561 of the adopt-ffi-0-202612-5 change).
 NativeGestureOptions nativeGestureOptions(
   MapigradeGestures gestures,
   TargetPlatform platform, {
@@ -63,8 +67,11 @@ NativeGestureOptions nativeGestureOptions(
   snapToNorth: gestures.snapToNorth,
   doubleTapZoom: gestures.doubleTapZoom && gestures.zoom ? 1 : 0,
   twoFingerTapZoom: gestures.twoFingerTapZoom && gestures.zoom ? -1 : 0,
-  momentumModel: platform == TargetPlatform.android && !web ? 1 : 0,
-  halfLifeMs: 346,
+  halfLifeMs:
+      !web &&
+          (platform == TargetPlatform.iOS || platform == TargetPlatform.macOS)
+      ? 346
+      : 0,
 );
 
 /// What a [MapArenaRecognizer] asks of its adapter.
@@ -232,7 +239,7 @@ class MapGestureAdapter extends StatefulWidget {
   /// The map's secondary-tap callback.
   final void Function(MapigradeTap tap)? onSecondaryTap;
 
-  /// Whether notches play haptic feedback on iOS and Android.
+  /// Whether a twist across north plays haptic feedback on iOS and Android.
   final bool hapticFeedback;
 
   /// Called when input starts or stops moving the camera: a pointer is down
@@ -270,9 +277,12 @@ class MapGestureAdapterState extends State<MapGestureAdapter>
   double _webKitScale = 1;
   double _webKitRotation = 0;
 
+  StreamSubscription<CameraNotch>? _notches;
+
   @override
   void initState() {
     super.initState();
+    _notches = widget.sink?.notches.listen(_onNotch);
     if (kIsWeb) {
       _browserEvents = BrowserEvents(
         gestureStart: webKitStart,
@@ -284,7 +294,26 @@ class MapGestureAdapterState extends State<MapGestureAdapter>
   }
 
   @override
+  void didUpdateWidget(MapGestureAdapter oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(widget.sink, oldWidget.sink)) {
+      _notches?.cancel();
+      _notches = widget.sink?.notches.listen(_onNotch);
+    }
+  }
+
+  void _onNotch(CameraNotch notch) {
+    if (notch.axis == CameraAxis.bearing &&
+        widget.hapticFeedback &&
+        (defaultTargetPlatform == TargetPlatform.iOS ||
+            defaultTargetPlatform == TargetPlatform.android)) {
+      HapticFeedback.selectionClick();
+    }
+  }
+
+  @override
   void dispose() {
+    _notches?.cancel();
     _browserEvents?.dispose();
     _ticker.dispose();
     _tickTimer?.cancel();
@@ -689,12 +718,6 @@ class MapGestureAdapterState extends State<MapGestureAdapter>
         }
       case GestureEventType.longPress:
         widget.onLongPress?.call(_tapAt(event.position));
-      case GestureEventType.notch:
-        if (widget.hapticFeedback &&
-            (defaultTargetPlatform == TargetPlatform.iOS ||
-                defaultTargetPlatform == TargetPlatform.android)) {
-          HapticFeedback.selectionClick();
-        }
     }
   }
 

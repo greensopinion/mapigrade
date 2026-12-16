@@ -102,10 +102,8 @@ void _writeCamera(MapTextureCameraStruct out, NativeCamera camera) {
     ..latitude = camera.latitude
     ..longitude = camera.longitude
     ..centerAltitude = camera.centerAltitude
-    ..paddingTop = camera.paddingTop
-    ..paddingLeft = camera.paddingLeft
-    ..paddingBottom = camera.paddingBottom
-    ..paddingRight = camera.paddingRight
+    ..focusX = camera.focusX
+    ..focusY = camera.focusY
     ..zoom = camera.zoom
     ..bearing = camera.bearing
     ..pitch = camera.pitch
@@ -139,7 +137,6 @@ void _writeGestureOptions(
     ..snapToNorth = options.snapToNorth ? 1 : 0
     ..doubleTapZoom = options.doubleTapZoom
     ..twoFingerTapZoom = options.twoFingerTapZoom
-    ..momentumModel = options.momentumModel
     ..halfLifeMs = options.halfLifeMs;
 }
 
@@ -151,10 +148,8 @@ FrameView _viewOf(MapTextureFrameViewStruct v) {
   return FrameView(
     pitch: v.pitch,
     centerAltitude: v.centerAltitude,
-    paddingTop: v.paddingTop,
-    paddingLeft: v.paddingLeft,
-    paddingBottom: v.paddingBottom,
-    paddingRight: v.paddingRight,
+    focusX: v.focusX,
+    focusY: v.focusY,
     roll: v.roll,
     fieldOfView: v.fieldOfView,
     matrix: matrix,
@@ -183,9 +178,6 @@ GestureResult _gestureResultOf(MapTextureGestureResultStruct r) =>
             type: r.events[i].type,
             pointerId: r.events[i].pointerId,
             position: Offset(r.events[i].x, r.events[i].y),
-            axis: r.events[i].axis,
-            kind: r.events[i].kind,
-            value: r.events[i].value,
           ),
       ],
     );
@@ -1025,6 +1017,14 @@ class _FfiMapTextureController implements MapTextureController {
         );
       case mapTextureEventOverlayFailed:
         _events.add(OverlayFailed(status, id, message));
+      case mapTextureEventNotch:
+        _events.add(
+          CameraNotch(
+            axis: e.notchAxis,
+            kind: e.notchKind,
+            value: e.notchValue,
+          ),
+        );
     }
   }
 }

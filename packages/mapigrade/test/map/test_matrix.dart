@@ -63,7 +63,7 @@ MapigradeFrame testFrame({
     pitch: pitch,
     roll: 0,
     fieldOfView: 36.86989764584402,
-    padding: EdgeInsets.zero,
+    focus: FractionalOffset.center,
   ),
   size: size,
   matrix: testMatrix(

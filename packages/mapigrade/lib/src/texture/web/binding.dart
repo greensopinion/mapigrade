@@ -137,8 +137,28 @@ extension type MapHandleJs._(JSObject _) implements JSObject {
   /// Creates the map's gesture recognizer with `GestureOptions`.
   external GestureRecognizerJs gestureRecognizerCreate(JSObject options);
 
-  /// A converter for the `MapView` [view].
-  external ViewConverterJs viewConverterCreate(JSObject view);
+  /// The logical positions of the `LatLng`s [coordinates] in the `MapView`
+  /// [view].
+  external JSArray<ScreenPointJs> pixelsForLatLngs(
+    JSObject view,
+    JSArray<JSObject> coordinates,
+  );
+
+  /// The coordinates at the `ScreenPoint`s [points] of the `MapView` [view],
+  /// with longitudes within ±180° when [wrapped].
+  external JSArray<LatLngJs> latLngsForPixels(
+    JSObject view,
+    JSArray<JSObject> points,
+    bool wrapped,
+  );
+
+  /// The values of the `LatLng` [coordinate] in the `MapView` [view] that
+  /// [fields], a set of `ViewLocationInfoField` bits, selects.
+  external ViewLocationInfoJs getLocationInfo(
+    JSObject view,
+    JSObject coordinate,
+    int fields,
+  );
 
   /// See `MapHandle.addStyleSourceJson`.
   external JSPromise<CommandCompletionJs> addStyleSourceJson(
@@ -274,6 +294,18 @@ extension type MapSnapshotJs._(JSObject _) implements JSObject {
 
   /// How the map selects tiles.
   external MapTileSettingsJs get tile;
+
+  /// The camera's limits and motion.
+  external CameraSettingsJs get cameraSettings;
+}
+
+/// A `CameraSettings`.
+extension type CameraSettingsJs._(JSObject _) implements JSObject {
+  /// A `CameraMomentum`.
+  external JSObject get momentum;
+
+  /// A `CameraDetents`.
+  external JSObject get detents;
 }
 
 /// A `MapTileSettings`.
@@ -312,8 +344,8 @@ extension type RenderFrameResultJs._(JSObject _) implements JSObject {
   external int get mode;
 }
 
-/// A `MapView`. It is passed back to
-/// [MapHandleJs.viewConverterCreate] as it is.
+/// A `MapView`. It is passed back to [MapHandleJs.pixelsForLatLngs] and the
+/// other conversions as it is.
 extension type MapViewJs._(JSObject _) implements JSObject {
   /// The view's camera.
   external CameraJs get camera;
@@ -342,8 +374,8 @@ extension type CameraJs._(JSObject _) implements JSObject {
   /// The altitude of the center in meters.
   external double get centerAltitude;
 
-  /// The padding.
-  external EdgeInsetsJs get padding;
+  /// Where the center draws in the visible area.
+  external FocusJs get focus;
 
   /// The zoom.
   external double get zoom;
@@ -370,19 +402,13 @@ extension type LatLngJs._(JSObject _) implements JSObject {
   external double get longitude;
 }
 
-/// An `EdgeInsets`.
-extension type EdgeInsetsJs._(JSObject _) implements JSObject {
-  /// The top inset.
-  external double get top;
+/// A `Focus`: fractions of the visible area's width and height.
+extension type FocusJs._(JSObject _) implements JSObject {
+  /// The fraction of the width.
+  external double get x;
 
-  /// The left inset.
-  external double get left;
-
-  /// The bottom inset.
-  external double get bottom;
-
-  /// The right inset.
-  external double get right;
+  /// The fraction of the height.
+  external double get y;
 }
 
 /// A `FrameTransform`.
@@ -434,28 +460,6 @@ extension type ScreenPointJs._(JSObject _) implements JSObject {
 
   /// The logical y.
   external double get y;
-}
-
-/// A `ViewConverterHandle`.
-extension type ViewConverterJs._(JSObject _) implements JSObject {
-  /// The logical positions of the `LatLng`s [coordinates].
-  external JSArray<ScreenPointJs> pixelsForLatLngs(
-    JSArray<JSObject> coordinates,
-  );
-
-  /// The coordinates at the `ScreenPoint`s [points], with longitudes within
-  /// ±180° when [wrapped].
-  external JSArray<LatLngJs> latLngsForPixels(
-    JSArray<JSObject> points,
-    bool wrapped,
-  );
-
-  /// The values of the `LatLng` [coordinate] that [fields], a set of
-  /// `ViewLocationInfoField` bits, selects.
-  external ViewLocationInfoJs getLocationInfo(JSObject coordinate, int fields);
-
-  /// Releases the converter.
-  external void dispose();
 }
 
 /// A `ViewLocationInfo`.

@@ -14,7 +14,7 @@ void main() {
         pitch: 45,
         roll: 5,
         fieldOfView: 40,
-        padding: EdgeInsets.only(top: 10),
+        focus: FractionalOffset(0.5, 0.25),
       );
       const b = MapigradeCamera(
         center: LatLng(48.2, 16.37),
@@ -24,7 +24,7 @@ void main() {
         pitch: 45,
         roll: 5,
         fieldOfView: 40,
-        padding: EdgeInsets.only(top: 10),
+        focus: FractionalOffset(0.5, 0.25),
       );
       expect(a, b);
       expect(a.hashCode, b.hashCode);
@@ -40,7 +40,7 @@ void main() {
         pitch: 0,
         roll: 0,
         fieldOfView: 36.87,
-        padding: EdgeInsets.zero,
+        focus: FractionalOffset.center,
       );
       final variants = [
         base.merge(const MapigradeCamera(center: LatLng(1, 0))),
@@ -50,20 +50,20 @@ void main() {
         base.merge(const MapigradeCamera(pitch: 1)),
         base.merge(const MapigradeCamera(roll: 1)),
         base.merge(const MapigradeCamera(fieldOfView: 50)),
-        base.merge(const MapigradeCamera(padding: EdgeInsets.all(1))),
+        base.merge(const MapigradeCamera(focus: FractionalOffset(0.5, 0.6))),
       ];
       for (final variant in variants) {
         expect(variant, isNot(base));
       }
     });
 
-    test('a command camera may set only the padding', () {
-      const camera = MapigradeCamera(padding: EdgeInsets.only(bottom: 80));
+    test('a command camera may set only the focus', () {
+      const camera = MapigradeCamera(focus: FractionalOffset(0.5, 0.75));
       expect(camera.center, isNull);
       expect(camera.zoom, isNull);
       expect(camera.bearing, isNull);
       expect(camera.pitch, isNull);
-      expect(camera.padding, const EdgeInsets.only(bottom: 80));
+      expect(camera.focus, const FractionalOffset(0.5, 0.75));
       const current = MapigradeCamera(
         center: LatLng(1, 2),
         zoom: 3,
@@ -77,7 +77,7 @@ void main() {
           zoom: 3,
           bearing: 4,
           pitch: 5,
-          padding: EdgeInsets.only(bottom: 80),
+          focus: FractionalOffset(0.5, 0.75),
         ),
       );
     });

@@ -431,10 +431,8 @@ FrameCamera fakeFrame({
   view: FrameView(
     pitch: pitch,
     centerAltitude: 0,
-    paddingTop: 0,
-    paddingLeft: 0,
-    paddingBottom: 0,
-    paddingRight: 0,
+    focusX: 0.5,
+    focusY: 0.5,
     roll: 0,
     fieldOfView: 36.86989764584402,
     matrix: matrix ?? Float64List(16),

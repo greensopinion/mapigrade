@@ -340,6 +340,8 @@ Future<Uint8List> _png(int width, int height, Color color) async {
 class _Server {
   _Server._(this._server, this._bodies) {
     _server.listen((request) {
+      final port = request.connectionInfo?.remotePort;
+      _log('request ${request.uri} from port $port');
       final segments = request.uri.pathSegments;
       final body = segments.isEmpty ? null : _bodies[segments.first];
       if (body == null) {
@@ -347,9 +349,23 @@ class _Server {
       } else {
         request.response.add(body);
       }
-      request.response.close().ignore();
+      final status = request.response.statusCode;
+      request.response.close().then(
+        (_) => _log('response $status to ${request.uri}'),
+        onError: (Object e) => _log('response to ${request.uri} failed: $e'),
+      );
     });
   }
+
+  final _record = <String>[];
+
+  void _log(String event) =>
+      _record.add('${DateTime.now().toIso8601String()} $event');
+
+  /// Each request and how its response ended, with the time, for the reason
+  /// of a failed expectation: a tile error event has no cause (Pixel 4a (5G),
+  /// 2026-12-16: one tile failed in 215 runs).
+  String get record => 'requests to ${url('')}:\n${_record.join('\n')}';
 
   static Future<_Server> start(Map<String, List<int>> bodies) async =>
       _Server._(await HttpServer.bind(InternetAddress.loopbackIPv4, 0), bodies);
@@ -1178,7 +1194,7 @@ void main() {
         if (rest > Duration.zero) await tester.pump(rest);
       }
       expect(violations, isEmpty);
-      expect(map.errors, isEmpty);
+      expect(map.errors, isEmpty, reason: server.record);
     });
 
     testWidgets('Style overlay removed', (tester) async {

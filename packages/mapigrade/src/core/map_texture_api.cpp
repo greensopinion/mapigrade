@@ -25,11 +25,11 @@ using map_texture::MapTexture;
 using map_texture::MapRegistry;
 using map_texture::abi::CameraOf;
 using map_texture::abi::GestureInputOf;
-using map_texture::abi::GestureOptionsOf;
 using map_texture::abi::GestureResultOf;
 using map_texture::abi::LimitsOf;
 using map_texture::abi::ReadHeaderRules;
 using map_texture::abi::ValidDuration;
+using map_texture::abi::ValidGestureOptions;
 using map_texture::abi::ValidMode;
 
 MapRegistry<MapTexture>& Registry() {
@@ -247,20 +247,22 @@ int32_t map_texture_set_limits(int64_t handle,
 
 int32_t map_texture_gesture_create(int64_t handle,
                                    const map_texture_gesture_options* options) {
-  if (options == nullptr) return MAP_TEXTURE_ERROR_INVALID_ARGUMENT;
+  if (options == nullptr || !ValidGestureOptions(*options)) {
+    return MAP_TEXTURE_ERROR_INVALID_ARGUMENT;
+  }
   auto texture = Find(handle);
   if (!texture) return MAP_TEXTURE_ERROR_DISPOSED;
-  mln_gesture_options gesture_options = GestureOptionsOf(*options);
-  return StatusCode(texture->GestureCreate(gesture_options, nullptr));
+  return StatusCode(texture->GestureCreate(*options, nullptr));
 }
 
 int32_t map_texture_gesture_set_options(
     int64_t handle, const map_texture_gesture_options* options) {
-  if (options == nullptr) return MAP_TEXTURE_ERROR_INVALID_ARGUMENT;
+  if (options == nullptr || !ValidGestureOptions(*options)) {
+    return MAP_TEXTURE_ERROR_INVALID_ARGUMENT;
+  }
   auto texture = Find(handle);
   if (!texture) return MAP_TEXTURE_ERROR_DISPOSED;
-  mln_gesture_options gesture_options = GestureOptionsOf(*options);
-  return StatusCode(texture->GestureSetOptions(gesture_options));
+  return StatusCode(texture->GestureSetOptions(*options));
 }
 
 int32_t map_texture_gesture_handle(int64_t handle,

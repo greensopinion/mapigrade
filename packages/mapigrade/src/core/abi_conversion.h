@@ -94,25 +94,23 @@ inline std::optional<Camera> CameraOf(const map_texture_camera& camera) {
   constexpr int32_t kFields =
       MAP_TEXTURE_CAMERA_CENTER | MAP_TEXTURE_CAMERA_ZOOM |
       MAP_TEXTURE_CAMERA_BEARING | MAP_TEXTURE_CAMERA_PITCH |
-      MAP_TEXTURE_CAMERA_CENTER_ALTITUDE | MAP_TEXTURE_CAMERA_PADDING |
+      MAP_TEXTURE_CAMERA_CENTER_ALTITUDE | MAP_TEXTURE_CAMERA_FOCUS |
       MAP_TEXTURE_CAMERA_ROLL | MAP_TEXTURE_CAMERA_FIELD_OF_VIEW;
   if ((camera.fields & ~kFields) != 0 ||
       !Finite({camera.latitude, camera.longitude, camera.center_altitude,
-               camera.padding_top, camera.padding_left, camera.padding_bottom,
-               camera.padding_right, camera.zoom, camera.bearing, camera.pitch,
-               camera.roll, camera.field_of_view})) {
+               camera.focus_x, camera.focus_y, camera.zoom, camera.bearing,
+               camera.pitch, camera.roll, camera.field_of_view})) {
     return std::nullopt;
   }
   return Camera{camera.latitude,
-                             camera.longitude,
-                             camera.zoom,
-                             camera.bearing,
-                             camera.pitch,
-                             camera.center_altitude,
-                             {camera.padding_top, camera.padding_left,
-                              camera.padding_bottom, camera.padding_right},
-                             camera.roll,
-                             camera.field_of_view};
+                camera.longitude,
+                camera.zoom,
+                camera.bearing,
+                camera.pitch,
+                camera.center_altitude,
+                {camera.focus_x, camera.focus_y},
+                camera.roll,
+                camera.field_of_view};
 }
 
 // The limits of `limits`, or nothing for values that aren't finite or ranges
@@ -133,27 +131,44 @@ inline std::optional<CameraLimits> LimitsOf(
                                    limits.east};
 }
 
-inline mln_momentum_decay Decay(const map_texture_gesture_options& options) {
-  mln_momentum_decay decay{};
-  decay.fields = MLN_MOMENTUM_DECAY_MODEL;
-  decay.model = static_cast<mln_momentum_decay_model>(options.momentum_model);
-  if (decay.model == MLN_MOMENTUM_DECAY_MODEL_FRICTION) {
-    decay.fields |= MLN_MOMENTUM_DECAY_HALF_LIFE_MS;
-    decay.half_life_ms = options.half_life_ms;
+// The base momentum and detents of a map: the FFI's, as
+// mln_map_get_snapshot() reads them after the map's creation.
+struct CameraMotion {
+  mln_camera_momentum momentum{};
+  mln_camera_detents detents{};
+};
+
+inline mln_axis_momentum AxisMomentumOf(
+    mln_axis_momentum base, const map_texture_gesture_options& options) {
+  if (options.glides == 0) return mln_axis_momentum{};
+  if (options.half_life_ms > 0 && base.model == MLN_MOMENTUM_MODEL_FRICTION) {
+    base.data.friction.half_life_ms = options.half_life_ms;
   }
-  return decay;
+  return base;
 }
 
-inline mln_gesture_axis_options Axis(bool enabled,
-                              const map_texture_gesture_options& options) {
-  mln_gesture_axis_options axis{};
-  axis.fields = MLN_GESTURE_AXIS_OPTION_ENABLED |
-                MLN_GESTURE_AXIS_OPTION_GLIDES |
-                MLN_GESTURE_AXIS_OPTION_MOMENTUM;
-  axis.enabled = enabled;
-  axis.glides = options.glides != 0;
-  axis.momentum = Decay(options);
-  return axis;
+// The map options that set the momentum and the detents of `options` on the
+// map's `base` (designs D561 and D562 of the adopt-ffi-0-202612-5 change).
+// The notches keep the FFI's, so that haptic feedback doesn't depend on the
+// snap to north.
+inline mln_map_options MotionOptionsOf(
+    const CameraMotion& base, const map_texture_gesture_options& options) {
+  mln_map_options out{};
+  out.size = sizeof(out);
+  out.fields = MLN_MAP_OPTION_MOMENTUM | MLN_MAP_OPTION_DETENTS;
+  out.momentum.pan = AxisMomentumOf(base.momentum.pan, options);
+  out.momentum.zoom = AxisMomentumOf(base.momentum.zoom, options);
+  out.momentum.bearing = AxisMomentumOf(base.momentum.bearing, options);
+  out.momentum.pitch = AxisMomentumOf(base.momentum.pitch, options);
+  out.detents = base.detents;
+  if (options.snap_to_north == 0) out.detents.bearing = {};
+  return out;
+}
+
+// Whether the FFI can take `options`: a half-life that is finite and not
+// negative.
+inline bool ValidGestureOptions(const map_texture_gesture_options& options) {
+  return std::isfinite(options.half_life_ms) && options.half_life_ms >= 0;
 }
 
 // A zoom of 0 leaves the tap to Dart; the recognizer still reports it.
@@ -172,19 +187,12 @@ inline mln_gesture_options GestureOptionsOf(
   mln_gesture_options out{};
   out.size = sizeof(out);
   mln_gesture_axes& axes = out.axes;
-  axes.pan.fields = MLN_GESTURE_PAN_OPTION_ENABLED |
-                    MLN_GESTURE_PAN_OPTION_GLIDES |
-                    MLN_GESTURE_PAN_OPTION_MOMENTUM;
-  axes.pan.enabled = options.pan != 0;
-  axes.pan.glides = options.glides != 0;
-  axes.pan.momentum = Decay(options);
-  axes.zoom = Axis(options.zoom != 0, options);
-  axes.bearing = Axis(options.rotate != 0, options);
-  axes.bearing.fields |=
-      MLN_GESTURE_AXIS_OPTION_SNAPS | MLN_GESTURE_AXIS_OPTION_DETENTS;
-  axes.bearing.snaps = options.snap_to_north != 0;
-  axes.bearing.detents = options.snap_to_north != 0;
-  axes.pitch = Axis(options.pitch != 0, options);
+  axes.fields = MLN_GESTURE_AXES_PAN | MLN_GESTURE_AXES_ZOOM |
+                MLN_GESTURE_AXES_BEARING | MLN_GESTURE_AXES_PITCH;
+  axes.pan = options.pan != 0;
+  axes.zoom = options.zoom != 0;
+  axes.bearing = options.rotate != 0;
+  axes.pitch = options.pitch != 0;
   out.gestures.double_tap = TapZoom(options.double_tap_zoom);
   out.gestures.two_finger_tap = TapZoom(options.two_finger_tap_zoom);
   return out;
@@ -265,16 +273,10 @@ inline void GestureResultOf(const mln_gesture_result& result,
     const mln_gesture_event& event = result.events[i];
     map_texture_gesture_event& flat = out->events[i];
     flat.type = static_cast<int32_t>(event.type);
-    if (event.type == MLN_GESTURE_EVENT_NOTCH) {
-      flat.axis = static_cast<int32_t>(event.data.notch.axis);
-      flat.kind = static_cast<int32_t>(event.data.notch.kind);
-      flat.value = event.data.notch.value;
-    } else {
-      // Every other event is a tap of some kind.
-      flat.pointer_id = static_cast<int32_t>(event.data.tap.id);
-      flat.x = event.data.tap.position.x;
-      flat.y = event.data.tap.position.y;
-    }
+    // Every event is a tap of some kind: the plugin never defers a drag.
+    flat.pointer_id = static_cast<int32_t>(event.data.tap.id);
+    flat.x = event.data.tap.position.x;
+    flat.y = event.data.tap.position.y;
   }
 }
 
@@ -297,16 +299,15 @@ inline std::optional<CameraCommand> FitCommandOf(int64_t request_id,
   command.request_id = request_id;
   command.mode = static_cast<uint32_t>(mode);
   command.fields =
-      ((fit.fields & MAP_TEXTURE_FIT_PADDING) != 0
-           ? MLN_CAMERA_FIT_OPTION_PADDING
-           : 0) |
       ((fit.fields & MAP_TEXTURE_FIT_BEARING) != 0
            ? MLN_CAMERA_FIT_OPTION_BEARING
            : 0) |
       ((fit.fields & MAP_TEXTURE_FIT_PITCH) != 0 ? MLN_CAMERA_FIT_OPTION_PITCH
                                                   : 0);
-  command.camera.padding = {fit.padding_top, fit.padding_left,
-                            fit.padding_bottom, fit.padding_right};
+  if ((fit.fields & MAP_TEXTURE_FIT_PADDING) != 0) {
+    command.fit_padding = {fit.padding_top, fit.padding_left,
+                           fit.padding_bottom, fit.padding_right};
+  }
   command.camera.bearing = fit.bearing;
   command.camera.pitch = fit.pitch;
   command.duration_ms = duration_ms;
@@ -315,6 +316,22 @@ inline std::optional<CameraCommand> FitCommandOf(int64_t request_id,
   command.north = fit.north;
   command.east = fit.east;
   return command;
+}
+
+// The margin and the focus of a fit with `padding` in a map of `width` by
+// `height` logical pixels: the area fits in the map less the padding,
+// centered in what remains (design D560 of the adopt-ffi-0-202612-5 change).
+// Without a size, the fit has no focus, and the FFI keeps the map's.
+inline void FitPlacementOf(const EdgeInsets& padding, double width,
+                           double height, mln_camera_fit_options* fit) {
+  fit->fields |= MLN_CAMERA_FIT_OPTION_MARGIN;
+  fit->margin = {padding.top, padding.left, padding.bottom, padding.right};
+  if (!(width > 0) || !(height > 0)) return;
+  fit->fields |= MLN_CAMERA_FIT_OPTION_FOCUS;
+  fit->focus = {(padding.left + (width - padding.left - padding.right) / 2) /
+                    width,
+                (padding.top + (height - padding.top - padding.bottom) / 2) /
+                    height};
 }
 
 // The layers and placement of map_texture_overlay_set_layers().

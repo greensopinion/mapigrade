@@ -1,3 +1,22 @@
+## Unreleased
+
+- **BREAKING**: `MapigradeCamera.padding` is replaced by `MapigradeCamera.focus`, a `FractionalOffset` that says where in the widget the camera's center is drawn. The default is the middle, (0.5, 0.5). A focus outside 0 to 1 is an `ArgumentError`: `MapigradeMap` throws it for its `initialCamera`, and `jumpTo`, `easeTo` and `flyTo` complete with it. To migrate, replace padding with `top` and `bottom` in a map of height `h` by a focus whose `dy` is `(top + (h - top - bottom) / 2) / h`, and `left` and `right` in a map of width `w` likewise for `dx`. For example, in a map 800 logical pixels tall:
+
+  ```dart
+  // Before
+  MapigradeCamera(padding: EdgeInsets.only(top: 400));
+  // After
+  MapigradeCamera(focus: FractionalOffset(0.5, 0.75));
+  ```
+
+- A focus is a fraction of the widget's size, so when the widget changes size the center stays at the same fraction. Padding kept its size in logical pixels.
+- `MapigradeCameraController.fitBounds` keeps its `padding`, and fits the bounds as before. After the fit, `MapigradeCameraController.camera` has the focus at the middle of the widget less the padding, where it had the fit's padding before.
+- On Android and on the web, a glide after a gesture slows faster, so a hard fling glides less far, and a pan released slower than 200 logical pixels per second doesn't glide. On iOS and macOS, a glide slows as before.
+- Fixed: on Android, maps loaded slowly on networks that announce IPv6 but don't deliver it.
+- Fixed: after a change to a style with another `glyphs` URL or other font faces, labels that the map already showed kept the previous font, or stayed blank.
+- Fixed: while the camera zoomed in over terrain, parts of the map could be transparent.
+- A change of the style takes less time, and the first map of an app shows sooner.
+
 ## 1.0.4
 
 - Clarified the API documentation.

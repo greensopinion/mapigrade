@@ -70,7 +70,10 @@ constexpr mln_runtime_event_flags kMapEventMask =
 // A map that owns its camera also follows its camera changes (design D243).
 constexpr mln_runtime_event_flags kOwnedCameraEventMask =
     kMapEventMask | MLN_RUNTIME_EVENT_FLAG_MAP_CAMERA_WILL_CHANGE |
-    MLN_RUNTIME_EVENT_FLAG_MAP_CAMERA_DID_CHANGE;
+    MLN_RUNTIME_EVENT_FLAG_MAP_CAMERA_DID_CHANGE |
+    // Haptic feedback at north (design D563 of the adopt-ffi-0-202612-5
+    // change).
+    MLN_RUNTIME_EVENT_FLAG_MAP_CAMERA_NOTCH;
 // While the map thread waits for the camera to settle, it checks at least
 // this often, for a gesture that ends without a camera event.
 constexpr int64_t kSettleCheckMs = 50;
@@ -542,8 +545,8 @@ void MapTexture::SubmitCameraCommand(const CameraCommand& command) {
   Signal();
 }
 
-mln_status MapTexture::GestureCreate(const mln_gesture_options& options,
-                                     std::string* out_error) {
+mln_status MapTexture::GestureCreate(
+    const map_texture_gesture_options& options, std::string* out_error) {
   std::lock_guard lock(recognizer_mutex_);
   if (!owns_camera() || recognizer_ != MLN_HANDLE_NULL || disposed()) {
     if (out_error != nullptr) {
@@ -551,20 +554,71 @@ mln_status MapTexture::GestureCreate(const mln_gesture_options& options,
     }
     return MLN_STATUS_INVALID_STATE;
   }
+  mln_gesture_options gesture_options = abi::GestureOptionsOf(options);
   mln_diagnostic diagnostic = NewDiagnostic();
-  mln_status status =
-      mln_gesture_recognizer_create(map_, &options, &recognizer_, &diagnostic);
+  mln_status status = mln_gesture_recognizer_create(map_, &gesture_options,
+                                                    &recognizer_, &diagnostic);
   if (status != MLN_STATUS_OK) {
     recognizer_ = MLN_HANDLE_NULL;
     if (out_error != nullptr) *out_error = diagnostic.message;
+    return status;
   }
+  motion_options_ = options;
+  ApplyMotionLocked();
   return status;
 }
 
-mln_status MapTexture::GestureSetOptions(const mln_gesture_options& options) {
+mln_status MapTexture::GestureSetOptions(
+    const map_texture_gesture_options& options) {
   std::lock_guard lock(recognizer_mutex_);
   if (recognizer_ == MLN_HANDLE_NULL) return MLN_STATUS_INVALID_STATE;
-  return mln_gesture_recognizer_set_options(recognizer_, &options, nullptr);
+  mln_gesture_options gesture_options = abi::GestureOptionsOf(options);
+  mln_status status =
+      mln_gesture_recognizer_set_options(recognizer_, &gesture_options, nullptr);
+  if (status != MLN_STATUS_OK) return status;
+  motion_options_ = options;
+  ApplyMotionLocked();
+  return status;
+}
+
+void MapTexture::ApplyMotionLocked() {
+  if (!base_motion_ || !motion_options_) return;
+  mln_map_options options = abi::MotionOptionsOf(*base_motion_, *motion_options_);
+  mln_diagnostic diagnostic = NewDiagnostic();
+  mln_status status = mln_map_set_options(map_, &options, nullptr, &diagnostic);
+  if (status != MLN_STATUS_OK) {
+    ReportStatus("mln_map_set_options", status, &diagnostic);
+  }
+}
+
+void MapTexture::ReadBaseMotion() {
+  mln_map_snapshot snapshot{};
+  snapshot.size = sizeof(snapshot);
+  mln_diagnostic diagnostic = NewDiagnostic();
+  mln_status status = mln_map_get_snapshot(map_, &snapshot, &diagnostic);
+  if (status != MLN_STATUS_OK) {
+    ReportStatus("mln_map_get_snapshot", status, &diagnostic);
+    return;
+  }
+  std::lock_guard lock(recognizer_mutex_);
+  base_motion_ = abi::CameraMotion{snapshot.camera_settings.momentum,
+                                   snapshot.camera_settings.detents};
+  ApplyMotionLocked();
+}
+
+std::optional<abi::CameraMotion> MapTexture::BaseMotionForTesting() {
+  std::lock_guard lock(recognizer_mutex_);
+  return base_motion_;
+}
+
+std::optional<abi::CameraMotion> MapTexture::MotionForTesting() {
+  mln_map_snapshot snapshot{};
+  snapshot.size = sizeof(snapshot);
+  if (mln_map_get_snapshot(map_, &snapshot, nullptr) != MLN_STATUS_OK) {
+    return std::nullopt;
+  }
+  return abi::CameraMotion{snapshot.camera_settings.momentum,
+                           snapshot.camera_settings.detents};
 }
 
 mln_status MapTexture::GestureHandle(const mln_gesture_input& input,
@@ -615,8 +669,7 @@ Camera CameraOf(const mln_camera& camera) {
           camera.bearing,
           camera.pitch,
           camera.center_altitude,
-          {camera.padding.top, camera.padding.left, camera.padding.bottom,
-           camera.padding.right},
+          {camera.focus.x, camera.focus.y},
           camera.roll,
           camera.field_of_view};
 }
@@ -939,17 +992,12 @@ std::optional<ScreenPoint> MapTexture::ProjectForTesting(double latitude,
     map = rendered_map_;
   }
   if (!view) return std::nullopt;
-  mln_view_converter converter = MLN_HANDLE_NULL;
-  if (mln_view_converter_create(map, &*view, &converter, nullptr) !=
-      MLN_STATUS_OK) {
-    return std::nullopt;
-  }
   mln_lat_lng coordinate{latitude, longitude};
   mln_screen_point point{};
-  mln_status status = mln_view_converter_pixels_for_lat_lngs(
-      converter, &coordinate, 1, &point, nullptr);
-  mln_handle_dispose(converter, nullptr);
-  if (status != MLN_STATUS_OK) return std::nullopt;
+  if (mln_map_pixels_for_lat_lngs(map, &*view, &coordinate, 1, &point,
+                                  nullptr) != MLN_STATUS_OK) {
+    return std::nullopt;
+  }
   return ScreenPoint{point.x, point.y};
 }
 
@@ -1271,7 +1319,9 @@ bool MapTexture::Init() {
       })) {
     return false;
   }
-  return !owns_camera() || ApplyOwnedCamera();
+  if (!owns_camera()) return true;
+  ReadBaseMotion();
+  return ApplyOwnedCamera();
 }
 
 namespace {
@@ -1282,8 +1332,7 @@ mln_camera_options CameraOptionsOf(const Camera& camera, uint32_t fields) {
   options.fields = fields;
   options.center = {camera.latitude, camera.longitude};
   options.center_altitude = camera.center_altitude;
-  options.padding = {camera.padding.top, camera.padding.left,
-                     camera.padding.bottom, camera.padding.right};
+  options.focus = {camera.focus.x, camera.focus.y};
   options.zoom = camera.zoom;
   options.bearing = camera.bearing;
   options.pitch = camera.pitch;
@@ -1370,9 +1419,8 @@ void MapTexture::ApplyCameraCommand(const CameraCommand& command) {
     update.mode = static_cast<mln_camera_update_mode>(command.mode);
     update.fit.size = sizeof(update.fit);
     update.fit.fields = command.fields;
-    const EdgeInsets& padding = command.camera.padding;
-    update.fit.padding = {padding.top, padding.left, padding.bottom,
-                          padding.right};
+    abi::FitPlacementOf(command.fit_padding, viewport_.logical_width,
+                        viewport_.logical_height, &update.fit);
     update.fit.bearing = command.camera.bearing;
     update.fit.pitch = command.camera.pitch;
     update.animation = animation;
@@ -1396,10 +1444,8 @@ void FillFrameView(const FrameInfo& info, map_texture_frame_view* out) {
   const Camera& camera = info.camera;
   out->pitch = camera.pitch;
   out->center_altitude = camera.center_altitude;
-  out->padding_top = camera.padding.top;
-  out->padding_left = camera.padding.left;
-  out->padding_bottom = camera.padding.bottom;
-  out->padding_right = camera.padding.right;
+  out->focus_x = camera.focus.x;
+  out->focus_y = camera.focus.y;
   out->roll = camera.roll;
   out->field_of_view = camera.field_of_view;
   for (int i = 0; i < 16; ++i) out->matrix[i] = info.projection.matrix[i];
@@ -2673,6 +2719,17 @@ void MapTexture::OnEvents(void* user_data, const mln_event_batch_view* events) {
         }
         self->camera_events_.fetch_add(1);
         self->Signal();
+        break;
+      case MLN_RUNTIME_EVENT_MAP_CAMERA_NOTCH:
+        if (event->payload_type == MLN_RUNTIME_EVENT_PAYLOAD_CAMERA_NOTCH) {
+          const mln_runtime_event_camera_notch& notch =
+              event->payload.camera_notch;
+          self->Deliver(MAP_TEXTURE_EVENT_NOTCH, [&](map_texture_event& out) {
+            out.notch_axis = static_cast<int32_t>(notch.axis);
+            out.notch_kind = static_cast<int32_t>(notch.kind);
+            out.notch_value = notch.value;
+          });
+        }
         break;
       default:
         break;

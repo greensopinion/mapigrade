@@ -88,7 +88,7 @@ void main() {
     expect(first.zoom, streetZoom - 1);
     expect(first.bearing, 0);
     expect(first.pitch, 0);
-    expect(first.padding, EdgeInsets.zero);
+    expect(first.focus, FractionalOffset.center);
 
     final last = flyover.cameraAt(flyover.duration);
     expect(flyover.segments.last.kind, SegmentKind.holdAtFinish);
@@ -153,11 +153,11 @@ void main() {
         // A camera's zoom is of 512-pixel tiles.
         expect(camera.zoom, followZoom - 1);
         expect(camera.pitch, followPitch);
-        // The padding puts the center, and the rider with it, 0.2 of the
+        // The focus puts the center, and the rider with it, 0.2 of the
         // height below the middle.
         expect(
-          camera.padding,
-          const EdgeInsets.only(top: 2 * riderBelowCenter * 800),
+          camera.focus,
+          const FractionalOffset(0.5, 0.5 + riderBelowCenter),
         );
         // The rider moves on chords between samples 16 px (about 28 m)
         // apart, which cut a hairpin's corner by a few metres.

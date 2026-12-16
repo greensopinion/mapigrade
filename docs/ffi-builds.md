@@ -44,7 +44,12 @@ The 21 days give others time to find a compromised package. The checks don't det
 scripts/pin_ffi.sh release v0.202612.3 --accept-npm-age 0.202612.3
 ```
 
-We used the option once, for 0.202612.3, which was younger than 21 days when we pinned it. We accepted that version after we had examined its three packages: their hashes, provenance, scripts, dependencies, JavaScript and the checksums of the Rust crates of the web build. Without it, 1.1.0 would have had to wait or to have no map on web. The exception applies to no other version. For a later version, wait until it is 21 days old, or ask the maintainer.
+We used the option twice, each time for a version that was younger than 21 days when we pinned it:
+
+- 0.202612.3. We accepted it after we had examined its three packages: their hashes, provenance, scripts, dependencies, JavaScript and the checksums of the Rust crates of the web build. Without it, 1.1.0 would have had to wait or to have no map on web.
+- 0.202612.5, on the day the registry published it. We examined its packages in the same way and compared them with those of 0.202612.3: the web build has the same Rust crates with the same checksums, the only added notice is that of the crate `hashlink`, and the JavaScript changes are generated code with no new use of network APIs or `eval`. We took it for fixes that apps observe, among them slow map loads on Android on networks with broken IPv6.
+
+The exceptions apply to no other version. For a later version, wait until it is 21 days old, or ask the maintainer.
 
 ## Names for Android crash reports
 

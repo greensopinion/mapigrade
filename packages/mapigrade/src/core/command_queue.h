@@ -38,6 +38,15 @@ struct EdgeInsets {
   bool operator==(const EdgeInsets&) const = default;
 };
 
+// Where the camera's center is drawn in the map, as a fraction of its width
+// and height; mln_focus.
+struct Focus {
+  double x = 0.5;
+  double y = 0.5;
+
+  bool operator==(const Focus&) const = default;
+};
+
 // A camera with the fields of mln_camera (design D247). A map whose camera
 // Dart owns sets only the center, zoom and bearing.
 struct Camera {
@@ -47,7 +56,7 @@ struct Camera {
   double bearing = 0;
   double pitch = 0;
   double center_altitude = 0;
-  EdgeInsets padding = {};
+  Focus focus = {};
   double roll = 0;
   double field_of_view = 0;
 
@@ -76,9 +85,12 @@ struct CameraCommand {
   uint32_t mode = 0;
   // For kUpdate: the mln_camera_option_field bits of the fields of `camera`
   // that the command sets. For kFit: the mln_camera_fit_option_field bits of
-  // `camera.padding`, `camera.bearing` and `camera.pitch`.
+  // `camera.bearing` and `camera.pitch`.
   uint32_t fields = 0;
   Camera camera;
+  // For kFit: the area fits in the map less this, centered in what remains
+  // (design D560 of the adopt-ffi-0-202612-5 change).
+  EdgeInsets fit_padding;
   // A negative duration leaves the animation's duration to MapLibre.
   double duration_ms = -1;
   // For kFit, and for kLimits in `limits`.

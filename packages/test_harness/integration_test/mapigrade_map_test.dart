@@ -172,6 +172,28 @@ class _Fingers {
   return (Offset(130, y), Offset(230, y));
 };
 
+/// The distance that the map moves on after a pan to the right, released at
+/// [speed] logical pixels per second, until the camera rests.
+Future<double> _glide(WidgetTester tester, double speed) async {
+  final map = _Map();
+  await _show(tester, map, _app(map));
+  final changes = _Changes(map);
+  const start = Offset(20, 200);
+  const steps = 20;
+  final grabbed = map.frame(tester).unproject(start)!;
+  final gesture = await tester.startGesture(start);
+  var end = start;
+  for (var i = 1; i <= steps; ++i) {
+    end = start + Offset(speed * 0.016 * i, 0);
+    await gesture.moveTo(end, timeStamp: Duration(milliseconds: 16 * i));
+    await tester.pump(const Duration(milliseconds: 16));
+  }
+  await gesture.up(timeStamp: const Duration(milliseconds: 16 * steps));
+  await _until(tester, () => changes.rests.isNotEmpty, 'a rest');
+  await _settle(tester);
+  return map.frame(tester).project(grabbed)!.dx - end.dx;
+}
+
 /// Records the camera changes and rests of [map].
 class _Changes {
   _Changes(_Map map) {
@@ -291,7 +313,11 @@ void main() {
       expect(map.camera.camera, camera);
     });
 
-    testWidgets('padding moves the center', (tester) async {
+    // The scenarios of the map-widget spec name a map 800 logical pixels
+    // tall, which doesn't fit the macOS test window. These tests use the
+    // same fractions in a map 400 logical pixels tall; the native tests
+    // check the 800-pixel values.
+    testWidgets('focus moves the center', (tester) async {
       final map = _Map();
       await _show(
         tester,
@@ -301,13 +327,67 @@ void main() {
           initial: const MapigradeCamera(
             center: _center,
             zoom: 14,
-            padding: EdgeInsets.only(top: 200),
+            focus: FractionalOffset(0.5, 0.75),
           ),
         ),
       );
-      final p = map.frame(tester).project(_center)!;
-      expect(p.dy, closeTo(_size.height / 2 + 100, 0.5));
+      final frame = map.frame(tester);
+      final p = frame.project(_center)!;
+      expect(p.dy, closeTo(_size.height / 2 + _size.height / 4, 0.5));
       expect(p.dx, closeTo(_size.width / 2, 0.5));
+      expect(frame.camera.focus!.dx, closeTo(0.5, 0.001));
+      expect(frame.camera.focus!.dy, closeTo(0.75, 0.001));
+    });
+
+    testWidgets('without a focus the center is in the middle', (tester) async {
+      final map = _Map();
+      await _show(tester, map, _app(map));
+      final frame = map.frame(tester);
+      final p = frame.project(_center)!;
+      expect(p.dy, closeTo(_size.height / 2, 0.5));
+      expect(p.dx, closeTo(_size.width / 2, 0.5));
+      expect(frame.camera.focus, FractionalOffset.center);
+    });
+
+    testWidgets('a fit with uneven padding centers the bounds in the rest', (
+      tester,
+    ) async {
+      final map = _Map();
+      await _show(tester, map, _app(map));
+      final bounds = GeoBounds(
+        const LatLng(10, 20),
+        const LatLng(10.01, 20.02),
+      );
+      const padding = EdgeInsets.fromLTRB(20, 200, 20, 20);
+      final fit = await _await(
+        tester,
+        map.camera.fitBounds(bounds, padding: padding, pitch: 0),
+        'the fit',
+      );
+      expect(fit, CameraTransitionOutcome.completed);
+      await _settle(tester);
+      final frame = map.frame(tester);
+      for (final corner in [
+        bounds.southWest,
+        bounds.northEast,
+        LatLng(bounds.southWest.latitude, bounds.northEast.longitude),
+        LatLng(bounds.northEast.latitude, bounds.southWest.longitude),
+      ]) {
+        final p = frame.project(corner)!;
+        expect(p.dx, inInclusiveRange(20 - 0.5, _size.width - 20 + 0.5));
+        expect(p.dy, inInclusiveRange(200 - 0.5, _size.height - 20 + 0.5));
+      }
+      final middle = frame.project(
+        LatLng(
+          (bounds.southWest.latitude + bounds.northEast.latitude) / 2,
+          (bounds.southWest.longitude + bounds.northEast.longitude) / 2,
+        ),
+      )!;
+      // The middle of the 180 logical pixels below the top padding.
+      expect(middle.dy, closeTo(200 + 180 / 2, 1));
+      expect(middle.dx, closeTo(_size.width / 2, 1));
+      expect(frame.camera.focus!.dx, closeTo(0.5, 0.001));
+      expect(frame.camera.focus!.dy, closeTo(290 / 400, 0.001));
     });
 
     testWidgets('the frame projection matches MapLibre\'s projection', (
@@ -918,6 +998,26 @@ void main() {
             tap.coordinate!.longitude,
           )!;
       expect((theirs - at).distance, lessThan(1));
+    });
+
+    // Spec map-gestures, "Glide decay" (design D561 of the
+    // adopt-ffi-0-202612-5 change).
+    testWidgets('a pan released at 1000 px/s glides as the platform does', (
+      tester,
+    ) async {
+      final glide = await _glide(tester, 1000);
+      final scrollView =
+          !kIsWeb &&
+          (defaultTargetPlatform == TargetPlatform.iOS ||
+              defaultTargetPlatform == TargetPlatform.macOS);
+      expect(
+        glide,
+        scrollView ? inInclusiveRange(450, 520) : inInclusiveRange(180, 220),
+      );
+    });
+
+    testWidgets('a pan released at 150 px/s doesn\'t glide', (tester) async {
+      expect((await _glide(tester, 150)).abs(), lessThan(1));
     });
 
     for (final eased in [false, true]) {

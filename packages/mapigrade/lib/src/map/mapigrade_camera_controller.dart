@@ -69,11 +69,16 @@ final class MapigradeCameraController {
   /// Moves the camera to [camera] at once. Fields that [camera] leaves null
   /// keep their values. Completes with [CameraTransitionOutcome.completed]
   /// once the map has moved the camera.
-  Future<CameraTransitionOutcome> jumpTo(MapigradeCamera camera) =>
-      _command((map, id) => map.cameraCommand(id, 0, nativeCamera(camera)));
+  /// Completes with an [ArgumentError] naming `focus`, and doesn't move the
+  /// camera, when the focus of [camera] has a fraction outside 0 to 1.
+  Future<CameraTransitionOutcome> jumpTo(MapigradeCamera camera) => _command(
+    (map, id) => map.cameraCommand(id, 0, nativeCamera(camera)),
+    camera: camera,
+  );
 
   /// Animates the camera straight to [camera] over [duration], or MapLibre's
-  /// default duration. Fields that [camera] leaves null keep their values.
+  /// default duration. Fields that [camera] leaves null keep their values. A
+  /// focus outside the widget is an error, as for [jumpTo].
   Future<CameraTransitionOutcome> easeTo(
     MapigradeCamera camera, {
     Duration? duration,
@@ -84,11 +89,13 @@ final class MapigradeCameraController {
       nativeCamera(camera),
       durationMs: _milliseconds(duration),
     ),
+    camera: camera,
   );
 
   /// Zooms out, moves to [camera] and zooms back in, over [duration] or a
   /// duration that MapLibre chooses from the distance. Fields that [camera]
-  /// leaves null keep their values.
+  /// leaves null keep their values. A focus outside the widget is an error,
+  /// as for [jumpTo].
   Future<CameraTransitionOutcome> flyTo(
     MapigradeCamera camera, {
     Duration? duration,
@@ -99,13 +106,16 @@ final class MapigradeCameraController {
       nativeCamera(camera),
       durationMs: _milliseconds(duration),
     ),
+    camera: camera,
   );
 
-  /// Moves the camera so that [bounds] fills the widget less [padding], at
-  /// [bearing] and [pitch] or at the current ones. Without [duration] the
-  /// camera jumps; with it, it eases over [duration]. When [padding] leaves
-  /// no room for the bounds, the command completes with
-  /// [CameraTransitionOutcome.cancelled] and doesn't move the camera.
+  /// Moves the camera so that [bounds] fits in the widget less [padding],
+  /// centered in what remains, at [bearing] and [pitch] or at the current
+  /// ones. After the fit, the camera's [MapigradeCamera.focus] is the middle
+  /// of what remains. Without [duration] the camera jumps; with it, it eases
+  /// over [duration]. When [padding] leaves no room for the bounds, the
+  /// command completes with [CameraTransitionOutcome.cancelled] and doesn't
+  /// move the camera.
   Future<CameraTransitionOutcome> fitBounds(
     GeoBounds bounds, {
     EdgeInsets padding = EdgeInsets.zero,
@@ -146,12 +156,16 @@ final class MapigradeCameraController {
   }
 
   Future<CameraTransitionOutcome> _command(
-    void Function(MapTextureController map, int requestId) send,
-  ) {
+    void Function(MapTextureController map, int requestId) send, {
+    MapigradeCamera? camera,
+  }) {
     final MapTextureController map;
     try {
       map = _attachedMap();
+      if (camera != null) checkCameraFocus(camera);
     } on StateError catch (e) {
+      return Future.error(e);
+    } on ArgumentError catch (e) {
       return Future.error(e);
     }
     final id = _nextRequest++;
@@ -237,12 +251,12 @@ MapigradeCamera _completed(MapigradeCamera camera) => MapigradeCamera(
   pitch: camera.pitch ?? 0,
   roll: camera.roll ?? 0,
   fieldOfView: camera.fieldOfView ?? defaultFieldOfView,
-  padding: camera.padding ?? EdgeInsets.zero,
+  focus: camera.focus ?? FractionalOffset.center,
 );
 
 /// The native camera of [camera], with the fields that it sets.
 NativeCamera nativeCamera(MapigradeCamera camera) {
-  final padding = camera.padding;
+  final focus = camera.focus;
   return NativeCamera(
     fields:
         (camera.center != null ? 1 : 0) |
@@ -250,16 +264,14 @@ NativeCamera nativeCamera(MapigradeCamera camera) {
         (camera.bearing != null ? 4 : 0) |
         (camera.pitch != null ? 8 : 0) |
         (camera.centerAltitude != null ? 16 : 0) |
-        (padding != null ? 32 : 0) |
+        (focus != null ? 32 : 0) |
         (camera.roll != null ? 128 : 0) |
         (camera.fieldOfView != null ? 256 : 0),
     latitude: camera.center?.latitude ?? 0,
     longitude: camera.center?.longitude ?? 0,
     centerAltitude: camera.centerAltitude ?? 0,
-    paddingTop: padding?.top ?? 0,
-    paddingLeft: padding?.left ?? 0,
-    paddingBottom: padding?.bottom ?? 0,
-    paddingRight: padding?.right ?? 0,
+    focusX: focus?.dx ?? 0.5,
+    focusY: focus?.dy ?? 0.5,
     zoom: camera.zoom ?? 0,
     bearing: camera.bearing ?? 0,
     pitch: camera.pitch ?? 0,
@@ -281,14 +293,9 @@ MapigradeCamera frameCameraOf(FrameCamera frame) {
     pitch: view?.pitch ?? 0,
     roll: view?.roll ?? 0,
     fieldOfView: view?.fieldOfView ?? defaultFieldOfView,
-    padding: view == null
-        ? EdgeInsets.zero
-        : EdgeInsets.fromLTRB(
-            view.paddingLeft,
-            view.paddingTop,
-            view.paddingRight,
-            view.paddingBottom,
-          ),
+    focus: view == null
+        ? FractionalOffset.center
+        : FractionalOffset(view.focusX, view.focusY),
   );
 }
 

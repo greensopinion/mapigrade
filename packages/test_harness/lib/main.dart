@@ -179,7 +179,7 @@ class _MapScreenState extends State<MapScreen>
         case MapIdle():
           _status = 'idle';
         // The harness's map doesn't own its camera.
-        case CameraTransitionEnded() || CameraSettled():
+        case CameraTransitionEnded() || CameraSettled() || CameraNotch():
           break;
       }
     });

@@ -71,22 +71,19 @@ class FrameGround {
     if (entry.frame_id != 0 && entry.frame_id == displayed_id_) {
       std::swap(entry, displayed_);
     }
-    ReleaseLocked(entry);
     entry.frame_id = frame_id;
     entry.map = map;
     entry.view = view;
     entry.positions.clear();
-    if (markers_.empty()) return;
-    mln_view_converter converter = ConverterLocked(entry);
-    if (converter == MLN_HANDLE_NULL) return;
     for (const auto& [list, markers] : markers_) {
       Positions& out = entry.positions[list];
       out.version = markers.version;
       size_t count = markers.coordinates.size();
       std::vector<mln_screen_point> points(count);
-      if (mln_view_converter_pixels_for_lat_lngs(
-              converter, markers.coordinates.data(), count, points.data(),
-              nullptr) != MLN_STATUS_OK) {
+      ++conversions_;
+      if (mln_map_pixels_for_lat_lngs(map, &entry.view,
+                                      markers.coordinates.data(), count,
+                                      points.data(), nullptr) != MLN_STATUS_OK) {
         entry.positions.erase(list);
         continue;
       }
@@ -94,7 +91,7 @@ class FrameGround {
       bool failed = false;
       for (size_t i = 0; i < count && !failed; ++i) {
         out.points[i] = {points[i].x, points[i].y, 0};
-        failed = !ReadLocationLocked(entry, converter, markers.coordinates[i],
+        failed = !ReadLocationLocked(entry, markers.coordinates[i],
                                      &out.points[i]);
       }
       if (failed) entry.positions.erase(list);
@@ -132,17 +129,15 @@ class FrameGround {
     std::lock_guard lock(mutex_);
     Entry* entry = FindLocked(frame_id);
     if (entry == nullptr) return false;
-    mln_view_converter converter = ConverterLocked(*entry);
-    if (converter == MLN_HANDLE_NULL) return false;
     mln_lat_lng coordinate{latitude, longitude};
     mln_screen_point point{};
-    if (mln_view_converter_pixels_for_lat_lngs(converter, &coordinate, 1,
-                                               &point, nullptr) !=
-        MLN_STATUS_OK) {
+    ++conversions_;
+    if (mln_map_pixels_for_lat_lngs(entry->map, &entry->view, &coordinate, 1,
+                                    &point, nullptr) != MLN_STATUS_OK) {
       return false;
     }
     *out = {point.x, point.y, 0};
-    return ReadLocationLocked(*entry, converter, coordinate, out);
+    return ReadLocationLocked(*entry, coordinate, out);
   }
 
   // Any thread. The coordinate on frame `frame_id`'s ground at a logical
@@ -153,21 +148,20 @@ class FrameGround {
     std::lock_guard lock(mutex_);
     Entry* entry = FindLocked(frame_id);
     if (entry == nullptr) return false;
-    mln_view_converter converter = ConverterLocked(*entry);
-    if (converter == MLN_HANDLE_NULL) return false;
     mln_screen_point point{x, y};
     mln_lat_lng coordinate{};
-    if (mln_view_converter_lat_lngs_for_pixels(converter, &point, 1,
-                                               /*wrapped=*/true, &coordinate,
-                                               nullptr) != MLN_STATUS_OK) {
+    ++conversions_;
+    if (mln_map_lat_lngs_for_pixels(entry->map, &entry->view, &point, 1,
+                                    /*wrapped=*/true, &coordinate,
+                                    nullptr) != MLN_STATUS_OK) {
       return false;
     }
     // Outside a globe, the FFI gives a coordinate on the globe's edge.
     if (IsGlobe(entry->view)) {
       mln_screen_point back{};
-      if (mln_view_converter_pixels_for_lat_lngs(converter, &coordinate, 1,
-                                                 &back, nullptr) !=
-              MLN_STATUS_OK ||
+      ++conversions_;
+      if (mln_map_pixels_for_lat_lngs(entry->map, &entry->view, &coordinate,
+                                      1, &back, nullptr) != MLN_STATUS_OK ||
           std::hypot(back.x - x, back.y - y) > 1) {
         return false;
       }
@@ -177,19 +171,16 @@ class FrameGround {
     return true;
   }
 
-  int ConvertersCreatedForTesting() {
+  // The calls of the FFI's conversion and location functions.
+  int ConversionsForTesting() {
     std::lock_guard lock(mutex_);
-    return converters_created_;
+    return conversions_;
   }
 
-  // Disposes the kept converters, before the map is released.
+  // Forgets the kept frames, before the map is released.
   void Clear() {
     std::lock_guard lock(mutex_);
-    for (Entry& entry : frames_) {
-      ReleaseLocked(entry);
-      entry = Entry{};
-    }
-    ReleaseLocked(displayed_);
+    for (Entry& entry : frames_) entry = Entry{};
     displayed_ = Entry{};
   }
 
@@ -206,7 +197,6 @@ class FrameGround {
     uint64_t frame_id = 0;
     mln_map map = MLN_HANDLE_NULL;
     mln_map_view view{};
-    mln_view_converter converter = MLN_HANDLE_NULL;
     std::map<int64_t, Positions> positions;
   };
 
@@ -215,19 +205,6 @@ class FrameGround {
     Entry& entry = frames_[frame_id % kFrames];
     if (entry.frame_id == frame_id) return &entry;
     return displayed_.frame_id == frame_id ? &displayed_ : nullptr;
-  }
-
-  mln_view_converter ConverterLocked(Entry& entry) {
-    if (entry.converter == MLN_HANDLE_NULL) {
-      // The FFI writes only into a variable that holds the null handle.
-      mln_view_converter converter = MLN_HANDLE_NULL;
-      if (mln_view_converter_create(entry.map, &entry.view, &converter,
-                                    nullptr) == MLN_STATUS_OK) {
-        entry.converter = converter;
-        ++converters_created_;
-      }
-    }
-    return entry.converter;
   }
 
   // An empty projection name means Mercator.
@@ -241,16 +218,16 @@ class FrameGround {
 
   // Sets `point`'s elevation to the drawn ground's at `coordinate`, and its x
   // and y to NaN when the globe hides the coordinate. False if the query fails.
-  static bool ReadLocationLocked(const Entry& entry,
-                                 mln_view_converter converter,
-                                 mln_lat_lng coordinate, GroundPoint* point) {
+  bool ReadLocationLocked(const Entry& entry, mln_lat_lng coordinate,
+                          GroundPoint* point) {
     mln_view_location_info_fields fields =
         MLN_VIEW_LOCATION_INFO_TERRAIN_ELEVATION;
     if (IsGlobe(entry.view)) fields |= MLN_VIEW_LOCATION_INFO_OCCLUDED;
     mln_view_location_info info{};
     info.size = sizeof(info);
-    if (mln_view_converter_get_location_info(converter, &coordinate, fields,
-                                             &info, nullptr) != MLN_STATUS_OK) {
+    ++conversions_;
+    if (mln_map_get_location_info(entry.map, &entry.view, &coordinate, fields,
+                                  &info, nullptr) != MLN_STATUS_OK) {
       return false;
     }
     if ((info.fields & MLN_VIEW_LOCATION_INFO_TERRAIN_ELEVATION) != 0) {
@@ -263,17 +240,10 @@ class FrameGround {
     return true;
   }
 
-  static void ReleaseLocked(Entry& entry) {
-    if (entry.converter != MLN_HANDLE_NULL) {
-      mln_handle_dispose(entry.converter, nullptr);
-      entry.converter = MLN_HANDLE_NULL;
-    }
-  }
-
   std::mutex mutex_;
   std::map<int64_t, Markers> markers_;
   int64_t next_version_ = 0;
-  int converters_created_ = 0;
+  int conversions_ = 0;
   std::array<Entry, kFrames> frames_{};
   uint64_t displayed_id_ = 0;
   // The displayed frame, after a newer frame took its entry in `frames_`.

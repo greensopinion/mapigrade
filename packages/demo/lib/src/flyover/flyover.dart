@@ -72,7 +72,7 @@ const _crs = Epsg3857();
 final _followScale = math.pow(2, followZoom).toDouble();
 
 /// A position of the flyover's camera, with the center, its altitude, the
-/// zoom, the bearing from -180 to 180, the pitch and the padding set.
+/// zoom, the bearing from -180 to 180, the pitch and the focus set.
 typedef FlyoverCamera = MapigradeCamera;
 
 /// What a segment of the flyover shows (design D118).
@@ -153,7 +153,6 @@ class Flyover {
       final follow = _Follow(
         stage.route,
         stage.elevations,
-        topPadding: 2 * riderBelowCenter * size.height,
         maxDriftPixels: size.shortestSide * maxDrift,
       );
       final start = _northUp(stage.startPoint, stage.elevations.first);
@@ -165,7 +164,7 @@ class Flyover {
       );
 
       add(stage, SegmentKind.holdAtStart, s3, start, start);
-      // The turns also change the zoom, the pitch and the padding between
+      // The turns also change the zoom, the pitch and the focus between
       // those of a hold and those of the follow (design D384).
       add(stage, SegmentKind.turnToRoute, s3, start, follow.first);
       add(
@@ -248,7 +247,7 @@ FlyoverCamera _northUp(LatLng center, double altitude) => MapigradeCamera(
   zoom: streetZoom - 1,
   bearing: 0,
   pitch: 0,
-  padding: EdgeInsets.zero,
+  focus: FractionalOffset.center,
 );
 
 /// How far the zoom of a move from [a] to [b] must drop at mid-way so that
@@ -270,7 +269,7 @@ double _zoomDip(Size viewport, FlyoverCamera a, FlyoverCamera b) {
 
 /// The camera of [segment] at the eased progress [e]: the center in Web
 /// Mercator coordinates, the zoom linearly minus the dip, the bearing by the
-/// shorter angle, and the altitude, the pitch and the padding linearly.
+/// shorter angle, and the altitude, the pitch and the focus linearly.
 FlyoverCamera _interpolate(Segment segment, double e) {
   final from = segment.from;
   final to = segment.to;
@@ -286,7 +285,7 @@ FlyoverCamera _interpolate(Segment segment, double e) {
       from.bearing! + _normalized(to.bearing! - from.bearing!) * e,
     ),
     pitch: _lerp(from.pitch!, to.pitch!, e),
-    padding: EdgeInsets.lerp(from.padding, to.padding, e),
+    focus: FractionalOffset.lerp(from.focus, to.focus, e),
   );
 }
 
@@ -298,8 +297,8 @@ FlyoverCamera _interpolate(Segment segment, double e) {
 /// smoothed version of the rider's track, so that it cuts tight corners and
 /// turns gradually, with the map turned so that the course points up. The
 /// camera's center is the drone, at the route's elevation there, smoothed
-/// like the drone's position. The top padding puts the center, and the rider
-/// with it, [riderBelowCenter] of the viewport's height below the middle,
+/// like the drone's position. The focus puts the center, and the rider with
+/// it, [riderBelowCenter] of the viewport's height below the middle,
 /// and the rider drifts around that place on bends by at most [maxDrift].
 ///
 /// Everything is precomputed: the rider's position and time at samples a
@@ -309,10 +308,8 @@ class _Follow {
   _Follow(
     List<LatLng> route,
     List<double> elevations, {
-    required double topPadding,
     required double maxDriftPixels,
-  }) : _padding = EdgeInsets.only(top: topPadding),
-       _maxDrift = maxDriftPixels / _followScale {
+  }) : _maxDrift = maxDriftPixels / _followScale {
     final path = _Path(route, elevations);
     final step = _sampleSpacing / _followScale;
     final count = math.max(1, (path.length / step).ceil());
@@ -469,7 +466,7 @@ class _Follow {
     );
   }
 
-  final EdgeInsets _padding;
+  static const _focus = FractionalOffset(0.5, 0.5 + riderBelowCenter);
   final double _maxDrift;
   final _positions = <Offset>[];
   final _times = <double>[];
@@ -537,7 +534,7 @@ class _Follow {
       zoom: followZoom - 1,
       bearing: _normalized(heading),
       pitch: followPitch,
-      padding: _padding,
+      focus: _focus,
     );
   }
 }

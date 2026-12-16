@@ -425,7 +425,7 @@ void main() {
         TargetPlatform.android,
         web: true,
       );
-      expect(options.momentumModel, 0);
+      expect(options.halfLifeMs, 0);
       map.createGestureRecognizer(options);
       final before = map.selectedFrame!;
       const start = Offset(150, 100), end = Offset(250, 150);
@@ -479,8 +479,70 @@ void main() {
       map.dispose();
     });
 
+    testWidgets('a twist across north reports one notch', (tester) async {
+      final (map, events) = await _loadedMap(
+        tester,
+        initialCamera: NativeCamera(
+          fields: 1 | 2 | 4,
+          latitude: _sanFrancisco.latitude,
+          longitude: _sanFrancisco.longitude,
+          zoom: 6,
+          bearing: 20,
+        ),
+      );
+      map.createGestureRecognizer(
+        nativeGestureOptions(
+          const MapigradeGestures(),
+          TargetPlatform.macOS,
+          web: true,
+        ),
+      );
+      var time = 1000.0;
+      map.handleGesture(
+        const GestureInput(
+          type: GestureInputType.pointerDown,
+          pointerId: 1,
+          position: Offset(300, 100),
+          dragAction: gestureDragRotate,
+        ),
+        time,
+      );
+      for (var i = 1; i <= 20; ++i) {
+        time += 16;
+        map.handleGesture(
+          GestureInput(
+            type: GestureInputType.pointerMove,
+            pointerId: 1,
+            position: Offset(300 - 10.0 * i, 100),
+          ),
+          time,
+        );
+        await pumpFor(tester, const Duration(milliseconds: 16));
+      }
+      map.handleGesture(
+        const GestureInput(
+          type: GestureInputType.pointerUp,
+          pointerId: 1,
+          position: Offset(100, 100),
+        ),
+        time + 16,
+      );
+      await pumpUntil(
+        tester,
+        () => events.any((e) => e is CameraNotch),
+        reason: 'notch',
+      );
+      await pumpFor(tester, const Duration(milliseconds: 500));
+      final notches = events.whereType<CameraNotch>().toList();
+      expect(notches, hasLength(1));
+      expect(notches.single.axis, CameraAxis.bearing);
+      expect(notches.single.value, closeTo(0, 1e-9));
+      expect(events.whereType<RenderError>(), isEmpty);
+      map.dispose();
+    });
+
     testWidgets('options change, and a recognizer exists once', (tester) async {
-      final (map, _) = await _loadedMap(tester, initialCamera: _camera());
+      final (map, events) = await _loadedMap(tester, initialCamera: _camera());
       expect(
         () => map.handleGesture(
           const GestureInput(type: GestureInputType.pointerDown),
@@ -500,7 +562,11 @@ void main() {
       );
       map.setGestureOptions(
         nativeGestureOptions(
-          const MapigradeGestures(rotate: false),
+          const MapigradeGestures(
+            rotate: false,
+            glides: false,
+            snapToNorth: false,
+          ),
           TargetPlatform.macOS,
           web: true,
         ),
@@ -515,6 +581,8 @@ void main() {
         10,
       );
       expect(result.handled, isTrue);
+      await pumpFor(tester, const Duration(milliseconds: 100));
+      expect(events.whereType<RenderError>(), isEmpty);
       map.dispose();
     });
   });

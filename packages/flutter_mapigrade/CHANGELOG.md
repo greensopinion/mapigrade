@@ -1,3 +1,10 @@
+## Unreleased
+
+- Fixed: on Android, maps loaded slowly on networks that announce IPv6 but don't deliver it.
+- Fixed: after a change to a style with another `glyphs` URL or other font faces, labels that the map already showed kept the previous font, or stayed blank.
+- Fixed: while the camera zoomed in over terrain, parts of the map could be transparent.
+- A change of the style takes less time, and the first map of an app shows sooner.
+
 ## 1.0.4
 
 - Clarified the API documentation.

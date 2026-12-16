@@ -6,6 +6,7 @@ library;
 export 'camera_projection.dart' show ViewCamera;
 export 'texture/map_texture_controller.dart'
     show
+        CameraNotch,
         CameraSettled,
         CameraTransitionEnded,
         FrameCamera,

@@ -49,6 +49,11 @@ final class MapigradeGestures {
 
   /// Whether the camera glides after a release that is fast enough: it keeps
   /// moving and slows to a stop.
+  ///
+  /// On iOS and macOS a glide slows as the platform's scroll views do. On
+  /// Android and on the web it slows faster, so a hard fling glides less far
+  /// than on iOS. A pan released slower than 200 logical pixels per second
+  /// doesn't glide.
   final bool glides;
 
   /// Whether a double tap zooms in by a level. While it is on, `onTap` waits
