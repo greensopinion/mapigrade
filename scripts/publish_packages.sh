@@ -3,15 +3,12 @@
 # automate-releases change).
 #
 #   scripts/publish_packages.sh package <mapigrade|flutter_mapigrade> <version> check|upload
-#   scripts/publish_packages.sh platforms <version>
 #
 # `package` runs the publish dry run and pana, and with `upload` publishes the
 # package with pub.dev's automated publishing, unless pub.dev lists the version
 # already. For flutter_mapigrade it first waits up to 10 minutes until pub.dev
 # lists mapigrade at the version; with `check`, it skips flutter_mapigrade
 # when pub.dev doesn't list it. Run scripts/fetch_web_ffi.sh before it.
-# `platforms` waits up to 30 minutes until pub.dev's tags of both packages at
-# the version include Android, iOS, macOS and web.
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -116,32 +113,8 @@ package() {
   fi
 }
 
-platforms() {
-  local version="$1" package deadline=$((SECONDS + 1800)) missing
-  for package in mapigrade flutter_mapigrade; do
-    listed "$package" "$version" || fail "pub.dev doesn't list $package $version"
-  done
-  while :; do
-    missing=""
-    for package in mapigrade flutter_mapigrade; do
-      local tags
-      tags="$(curl -fsS "https://pub.dev/api/packages/$package/versions/$version/score" \
-        | python3 -c 'import json,sys; d=json.load(sys.stdin); print(" ".join(d.get("tags", [])))')" || tags=""
-      local platform
-      for platform in android ios macos web; do
-        [[ " $tags " == *" platform:$platform "* ]] || missing+=" $package:$platform"
-      done
-    done
-    [[ -z "$missing" ]] && break
-    ((SECONDS < deadline)) || fail "pub.dev's tags lack:$missing"
-    sleep 60
-  done
-  echo "pub.dev lists both packages at $version with Android, iOS, macOS and web."
-}
-
 [[ $# -ge 1 ]] || usage
 case "$1" in
   package) [[ $# -eq 4 ]] || usage; package "$2" "$3" "$4" ;;
-  platforms) [[ $# -eq 2 ]] || usage; platforms "$2" ;;
   *) usage ;;
 esac

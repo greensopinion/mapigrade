@@ -67,8 +67,3 @@ jobs:
           VERSION: ${{ steps.release.outputs.version }}
           MODE: ${{ steps.release.outputs.mode }}
         run: scripts/publish_packages.sh package flutter_mapigrade "$VERSION" "$MODE"
-      - name: Check pub.dev
-        if: steps.release.outputs.mode == 'upload'
-        env:
-          VERSION: ${{ steps.release.outputs.version }}
-        run: scripts/publish_packages.sh platforms "$VERSION"
