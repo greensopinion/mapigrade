@@ -90,6 +90,26 @@ jobs:
         with:
           flutter-version: 3.47.5
           channel: stable
+          cache: true
+      # Swift's precompiled SDK modules depend on the Xcode and the SDK of the
+      # runner image, and the MapLibre Native FFI xcframework on Package.swift.
+      - name: Name the Xcode caches
+        id: xcode-cache-keys
+        run: |
+          echo "modules=xcode-modules-${ImageOS}-${ImageVersion}-$(xcodebuild -version | tail -1 | awk '{print $3}')" >> "$GITHUB_OUTPUT"
+          echo "packages=xcode-packages-${ImageOS}-${{ hashFiles('packages/mapigrade/darwin/mapigrade/Package.swift') }}" >> "$GITHUB_OUTPUT"
+      - name: Restore the Swift module cache
+        id: modules-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/Library/Developer/Xcode/DerivedData/ModuleCache.noindex
+          key: ${{ steps.xcode-cache-keys.outputs.modules }}
+      - name: Restore the Swift packages
+        id: packages-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: packages/test_harness/build/ios/SourcePackages
+          key: ${{ steps.xcode-cache-keys.outputs.packages }}
       # A new simulator from the newest iOS runtime of the image, rather than
       # one of the image's simulators, whose names and state change with image
       # updates (D365). A runtime for one device model has the same version as
@@ -115,6 +135,20 @@ jobs:
           DEVICE: ${{ steps.simulator.outputs.id }}
           SHARD: ${{ matrix.shard }}/2
         run: ../../scripts/ios_simulator_integration_tests.sh
+      # A failed test leaves the caches complete. Both shards build the same
+      # app, so the shard that saves second only logs a warning.
+      - name: Save the Swift module cache
+        if: always() && steps.modules-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/Library/Developer/Xcode/DerivedData/ModuleCache.noindex
+          key: ${{ steps.xcode-cache-keys.outputs.modules }}
+      - name: Save the Swift packages
+        if: always() && steps.packages-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: packages/test_harness/build/ios/SourcePackages
+          key: ${{ steps.xcode-cache-keys.outputs.packages }}
       # The evidence of a test file that ran a second time is kept also when the
       # second run passed (D364 of the faster-ci-runs change).
       - name: Upload the evidence of failed test files and second runs
