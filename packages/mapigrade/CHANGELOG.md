@@ -1,4 +1,4 @@
-## Unreleased
+## 1.0.5
 
 - **BREAKING**: `MapigradeCamera.padding` is replaced by `MapigradeCamera.focus`, a `FractionalOffset` that says where in the widget the camera's center is drawn. The default is the middle, (0.5, 0.5). A focus outside 0 to 1 is an `ArgumentError`: `MapigradeMap` throws it for its `initialCamera`, and `jumpTo`, `easeTo` and `flyTo` complete with it. To migrate, replace padding with `top` and `bottom` in a map of height `h` by a focus whose `dy` is `(top + (h - top - bottom) / 2) / h`, and `left` and `right` in a map of width `w` likewise for `dx`. For example, in a map 800 logical pixels tall:
 

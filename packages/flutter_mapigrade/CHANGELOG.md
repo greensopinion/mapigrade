@@ -1,4 +1,4 @@
-## Unreleased
+## 1.0.5
 
 - Fixed: on Android, maps loaded slowly on networks that announce IPv6 but don't deliver it.
 - Fixed: after a change to a style with another `glyphs` URL or other font faces, labels that the map already showed kept the previous font, or stayed blank.
