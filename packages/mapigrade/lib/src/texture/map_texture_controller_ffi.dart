@@ -21,6 +21,18 @@ import 'pending_style_calls.dart';
 // kMaxBufferCount in src/core/buffer_state.h.
 const _maxSlots = 6;
 
+var _openEventPorts = 0;
+
+/// The number of event ports of maps that are open: a disposed map's port
+/// stays open until its end message arrives (design D579 of the
+/// post-events-without-isolate-entry change).
+int openEventPortsForTesting() => _openEventPorts;
+
+void _closeEventPort(RawReceivePort port) {
+  port.close();
+  _openEventPorts--;
+}
+
 /// Creates the native map of [MapTextureController.create].
 Future<MapTextureController> createMapTextureController({
   required double pixelRatio,
@@ -39,6 +51,7 @@ Future<MapTextureController> createMapTextureController({
     (Object? message) => controller._onMessage(message),
     'mapigrade map events',
   );
+  _openEventPorts++;
   final (handle, error) = using((arena) {
     // Each rule's URL, then its names and values.
     final strings = [
@@ -94,7 +107,7 @@ Future<MapTextureController> createMapTextureController({
     return (handle, error);
   });
   if (handle <= 0) {
-    port.close();
+    _closeEventPort(port);
     throw MapTextureException(
       error ?? 'map_texture_create failed with $handle',
     );
@@ -927,8 +940,8 @@ class _FfiMapTextureController implements MapTextureController {
     mapTextureDispose(_handle);
     _queries.failAll(StateError('the map was disposed'));
     _styleCalls.failAll(StateError('the map was disposed'));
-    // No event is sent after dispose returns, so the port can close.
-    _port.close();
+    // The port closes when the end message that the dispose posted arrives,
+    // after the map's last event, so that every event is freed (D579).
     calloc.free(_chosen);
     calloc.free(_textureIdBuffer);
     calloc.free(_gestureInput);
@@ -958,7 +971,11 @@ class _FfiMapTextureController implements MapTextureController {
   }
 
   void _onMessage(Object? message) {
-    if (message is int) _onEvent(Pointer.fromAddress(message));
+    if (message is int) {
+      _onEvent(Pointer.fromAddress(message));
+    } else {
+      _closeEventPort(_port);
+    }
   }
 
   void _onEvent(Pointer<MapTextureEventStruct> pointer) {

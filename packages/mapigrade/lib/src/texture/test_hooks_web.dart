@@ -29,6 +29,8 @@ void setWindowDelayForTesting(Duration delay) => _unsupported();
 
 int openReadersForTesting() => _unsupported();
 
+int openEventPortsForTesting() => _unsupported();
+
 ({int installedWindows, int targetReplacements}) windowCountsForTesting() =>
     _unsupported();
 

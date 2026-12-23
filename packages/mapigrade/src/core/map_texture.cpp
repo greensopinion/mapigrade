@@ -828,8 +828,15 @@ void MapTexture::ReportRenderError(const std::string& message) {
 
 void MapTexture::Dispose() {
   {
+    // The end message follows every event of the map; Dart closes the port
+    // when it arrives (design D579).
     std::lock_guard lock(callback_mutex_);
-    events_.port = 0;
+    if (events_.port != 0) {
+      map_texture_dart_cobject end{};
+      end.type = MAP_TEXTURE_DART_COBJECT_NULL;
+      events_.post(events_.port, &end);
+      events_.port = 0;
+    }
   }
   {
     std::lock_guard lock(recognizer_mutex_);

@@ -37,6 +37,7 @@ export 'texture/test_hooks.dart'
         hideForTesting,
         memoryCensusForTesting,
         memoryFootprintForTesting,
+        openEventPortsForTesting,
         openReadersForTesting,
         processThreadCount,
         processThreadNamesForTesting,

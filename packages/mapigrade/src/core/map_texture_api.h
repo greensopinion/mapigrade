@@ -358,7 +358,8 @@ typedef struct map_texture_stats {
 // MAP_TEXTURE_DART_COBJECT_INT64 message with the address of a
 // map_texture_event, which the receiver frees with map_texture_event_free().
 // Posting enters no isolate, so it doesn't wait for Dart (design D578 of the
-// post-events-without-isolate-entry change).
+// post-events-without-isolate-entry change). map_texture_dispose() posts a
+// MAP_TEXTURE_DART_COBJECT_NULL message after the map's last event (D579).
 //
 // `header_strings` holds, for each of `rule_count` HTTP header rules, its URL
 // glob and `header_counts[i]` name and value pairs.
