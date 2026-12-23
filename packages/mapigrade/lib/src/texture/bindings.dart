@@ -294,6 +294,8 @@ final class MapTextureFrameStruct extends Struct {
   @Double()
   external double scaleFactor;
   external MapTextureFrameViewStruct view;
+  @Int32()
+  external int displayed;
 }
 
 final class MapTextureStatsStruct extends Struct {

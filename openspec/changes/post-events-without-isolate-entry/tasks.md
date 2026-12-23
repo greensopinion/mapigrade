@@ -23,8 +23,8 @@ Paths are relative to `packages/mapigrade/`, except `docs/`, `scripts/` and `ope
 
 ## 4. No event from the frame choice (design D580)
 
-- [ ] 4.1 Add the `displayed` field to `map_texture_frame` and set it in `map_texture_select_newest`. Remove the `Emit(MAP_TEXTURE_EVENT_FRAME_DISPLAYED, ...)` call from the surface-target path of `MapTexture::SelectNewest`, and keep `frame_stats_.RecordPresented`. Add a core test with a surface target: choosing a frame sends no event and returns `displayed` 1; with a buffer target it returns 0. Verify that the core checks pass.
-- [ ] 4.2 Make `_FfiMapTextureController.selectNewest` set `displayedFrame` and add the frame to `frames`, with no display time, when `displayed` is 1. Verify that the Android checks pass, including the tests of `frames` and `displayedFrame`, and that the test of task 1.1 passes on the Pixel. Commit tasks 4.1 and 4.2 together.
+- [x] 4.1 Add the `displayed` field to `map_texture_frame` and set it in `map_texture_select_newest`. Remove the `Emit(MAP_TEXTURE_EVENT_FRAME_DISPLAYED, ...)` call from the surface-target path of `MapTexture::SelectNewest`, and keep `frame_stats_.RecordPresented`. Add a core test with a surface target: choosing a frame sends no event and returns `displayed` 1; with a buffer target it returns 0. Verify that the core checks pass.
+- [x] 4.2 Make `_FfiMapTextureController.selectNewest` send the frame, with no display time, to the map's event port when `displayed` is 1, and make the handler set `displayedFrame` and add the frame to `frames`. Verify that the Android checks pass, including the tests of `frames` and `displayedFrame`, and that the test of task 1.1 passes on the Pixel. Commit tasks 4.1 and 4.2 together.
 
 ## 5. Finish
 

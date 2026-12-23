@@ -716,9 +716,19 @@ Event NewestReady() {
 
 // Dart's choice of the newest finished frame (design D140). Returns the
 // status, and the chosen frame in `out` if one was chosen.
+// Chooses the newest frame, and records a frame that the choice displays as
+// a displayed event, as Dart does (design D580 of the
+// post-events-without-isolate-entry change).
 int32_t SelectNewest(int64_t handle, map_texture_frame* out = nullptr) {
   map_texture_frame frame{};
   int32_t status = map_texture_select_newest(handle, &frame);
+  if (status == MAP_TEXTURE_OK && frame.displayed) {
+    std::lock_guard lock(events_mutex);
+    events.push_back({MAP_TEXTURE_EVENT_FRAME_DISPLAYED, frame.frame_id,
+                      frame.zoom, frame.physical_width, -1, "", frame.slot,
+                      frame.seq, 0, 0, frame.latitude, frame.longitude,
+                      frame.view, frame.bearing});
+  }
   if (out != nullptr) *out = frame;
   return status;
 }
@@ -1806,6 +1816,30 @@ bool ReadySettled(size_t ready) {
     Sleep(200);
   }
   return true;
+}
+
+// Design D580: choosing a frame sends no event; for a surface target the
+// choice displays the frame.
+void FrameChoiceSendsNoEvent() {
+  int64_t handle = CreateMap();
+  map_texture_resize(handle, 100, 100, 2.0);
+  CHECK(WaitFor([handle] { return Stats(handle).rendered_frames == 1; }));
+  CHECK(DeliverImage(1));
+  REQUIRE(ReadyEvents().size() == 1);
+  map_texture_frame chosen{};
+  CHECK(map_texture_select_newest(handle, &chosen) == MAP_TEXTURE_OK);
+  CHECK(chosen.displayed == 1);
+  Sleep(100);
+  CHECK(FrameEvents().empty());
+  map_texture_dispose(handle);
+
+  handle = CreateBufferMap();
+  map_texture_resize(handle, 100, 100, 2.0);
+  CHECK(ReadySettled(1));
+  chosen = {};
+  CHECK(map_texture_select_newest(handle, &chosen) == MAP_TEXTURE_OK);
+  CHECK(chosen.displayed == 0);
+  map_texture_dispose(handle);
 }
 
 void ReadyEventPrecedesDisplayedEvent() {
@@ -6142,6 +6176,7 @@ int main(int argc, char** argv) {
   };
   const Test tests[] = {
       {"RefusedPostDropsEvent", RefusedPostDropsEvent},
+      {"FrameChoiceSendsNoEvent", FrameChoiceSendsNoEvent},
       {"DisposePostsEndMessageLast", DisposePostsEndMessageLast},
       {"SurfaceFrameIsReportedWithoutDisplayTime",
        SurfaceFrameIsReportedWithoutDisplayTime},

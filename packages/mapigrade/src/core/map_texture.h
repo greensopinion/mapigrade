@@ -215,9 +215,14 @@ class MapTexture : public std::enable_shared_from_this<MapTexture> {
   // frame it builds. If a frame is finished that Dart hasn't chosen, records
   // the choice, marks the slot's texture available, sets `out_slot` and
   // `out_info`, and returns true; otherwise returns false and records nothing.
-  // For a surface target, the choice gives the frame's image to Flutter and
-  // reports a frame-displayed event without a display time.
+  // For a surface target, the choice gives the frame's image to Flutter; it
+  // sends no event, and Dart reports the frame as displayed (design D580).
   bool SelectNewest(int* out_slot, FrameInfo* out_info);
+  // Whether choosing a frame with SelectNewest() displays it: true for a
+  // surface target, whose frames Flutter takes when Dart chooses them.
+  bool ChoiceDisplaysFrame() {
+    return target_->AsSurfaceTarget() != nullptr;
+  }
 
   // The thread that receives a surface target's images: the image of the
   // frame `frame_id` arrived. If a slot queues the frame, publishes it, runs
@@ -501,8 +506,8 @@ class MapTexture : public std::enable_shared_from_this<MapTexture> {
   void Emit(int32_t type, const char* message = nullptr,
             const FrameInfo* frame = nullptr, int64_t display_time_us = 0,
             int slot = 0);
-  // Any thread. Unless the map is disposed, sends the callback an event of
-  // `type` for this map, with the other fields that `fill` sets.
+  // Any thread. Unless the map is disposed, posts an event of `type` for this
+  // map to the event port, with the other fields that `fill` sets.
   void Deliver(int32_t type,
                const std::function<void(map_texture_event&)>& fill);
   void ReportStatus(const char* what, mln_status status,
