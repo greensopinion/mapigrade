@@ -301,7 +301,7 @@ std::shared_ptr<MapTexture> MapTexture::Create(
     int64_t handle, int64_t engine, double pixel_ratio, bool copy_free,
     std::optional<uint64_t> maximum_cache_size,
     std::vector<HttpHeaderRule> header_rules, std::string user_agent,
-    map_texture_event_callback callback, std::string* out_error,
+    EventSink events, std::string* out_error,
     std::optional<OwnedCamera> owned_camera,
     std::optional<uint64_t> terrain_drape_memory_limit) {
   if (!(pixel_ratio > 0) || !std::isfinite(pixel_ratio)) {
@@ -310,7 +310,7 @@ std::shared_ptr<MapTexture> MapTexture::Create(
   }
   std::shared_ptr<MapTexture> texture(
       new MapTexture(handle, engine, pixel_ratio, maximum_cache_size,
-                     std::move(header_rules), std::move(user_agent), callback,
+                     std::move(header_rules), std::move(user_agent), events,
                      owned_camera, terrain_drape_memory_limit));
   if (!texture->Start(copy_free, out_error)) return nullptr;
   return texture;
@@ -320,7 +320,7 @@ MapTexture::MapTexture(int64_t handle, int64_t engine, double pixel_ratio,
                        std::optional<uint64_t> maximum_cache_size,
                        std::vector<HttpHeaderRule> header_rules,
                        std::string user_agent,
-                       map_texture_event_callback callback,
+                       EventSink events,
                        std::optional<OwnedCamera> owned_camera,
                        std::optional<uint64_t> terrain_drape_memory_limit)
     : handle_(handle),
@@ -331,7 +331,7 @@ MapTexture::MapTexture(int64_t handle, int64_t engine, double pixel_ratio,
       terrain_drape_memory_limit_(terrain_drape_memory_limit),
       header_rules_(std::move(header_rules)),
       user_agent_(std::move(user_agent)),
-      callback_(callback) {
+      events_(events) {
   map_scale_factor_ = pixel_ratio;
 }
 
@@ -829,7 +829,7 @@ void MapTexture::ReportRenderError(const std::string& message) {
 void MapTexture::Dispose() {
   {
     std::lock_guard lock(callback_mutex_);
-    callback_ = nullptr;
+    events_.port = 0;
   }
   {
     std::lock_guard lock(recognizer_mutex_);
@@ -3507,13 +3507,18 @@ void MapTexture::Deliver(int32_t type,
                          const std::function<void(map_texture_event&)>& fill) {
   // Held across the callback, so that no event follows a dispose.
   std::lock_guard lock(callback_mutex_);
-  if (callback_ == nullptr) return;
+  if (events_.port == 0) return;
   auto* event =
       static_cast<map_texture_event*>(std::calloc(1, sizeof(map_texture_event)));
   event->handle = handle_;
   event->type = type;
   fill(*event);
-  callback_(event);
+  map_texture_dart_cobject message{};
+  message.type = MAP_TEXTURE_DART_COBJECT_INT64;
+  message.value.as_int64 = reinterpret_cast<int64_t>(event);
+  // A port that is closed, for example after its isolate shut down, drops the
+  // message.
+  if (events_.post(events_.port, &message) == 0) map_texture_event_free(event);
 }
 
 mln_status MapTexture::SubmitOrReport(

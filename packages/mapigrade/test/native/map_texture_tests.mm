@@ -647,6 +647,34 @@ void OnEvent(map_texture_event* event) {
   map_texture_event_free(event);
 }
 
+// The port that the tests pass to map_texture_create().
+constexpr int64_t kEventPort = 1;
+
+// While set, FakePost refuses every message, as Dart_PostCObject does for a
+// closed port.
+std::atomic<bool> posts_refused{false};
+
+// The end messages (MAP_TEXTURE_DART_COBJECT_NULL) received, and the number
+// of events received before the last one. Guarded by events_mutex.
+int end_messages = 0;
+size_t events_before_end = 0;
+
+// Stands in for NativeApi.postCObject (design D581 of the
+// post-events-without-isolate-entry change).
+int8_t FakePost(int64_t port, map_texture_dart_cobject* message) {
+  CHECK(port == kEventPort);
+  if (posts_refused.load()) return 0;
+  if (message->type == MAP_TEXTURE_DART_COBJECT_NULL) {
+    std::lock_guard lock(events_mutex);
+    ++end_messages;
+    events_before_end = events.size();
+    return 1;
+  }
+  CHECK(message->type == MAP_TEXTURE_DART_COBJECT_INT64);
+  OnEvent(reinterpret_cast<map_texture_event*>(message->value.as_int64));
+  return 1;
+}
+
 // The messages of the load failures received.
 std::vector<std::string> LoadFailures() {
   std::lock_guard lock(events_mutex);
@@ -777,7 +805,7 @@ int64_t CreateMapWithRules(const std::vector<const char*>& strings,
   }
   char* message = nullptr;
   int64_t handle = map_texture_create(
-      engine, 2.0, 1, OnEvent, strings.empty() ? nullptr : strings.data(),
+      engine, 2.0, 1, kEventPort, FakePost, strings.empty() ? nullptr : strings.data(),
       counts.empty() ? nullptr : counts.data(),
       static_cast<int32_t>(counts.size()), nullptr, nullptr, nullptr, -1, &message);
   CHECK((handle > 0) == (message == nullptr));
@@ -2529,7 +2557,7 @@ void CacheSizeFailureIsReportedAndMapRenders() {
     std::lock_guard lock(events_mutex);
     events.clear();
   }
-  int64_t handle = map_texture_create(kEngine, 2.0, 1, OnEvent, nullptr,
+  int64_t handle = map_texture_create(kEngine, 2.0, 1, kEventPort, FakePost, nullptr,
                                       nullptr, 0, nullptr, nullptr, nullptr, -1, nullptr);
   ffi_wrappers::SetMaximumCacheSizeStatus(MLN_STATUS_OK);
   CHECK(handle > 0);
@@ -2743,7 +2771,7 @@ void DisposeWhileARequestWaits() {
 int64_t CreateMapWithUserAgent(const char* user_agent) {
   FinishReleases();
   ffi_wrappers::Reset();
-  return map_texture_create(kEngine, 2.0, 1, OnEvent, nullptr, nullptr, 0,
+  return map_texture_create(kEngine, 2.0, 1, kEventPort, FakePost, nullptr, nullptr, 0,
                             user_agent, nullptr, nullptr, -1, nullptr);
 }
 
@@ -2768,7 +2796,7 @@ void DrapeMemoryLimitSetsMapOption() {
   for (int64_t limit : {int64_t{268435456}, int64_t{0}}) {
     FinishReleases();
     ffi_wrappers::Reset();
-    int64_t handle = map_texture_create(kEngine, 2.0, 1, OnEvent, nullptr,
+    int64_t handle = map_texture_create(kEngine, 2.0, 1, kEventPort, FakePost, nullptr,
                                         nullptr, 0, nullptr, nullptr, nullptr,
                                         limit, nullptr);
     CHECK(handle > 0);
@@ -2795,7 +2823,7 @@ void InvalidRuleArraysFailCreate() {
   std::string error;
   ffi_wrappers::Reset();
   char* message = nullptr;
-  CHECK(map_texture_create(kEngine, 2.0, 1, OnEvent, nullptr, nullptr, 1, nullptr, nullptr, nullptr, -1,
+  CHECK(map_texture_create(kEngine, 2.0, 1, kEventPort, FakePost, nullptr, nullptr, 1, nullptr, nullptr, nullptr, -1,
                            &message) ==
         MAP_TEXTURE_ERROR_INVALID_ARGUMENT);
   CHECK(message != nullptr);
@@ -2804,7 +2832,7 @@ void InvalidRuleArraysFailCreate() {
         MAP_TEXTURE_ERROR_INVALID_ARGUMENT);
   CHECK(!error.empty());
   // A null out_error is allowed.
-  CHECK(map_texture_create(kEngine, 2.0, 1, nullptr, nullptr, nullptr, 0, nullptr, nullptr, nullptr, -1,
+  CHECK(map_texture_create(kEngine, 2.0, 1, kEventPort, nullptr, nullptr, nullptr, 0, nullptr, nullptr, nullptr, -1,
                            nullptr) ==
         MAP_TEXTURE_ERROR_INVALID_ARGUMENT);
   CHECK(ffi_wrappers::Calls().empty());
@@ -2818,7 +2846,7 @@ void FailedInitReportsMessage() {
     events.clear();
   }
   char* message = nullptr;
-  int64_t result = map_texture_create(kEngine, 2.0, 1, OnEvent, nullptr,
+  int64_t result = map_texture_create(kEngine, 2.0, 1, kEventPort, FakePost, nullptr,
                                       nullptr, 0, nullptr, nullptr, nullptr, -1, &message);
   ffi_wrappers::SetRuntimeCreateResult(MLN_STATUS_OK, "");
   std::string error = message == nullptr ? "" : message;
@@ -2856,7 +2884,7 @@ void StartStepsAreTraced() {
 void FailedStartIsTraced() {
   map_texture_set_trace_for_testing(1);
   ffi_wrappers::SetRuntimeCreateResult(MLN_STATUS_NATIVE_ERROR, "no runtime");
-  map_texture_create(kEngine, 2.0, 1, OnEvent, nullptr, nullptr, 0, nullptr,
+  map_texture_create(kEngine, 2.0, 1, kEventPort, FakePost, nullptr, nullptr, 0, nullptr,
                      nullptr, nullptr, -1, nullptr);
   ffi_wrappers::SetRuntimeCreateResult(MLN_STATUS_OK, "");
   auto steps = TracedStart();
@@ -2904,8 +2932,8 @@ void DisposeEngineMapsDisposesOnlyThatEngine() {
   int64_t first = CreateMap(/*style=*/false);
   // Without the reset of CreateMapWithRules, which the live map uses.
   int64_t second =
-      map_texture_create(kEngine, 2.0, 1, OnEvent, nullptr, nullptr, 0, nullptr, nullptr, nullptr, -1, nullptr);
-  int64_t other = map_texture_create(kOtherEngine, 2.0, 1, OnEvent, nullptr,
+      map_texture_create(kEngine, 2.0, 1, kEventPort, FakePost, nullptr, nullptr, 0, nullptr, nullptr, nullptr, -1, nullptr);
+  int64_t other = map_texture_create(kOtherEngine, 2.0, 1, kEventPort, FakePost, nullptr,
                                      nullptr, 0, nullptr, nullptr, nullptr, -1, nullptr);
   CHECK(second > 0);
   CHECK(other > 0);
@@ -4127,7 +4155,7 @@ int64_t CreateOwnedMap(const map_texture_camera& camera,
   }
   use_buffer_target = buffer_target;
   char* message = nullptr;
-  int64_t handle = map_texture_create(kEngine, 2.0, 1, OnEvent, nullptr,
+  int64_t handle = map_texture_create(kEngine, 2.0, 1, kEventPort, FakePost, nullptr,
                                       nullptr, 0, nullptr, &camera, &limits, -1, &message);
   use_buffer_target = false;
   CHECK(handle > 0);
@@ -4207,17 +4235,17 @@ void OwnedMapRejectsInvalidStart() {
   limits.min_zoom = 10;
   limits.max_zoom = 5;
   char* message = nullptr;
-  CHECK(map_texture_create(kEngine, 2.0, 1, OnEvent, nullptr, nullptr, 0, nullptr,
+  CHECK(map_texture_create(kEngine, 2.0, 1, kEventPort, FakePost, nullptr, nullptr, 0, nullptr,
                            &camera, &limits, -1, &message) ==
         MAP_TEXTURE_ERROR_INVALID_ARGUMENT);
   CHECK(message != nullptr && std::string(message) == "invalid camera limits");
   map_texture_string_free(message);
-  CHECK(map_texture_create(kEngine, 2.0, 1, OnEvent, nullptr, nullptr, 0, nullptr,
+  CHECK(map_texture_create(kEngine, 2.0, 1, kEventPort, FakePost, nullptr, nullptr, 0, nullptr,
                            &camera, nullptr, -1, nullptr) ==
         MAP_TEXTURE_ERROR_INVALID_ARGUMENT);
   camera.zoom = NAN;
   limits = WideLimits();
-  CHECK(map_texture_create(kEngine, 2.0, 1, OnEvent, nullptr, nullptr, 0, nullptr,
+  CHECK(map_texture_create(kEngine, 2.0, 1, kEventPort, FakePost, nullptr, nullptr, 0, nullptr,
                            &camera, &limits, -1, nullptr) ==
         MAP_TEXTURE_ERROR_INVALID_ARGUMENT);
 }
@@ -5505,7 +5533,7 @@ void EngineSleepLeavesOtherEngineRendering() {
   // CreateMapWithRules finishes the releases and clears the events, so the
   // second map is created before either loads a style.
   char* message = nullptr;
-  int64_t second = map_texture_create(kOtherEngine, 2.0, 1, OnEvent, nullptr,
+  int64_t second = map_texture_create(kOtherEngine, 2.0, 1, kEventPort, FakePost, nullptr,
                                       nullptr, 0, nullptr, nullptr, nullptr, -1, &message);
   map_texture_string_free(message);
   use_buffer_target = false;
@@ -5553,6 +5581,28 @@ void MemoryWarningWhileAsleepReleasesNothing() {
   map_texture_set_asleep_for_testing(0);
   map_texture_set_camera(handle, 0, 0, 3, 0, 2);
   CHECK(WaitForReadyZoom(handle, 3));
+  CHECK(RenderErrors().empty());
+  map_texture_dispose(handle);
+}
+
+// Design D578 of the post-events-without-isolate-entry change: an event whose
+// post is refused is freed, and later events reach Dart.
+void RefusedPostDropsEvent() {
+  int64_t handle = CreateBufferMap();
+  map_texture_resize(handle, 100, 100, 2.0);
+  CHECK(ReadySettled(1));
+  SelectNewest(handle);
+  size_t ready = ReadyEvents().size();
+  int64_t rendered = Stats(handle).rendered_frames;
+  posts_refused = true;
+  map_texture_set_camera(handle, 0, 0, 5, 0, 2);
+  CHECK(WaitFor(
+      [handle, rendered] { return Stats(handle).rendered_frames > rendered; }));
+  Sleep(100);
+  posts_refused = false;
+  CHECK(ReadyEvents().size() == ready);
+  map_texture_set_camera(handle, 0, 0, 7, 0, 3);
+  CHECK(WaitForReadyZoom(handle, 7));
   CHECK(RenderErrors().empty());
   map_texture_dispose(handle);
 }
@@ -6059,6 +6109,7 @@ int main(int argc, char** argv) {
     void (*run)();
   };
   const Test tests[] = {
+      {"RefusedPostDropsEvent", RefusedPostDropsEvent},
       {"SurfaceFrameIsReportedWithoutDisplayTime",
        SurfaceFrameIsReportedWithoutDisplayTime},
       {"NoRenderWithoutSurface", NoRenderWithoutSurface},

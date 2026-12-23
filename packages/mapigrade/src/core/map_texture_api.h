@@ -244,7 +244,26 @@ typedef struct map_texture_event {
   double notch_value;
 } map_texture_event;
 
-typedef void (*map_texture_event_callback)(map_texture_event* event);
+// The members of Dart_CObject (dart_native_api.h in the Dart SDK) that the
+// core posts. `reserved` gives the union the size of Dart_CObject's on 64-bit
+// targets.
+enum {
+  MAP_TEXTURE_DART_COBJECT_NULL = 0,   // Dart_CObject_kNull
+  MAP_TEXTURE_DART_COBJECT_INT64 = 3,  // Dart_CObject_kInt64
+};
+
+typedef struct map_texture_dart_cobject {
+  int32_t type;
+  union {
+    int64_t as_int64;
+    void* reserved[5];
+  } value;
+} map_texture_dart_cobject;
+
+// Dart_PostCObject, which Dart passes as NativeApi.postCObject. Returns
+// non-zero if the message was posted.
+typedef int8_t (*map_texture_post_cobject)(int64_t port,
+                                           map_texture_dart_cobject* message);
 
 // A frame that map_texture_select_newest() chose: the frame, the display slot
 // that holds it, the camera and size it was rendered with, and the sequence
@@ -334,8 +353,12 @@ typedef struct map_texture_stats {
 // renders each frame directly into a free display buffer; otherwise it renders
 // into one render texture, and each frame is copied on the GPU into a free
 // display buffer. On Android every map renders directly into the display
-// buffers, and `copy_free` has no effect. Events are delivered through
-// `callback`, from any thread.
+// buffers, and `copy_free` has no effect. The map sends each event from any
+// thread with `post_cobject` to the native port `event_port`, as a
+// MAP_TEXTURE_DART_COBJECT_INT64 message with the address of a
+// map_texture_event, which the receiver frees with map_texture_event_free().
+// Posting enters no isolate, so it doesn't wait for Dart (design D578 of the
+// post-events-without-isolate-entry change).
 //
 // `header_strings` holds, for each of `rule_count` HTTP header rules, its URL
 // glob and `header_counts[i]` name and value pairs.
@@ -358,7 +381,8 @@ typedef struct map_texture_stats {
 // `*out_error`, if non-null, is a message to free with
 // map_texture_string_free().
 MAP_TEXTURE_EXPORT int64_t map_texture_create(
-    int64_t engine, double pixel_ratio, int32_t copy_free, map_texture_event_callback callback,
+    int64_t engine, double pixel_ratio, int32_t copy_free, int64_t event_port,
+    map_texture_post_cobject post_cobject,
     const char* const* header_strings, const int32_t* header_counts,
     int32_t rule_count, const char* user_agent,
     const map_texture_camera* initial_camera,
