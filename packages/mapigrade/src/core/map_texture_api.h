@@ -280,6 +280,10 @@ typedef struct map_texture_frame {
   int32_t physical_height;
   double scale_factor;
   map_texture_frame_view view;
+  // 1 if choosing the frame displays it, as on Android, where the map sends
+  // no event for the choice and Dart reports the frame as displayed (design
+  // D580 of the post-events-without-isolate-entry change); else 0.
+  int32_t displayed;
 } map_texture_frame;
 
 typedef struct map_texture_stats {

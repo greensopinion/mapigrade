@@ -380,6 +380,11 @@ class _FfiMapTextureController implements MapTextureController {
       view: _viewOf(f.view),
     );
     _selectedFrame = frame;
+    // On Android the choice displays the frame, and the map sends no event
+    // for it. Through the port, the report arrives after the Flutter frame and
+    // after the events sent before it, as an event would (design D580 of the
+    // post-events-without-isolate-entry change).
+    if (f.displayed == 1) _port.sendPort.send(frame);
     return frame;
   }
 
@@ -973,6 +978,10 @@ class _FfiMapTextureController implements MapTextureController {
   void _onMessage(Object? message) {
     if (message is int) {
       _onEvent(Pointer.fromAddress(message));
+    } else if (message is FrameCamera) {
+      if (_disposed) return;
+      _displayedFrame = message;
+      _frames.add(message);
     } else {
       _closeEventPort(_port);
     }

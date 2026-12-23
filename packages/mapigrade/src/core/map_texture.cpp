@@ -898,7 +898,6 @@ bool MapTexture::SelectNewest(int* out_slot, FrameInfo* out_info) {
     selected_at_ns_.store(now);
     int64_t published = published_at_ns_.load();
     frame_stats_.RecordPresented(published, now);
-    Emit(MAP_TEXTURE_EVENT_FRAME_DISPLAYED, nullptr, out_info, -1, slot);
     if (waiting_for_buffer_.exchange(false)) Signal();
     return true;
   }
@@ -3512,7 +3511,8 @@ void MapTexture::Emit(int32_t type, const char* message,
 
 void MapTexture::Deliver(int32_t type,
                          const std::function<void(map_texture_event&)>& fill) {
-  // Held across the callback, so that no event follows a dispose.
+  // Held across the post, so that no event follows the end message of a
+  // dispose.
   std::lock_guard lock(callback_mutex_);
   if (events_.port == 0) return;
   auto* event =

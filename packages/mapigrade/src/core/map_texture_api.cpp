@@ -165,6 +165,7 @@ int32_t map_texture_select_newest(int64_t handle, map_texture_frame* out) {
   if (!texture->SelectNewest(&slot, &info)) return MAP_TEXTURE_NOT_SELECTED;
   map_texture::FillFrame(info, out);
   out->slot = slot;
+  out->displayed = texture->ChoiceDisplaysFrame() ? 1 : 0;
   return MAP_TEXTURE_OK;
 }
 
