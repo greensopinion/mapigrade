@@ -27,12 +27,12 @@ This document describes the implementation on macOS and iOS (Threads, Frame path
                                                │     newest frame, wait for its producer
                                                │     sync, hold it in its slot, publish it
                                                │     as ready
-   readyFrames stream ◄─ NativeCallable.listener ◄┤ frame ready (slot, camera, seq)
+   readyFrames stream ◄─ native port ◄────────────┤ frame ready (slot, camera, seq)
    build: selectNewest() (newest ready frame) ────┤ slot held; wake
      textureFrameAvailable(slot's texture)          │
      display Texture(textureIds[slot])              │                    copyPixelBuffer (slot's texture):
                                                │                                          return the slot's buffer,
-   frames stream ◄── NativeCallable.listener ◄─┼──────────── frame displayed ◄─────────── free the slots chosen
+   frames stream ◄── native port ◄─────────────┼──────────── frame displayed ◄─────────── free the slots chosen
                                                └◄──────── wake (slots freed) ◄───────────  before it
 
  FFI runtime threads: run the map's commands, publish its render updates, run completions,
@@ -42,6 +42,8 @@ This document describes the implementation on macOS and iOS (Threads, Frame path
 On iOS, the plugin asks the renderer to release cached resources after a memory warning.
 
 Dart never calls MapLibre. It calls the plugin's C ABI (`src/core/map_texture_api.h`), most of whose functions only write to the command queue or camera slot, or record Dart's choice of a frame, and wake the map thread. The functions for gestures and for conversions on the drawn ground (see `MapigradeMap`) call the FFI on the platform thread. The FFI's runtime threads own the map and apply its commands; the map thread submits the commands, and renders on its own thread as the session's graphics thread, so that it can replace targets and prepare each frame there (design D180). Camera updates coalesce in the slot, so the map renders the latest camera only, and the map thread waits for each camera command's completion, so that the next render includes the camera (design D181). Consecutive resizes also coalesce.
+
+Native threads send each event to a native port of the map with `NativeApi.postCObject`, which enters no isolate, so a thread that sends an event never waits for Dart. When the map is disposed, the native side sends an end message last, and Dart closes the port when it receives it (designs D578 and D579 of the post-events-without-isolate-entry change).
 
 ## Frame path
 
@@ -195,9 +197,9 @@ Android uses the same core, C ABI and Dart API. The core has two kinds of render
                          ───────────────────────────────────
                          acquire the image, OnFrameImage: the frame's slot keeps
                          the image, and the frame is published
-   readyFrames stream ◄── NativeCallable.listener ◄── frame ready (slot, camera, seq)
+   readyFrames stream ◄── native port ◄── frame ready (slot, camera, seq)
  layer build: selectNewest() ──► pushImage of the slot's image into the image texture,
-   frames stream ◄── frame displayed (no display time)
+   frames stream ◄── the chosen frame (no display time)
                                                        Flutter raster thread takes the pushed image
  onActivityStopped ──► sleep the engine's maps ─────►  detach the session, destroy the window surface;
    (SetEngineAsleep)                                   the main thread waits for it, then closes
@@ -226,7 +228,7 @@ MapLibre (OpenGL ES) ──render──► EGL window surface on the ImageReader
 
 The session renders on a GPU device that wraps an EGL context of the map thread (design D222 of the port-ffi-gesture-recognizer change). It renders directly into the `ImageReader`'s `HardwareBuffer`s, so the plugin makes no copy and no pixels pass through CPU memory. `copyFree: false` has no effect on Android.
 
-Android has six display slots, which share the one image texture (designs D133 and D135). The map thread sets each frame's id as its presentation time, and the listener matches each image to its slot by that timestamp (designs D131 and D184). In each build the layer chooses the newest ready frame, as on macOS and iOS; the choice gives the frame's image to the texture before the Flutter frame is rasterized, and reports the frame as displayed (design D132).
+Android has six display slots, which share the one image texture (designs D133 and D135). The map thread sets each frame's id as its presentation time, and the listener matches each image to its slot by that timestamp (designs D131 and D184). In each build the layer chooses the newest ready frame, as on macOS and iOS; the choice gives the frame's image to the texture before the Flutter frame is rasterized, and `selectNewest` returns the frame as displayed, so that Dart reports it without an event from the native side (design D132, and D580 of the post-events-without-isolate-entry change).
 
 Flutter doesn't report when it has finished with an image, so a chosen slot becomes free when Dart has chosen three later frames (design D133). The map thread renders at most once per display refresh interval and doesn't wait for Dart's choice; a ready frame that Dart hasn't chosen is replaced by the next one (design D134).
 
