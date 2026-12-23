@@ -5607,6 +5607,38 @@ void RefusedPostDropsEvent() {
   map_texture_dispose(handle);
 }
 
+// Design D579: the end message follows every event of the map.
+void DisposePostsEndMessageLast() {
+  int64_t handle = CreateBufferMap();
+  map_texture_resize(handle, 100, 100, 2.0);
+  CHECK(ReadySettled(1));
+  int ends = 0;
+  {
+    std::lock_guard lock(events_mutex);
+    ends = end_messages;
+  }
+  auto owner = last_owner.lock();
+  // Chooses and presents frames, as Dart and the raster thread do, until the
+  // dispose.
+  std::thread render([handle, owner] {
+    for (int i = 0;; ++i) {
+      map_texture_set_camera(handle, 0, 0, 1 + (i % 10), 0, i + 2);
+      map_texture_frame frame{};
+      int32_t status = SelectNewest(handle, &frame);
+      if (status == MAP_TEXTURE_ERROR_DISPOSED) return;
+      if (status == MAP_TEXTURE_OK) owner->Present(frame.slot);
+      Sleep(2);
+    }
+  });
+  CHECK(WaitFor([] { return ReadyEvents().size() > 5; }));
+  map_texture_dispose(handle);
+  render.join();
+  Sleep(300);
+  std::lock_guard lock(events_mutex);
+  CHECK(end_messages == ends + 1);
+  CHECK(events_before_end == events.size());
+}
+
 void DisposeWhileAsleep() {
   WakeAtEnd wake_at_end;
   int64_t handle = CreateBufferMap();
@@ -6110,6 +6142,7 @@ int main(int argc, char** argv) {
   };
   const Test tests[] = {
       {"RefusedPostDropsEvent", RefusedPostDropsEvent},
+      {"DisposePostsEndMessageLast", DisposePostsEndMessageLast},
       {"SurfaceFrameIsReportedWithoutDisplayTime",
        SurfaceFrameIsReportedWithoutDisplayTime},
       {"NoRenderWithoutSurface", NoRenderWithoutSurface},

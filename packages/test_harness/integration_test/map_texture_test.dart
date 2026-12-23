@@ -430,6 +430,7 @@ void main() {
   testWidgets('frame choice while background isolates run Dart code', (
     tester,
   ) async {
+    if (skipOnWeb('web runs no background isolates')) return;
     final controller = await showMap(tester);
     final loaded = waitFor<StyleLoaded>(controller.events, (_) => true);
     controller.loadStyleJson(colorStyle('#3366cc'));
@@ -577,6 +578,49 @@ void main() {
       await tester.pumpWidget(const SizedBox());
       controller.dispose();
     }
+  });
+
+  // Design D579 of the post-events-without-isolate-entry change.
+  testWidgets('no event after dispose, and the event port closes', (
+    tester,
+  ) async {
+    if (skipOnWeb(nativeHooks)) return;
+    final ports = openEventPortsForTesting();
+    final controller = await showMap(tester);
+    controllers.remove(controller);
+    expect(openEventPortsForTesting(), ports + 1);
+    final loaded = waitFor<StyleLoaded>(controller.events, (_) => true);
+    controller.loadStyleJson(colorStyle('#3366cc'));
+    await loaded;
+    var disposed = false;
+    final late = <Object>[];
+    void record(Object value) {
+      if (disposed) late.add(value);
+    }
+
+    final subs = [
+      controller.events.listen(record),
+      controller.frames.listen(record),
+      controller.readyFrames.listen(record),
+    ];
+    for (var i = 0; i < 20; i++) {
+      controller.setCamera(
+        MapCamera(latitude: 0, longitude: i.toDouble(), zoom: 2),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 4));
+    }
+    controller.dispose();
+    disposed = true;
+    final stopwatch = Stopwatch()..start();
+    while (openEventPortsForTesting() > ports &&
+        stopwatch.elapsed < const Duration(seconds: 1)) {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+    for (final sub in subs) {
+      await sub.cancel();
+    }
+    expect(late, isEmpty);
+    expect(openEventPortsForTesting(), ports);
   });
 
   testWidgets('idle map renders no frames for 10 seconds', (tester) async {

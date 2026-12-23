@@ -18,8 +18,8 @@ Paths are relative to `packages/mapigrade/`, except `docs/`, `scripts/` and `ope
 
 ## 3. End message at dispose (design D579)
 
-- [ ] 3.1 Make `MapTexture::Dispose` post a `kNull` message under `callback_mutex_` and clear the port, so that `Deliver` posts nothing after it. Add a core test that disposes a map while its map thread sends frame-ready events: the fake post function records the `kNull` message last and no event after it. Verify that the core checks pass.
-- [ ] 3.2 Make `_FfiMapTextureController.dispose` keep the receive port open, and close it when the `kNull` message arrives; free and drop the events that arrive before it. Close the port at once when `map_texture_create` fails. Add an integration test that disposes a map while it renders: no event reaches `events`, `frames` or `readyFrames` after `dispose` returns, and the port is closed within 1 s. Verify that the macOS checks pass. Commit tasks 3.1 and 3.2 together.
+- [x] 3.1 Make `MapTexture::Dispose` post a `kNull` message under `callback_mutex_` and clear the port, so that `Deliver` posts nothing after it. Add a core test that disposes a map while its map thread sends frame-ready events: the fake post function records the `kNull` message last and no event after it. Verify that the core checks pass.
+- [x] 3.2 Make `_FfiMapTextureController.dispose` keep the receive port open, and close it when the `kNull` message arrives; free and drop the events that arrive before it. Close the port at once when `map_texture_create` fails. Add an integration test that disposes a map while it renders: no event reaches `events`, `frames` or `readyFrames` after `dispose` returns, and the port is closed within 1 s. Verify that the macOS checks pass. Commit tasks 3.1 and 3.2 together.
 
 ## 4. No event from the frame choice (design D580)
 

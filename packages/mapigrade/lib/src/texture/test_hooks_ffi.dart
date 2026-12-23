@@ -5,6 +5,8 @@ import 'package:ffi/ffi.dart';
 import 'bindings.dart';
 import 'hide_for_testing.dart';
 
+export 'map_texture_controller_ffi.dart' show openEventPortsForTesting;
+
 /// The number of threads in this process, for lifecycle tests.
 int processThreadCount() => mapTextureProcessThreadCount();
 
