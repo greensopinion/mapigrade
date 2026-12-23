@@ -28,6 +28,6 @@ Paths are relative to `packages/mapigrade/`, except `docs/`, `scripts/` and `ope
 
 ## 5. Finish
 
-- [ ] 5.1 Update the diagrams and text of `docs/architecture.md` that name `NativeCallable.listener` and the frame-displayed event on Android (the macOS and iOS diagram near line 30 and the Android diagram near line 198, and the text near line 229). Search `docs/` and code comments for other statements about the event callback, and verify that no stale statement remains. Commit.
+- [x] 5.1 Update the diagrams and text of `docs/architecture.md` that name `NativeCallable.listener` and the frame-displayed event on Android (the macOS and iOS diagram near line 30 and the Android diagram near line 198, and the text near line 229). Search `docs/` and code comments for other statements about the event callback, and verify that no stale statement remains. Commit.
 - [ ] 5.2 Add an entry under "Unreleased" in `CHANGELOG.md`, following `~/.claude/rules/changelog-entries.md`: fixed, on Android an app could stop responding while a map was displayed and the app ran Dart code in background isolates. Commit.
 - [ ] 5.3 Run the macOS checks, the Android checks and the core checks on the final commit, and `openspec validate post-events-without-isolate-entry --strict`; verify that all pass.
