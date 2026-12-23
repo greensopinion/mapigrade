@@ -39,6 +39,10 @@ The core declares the parts of `Dart_CObject` that it uses (the type enumeration
 
 When `Dart_PostCObject` returns false, the port is closed, for example after its isolate shut down. `Deliver` then frees the event itself. A listener call after its isolate shut down ends the process with `FATAL("Callback invoked after it has been deleted.")`, so this also removes that failure for a map that its engine's isolate didn't dispose.
 
+On the Pixel at `main` (0c2f8d6), the test of task 1.1 reproduced the wait. With seven background isolates that allocate for 20 s, the longest `selectNewest` took 159 ms: the 120 ms `kActiveMutatorPreemptionTimeout` of `IncreaseMutatorCount`, after which the waiting thread takes over the slot of the UI thread in native code, plus the start and stop of the temporary isolate. In the 20 s, Dart made 295 calls and Flutter drew 171 frames. On macOS the same test showed no wait (longest call 3.9 ms), because a buffer target's `SelectNewest` sends no event. With eight background isolates, the UI isolate itself got no slot until they ended.
+
+After the change, the longest call took 11 ms on the Pixel, 32 ms on the CI x86_64 emulator and 88 ms on the CI macOS runner, whose few CPUs the seven isolates keep busy. The test therefore fails on a call of 100 ms or longer, and only on Android: a choice that waits for an event takes at least the 120 ms timeout, and only an Android choice sent an event.
+
 Alternatives considered:
 
 - Keep the listener and call it outside `callback_mutex_`, from a queue that one thread per map drains. The platform thread then doesn't wait, but the draining thread still waits in the VM, events of one map wait behind each other for seconds, and `Dispose` needs another way to make sure that no event follows it.

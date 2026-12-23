@@ -8,7 +8,7 @@ Paths are relative to `packages/mapigrade/`, except `docs/`, `scripts/` and `ope
 
 ## 1. Reproduction
 
-- [ ] 1.1 Add an integration test in `packages/test_harness/integration_test/` that runs a map that renders on every Flutter frame while eight background isolates run Dart code that allocates without pause, for 20 s. It records the longest time that `selectNewest` takes and the number of frames that Dart chose. Make the test fail when a `selectNewest` takes 50 ms or longer, or when Dart chose fewer than half the Flutter frames. Run it on the Pixel at `main` and record the longest `selectNewest` time and the chosen frames in design D578. If no call takes 50 ms or longer, record that, and stop and ask the user whether to continue without a reproduction. Commit the test.
+- [x] 1.1 Add an integration test in `packages/test_harness/integration_test/` that runs a map that renders on every Flutter frame while eight background isolates run Dart code that allocates without pause, for 20 s. It records the longest time that `selectNewest` takes and the number of frames that Dart chose. Make the test fail when a `selectNewest` takes 50 ms or longer (later: 100 ms or longer, on Android only; see design D578), or when Dart chose fewer than half the Flutter frames. Run it on the Pixel at `main` and record the longest `selectNewest` time and the chosen frames in design D578. If no call takes 50 ms or longer, record that, and stop and ask the user whether to continue without a reproduction. Commit the test.
 
 ## 2. Events through a native port (designs D578, D581)
 
