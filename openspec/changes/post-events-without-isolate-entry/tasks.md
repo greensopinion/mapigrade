@@ -3,8 +3,8 @@
 Paths are relative to `packages/mapigrade/`, except `docs/`, `scripts/` and `openspec/`, which are at the repository root. Work on a new branch from `main`. The checks named below:
 
 - **Core checks**: `ctest --test-dir build/native-tests --output-on-failure` and `scripts/native_coverage.sh` pass.
-- **macOS checks**: `flutter test integration_test -d macos` in `packages/test_harness` passes.
-- **Android checks**: with `adb devices` checked first and no other session's tests on the device, the Android integration tests in `packages/test_harness` pass on the Pixel, including the multiple-engines, sleep and resize tests; close the app afterwards.
+- **macOS checks**: `../../scripts/macos_integration_tests.sh` in `packages/test_harness` passes. It runs `engines_test.dart` with `flutter drive`, which that file needs on macOS.
+- **Android checks**: with `adb devices` checked first and no other session's tests on the device, the Android integration tests in `packages/test_harness` pass on the Pixel (`DEVICE=<Pixel id> ../../scripts/emulator_integration_tests.sh`), including the multiple-engines, sleep and resize tests; close the app afterwards.
 
 ## 1. Reproduction
 
@@ -12,9 +12,9 @@ Paths are relative to `packages/mapigrade/`, except `docs/`, `scripts/` and `ope
 
 ## 2. Events through a native port (designs D578, D581)
 
-- [ ] 2.1 Declare the `Dart_CObject` subset and the post-function type in `src/core/map_texture_api.h`. Replace the callback parameter of `map_texture_create` with the event port and the post function, and make `MapTexture::Deliver` post the event address as `kInt64`, freeing the event when the post returns false. Update `map_texture_api.cpp`, `map_texture.h` and the comment of `callback_mutex_`. Verify that the core builds on macOS, iOS and Android.
-- [ ] 2.2 Replace `OnEvent` as the callback in `test/native/map_texture_tests.mm` by a fake post function that hands each `kInt64` event to `OnEvent` and records `kNull` messages (design D581). Add a test in which the post function returns false: the event is freed natively, and the map keeps rendering. Verify that the core checks pass.
-- [ ] 2.3 In `lib/src/texture/map_texture_controller_ffi.dart` and `bindings.dart`, create a `RawReceivePort` per controller, pass its `sendPort.nativePort` and `NativeApi.postCObject` to `mapTextureCreate`, and handle each `int` message as `_onEvent` handles an event pointer. Remove the `NativeCallable`. Verify that the macOS checks pass. Commit tasks 2.1 to 2.3 together.
+- [x] 2.1 Declare the `Dart_CObject` subset and the post-function type in `src/core/map_texture_api.h`. Replace the callback parameter of `map_texture_create` with the event port and the post function, and make `MapTexture::Deliver` post the event address as `kInt64`, freeing the event when the post returns false. Update `map_texture_api.cpp`, `map_texture.h` and the comment of `callback_mutex_`. Verify that the core builds on macOS, iOS and Android.
+- [x] 2.2 Replace `OnEvent` as the callback in `test/native/map_texture_tests.mm` by a fake post function that hands each `kInt64` event to `OnEvent` and records `kNull` messages (design D581). Add a test in which the post function returns false: the event is freed natively, and the map keeps rendering. Verify that the core checks pass.
+- [x] 2.3 In `lib/src/texture/map_texture_controller_ffi.dart` and `bindings.dart`, create a `RawReceivePort` per controller, pass its `sendPort.nativePort` and `NativeApi.postCObject` to `mapTextureCreate`, and handle each `int` message as `_onEvent` handles an event pointer. Remove the `NativeCallable`. Verify that the macOS checks pass. Commit tasks 2.1 to 2.3 together.
 
 ## 3. End message at dispose (design D579)
 

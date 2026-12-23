@@ -359,16 +359,13 @@ final class MapTextureStatsStruct extends Struct {
   external int wakeTimeouts;
 }
 
-typedef MapTextureEventCallback = Void Function(
-  Pointer<MapTextureEventStruct> event,
-);
-
 @Native<
   Int64 Function(
     Int64,
     Double,
     Int32,
-    Pointer<NativeFunction<MapTextureEventCallback>>,
+    Int64,
+    Pointer<NativeFunction<Int8 Function(Int64, Pointer<Dart_CObject>)>>,
     Pointer<Pointer<Utf8>>,
     Pointer<Int32>,
     Int32,
@@ -383,7 +380,9 @@ external int mapTextureCreate(
   int engine,
   double pixelRatio,
   int copyFree,
-  Pointer<NativeFunction<MapTextureEventCallback>> callback,
+  int eventPort,
+  Pointer<NativeFunction<Int8 Function(Int64, Pointer<Dart_CObject>)>>
+  postCObject,
   Pointer<Pointer<Utf8>> headerStrings,
   Pointer<Int32> headerCounts,
   int ruleCount,

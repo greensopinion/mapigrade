@@ -36,6 +36,13 @@
 
 namespace map_texture {
 
+// Where a map sends its events: the native port of map_texture_create() and
+// the function that posts to it. Port 0 (ILLEGAL_PORT) sends nothing.
+struct EventSink {
+  int64_t port = 0;
+  map_texture_post_cobject post = nullptr;
+};
+
 // One entry of mln_map_list_style_layers(), for tests.
 struct StyleLayerInfo {
   std::string id;
@@ -79,7 +86,7 @@ class MapTexture : public std::enable_shared_from_this<MapTexture> {
       int64_t handle, int64_t engine, double pixel_ratio, bool copy_free,
       std::optional<uint64_t> maximum_cache_size,
       std::vector<HttpHeaderRule> header_rules, std::string user_agent,
-      map_texture_event_callback callback, std::string* out_error,
+      EventSink events, std::string* out_error,
       std::optional<OwnedCamera> owned_camera = std::nullopt,
       std::optional<uint64_t> terrain_drape_memory_limit = std::nullopt);
 
@@ -262,7 +269,7 @@ class MapTexture : public std::enable_shared_from_this<MapTexture> {
   MapTexture(int64_t handle, int64_t engine, double pixel_ratio,
              std::optional<uint64_t> maximum_cache_size,
              std::vector<HttpHeaderRule> header_rules, std::string user_agent,
-             map_texture_event_callback callback,
+             EventSink events,
              std::optional<OwnedCamera> owned_camera,
              std::optional<uint64_t> terrain_drape_memory_limit);
 
@@ -560,9 +567,11 @@ class MapTexture : public std::enable_shared_from_this<MapTexture> {
   std::mutex target_tasks_mutex_;
   bool target_tasks_stopped_ = false;
 
-  // Guards callback_; cleared at dispose so that no event follows it.
+  // Guards events_; its port is cleared at dispose so that no event follows
+  // it. Held only while an event is filled and posted, which doesn't wait
+  // for Dart (design D578).
   std::mutex callback_mutex_;
-  map_texture_event_callback callback_;
+  EventSink events_;
 
   // The last value of SetSleep(), platform thread.
   std::mutex sleep_mutex_;

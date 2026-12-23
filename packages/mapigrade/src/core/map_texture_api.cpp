@@ -78,11 +78,15 @@ void DisposeEngineMaps(int64_t engine) {
 
 }  // namespace map_texture
 
+static_assert(sizeof(void*) != 8 || sizeof(map_texture_dart_cobject) == 48,
+              "map_texture_dart_cobject must have Dart_CObject's size");
+
 extern "C" {
 
 int64_t map_texture_create(int64_t engine, double pixel_ratio,
                            int32_t copy_free,
-                           map_texture_event_callback callback,
+                           int64_t event_port,
+                           map_texture_post_cobject post_cobject,
                            const char* const* header_strings,
                            const int32_t* header_counts, int32_t rule_count,
                            const char* user_agent,
@@ -95,8 +99,8 @@ int64_t map_texture_create(int64_t engine, double pixel_ratio,
     if (out_error != nullptr) *out_error = strdup(message.c_str());
     return error;
   };
-  if (callback == nullptr) {
-    return fail(MAP_TEXTURE_ERROR_INVALID_ARGUMENT, "callback is null");
+  if (post_cobject == nullptr) {
+    return fail(MAP_TEXTURE_ERROR_INVALID_ARGUMENT, "post_cobject is null");
   }
   std::vector<map_texture::HttpHeaderRule> rules;
   std::string error;
@@ -123,7 +127,7 @@ int64_t map_texture_create(int64_t engine, double pixel_ratio,
   auto texture = MapTexture::Create(handle, engine, pixel_ratio, copy_free != 0,
                                     reservation.cache_size, std::move(rules),
                                     user_agent != nullptr ? user_agent : "",
-                                    callback, &error, owned,
+                                    map_texture::EventSink{event_port, post_cobject}, &error, owned,
                                     DrapeMemoryLimitOf(terrain_drape_memory_limit));
   if (!texture) return fail(MAP_TEXTURE_ERROR_CREATE_FAILED, error);
   Registry().Add(handle, std::move(texture));
