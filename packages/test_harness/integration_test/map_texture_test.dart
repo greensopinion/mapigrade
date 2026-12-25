@@ -5,11 +5,14 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:math' as math;
 import 'dart:typed_data';
+import 'dart:ui' show FrameTiming;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart' show SchedulerBinding;
 import 'package:flutter_mapigrade/flutter_mapigrade.dart' show MapigradeLayer;
 import 'package:mapigrade/src/testing.dart';
 import 'package:test_harness/main.dart' as app;
@@ -420,6 +423,70 @@ void main() {
     }
   });
 
+  // Requirement "Events don't wait for Dart": seven background isolates and
+  // the UI isolate fill the 8 active-mutator slots that Dart 3.13 allows an
+  // isolate group, so a thread that starts an isolate waits for a slot. With
+  // eight, the UI isolate itself waits until they end.
+  testWidgets('frame choice while background isolates run Dart code', (
+    tester,
+  ) async {
+    if (skipOnWeb('web runs no background isolates')) return;
+    final controller = await showMap(tester);
+    final loaded = waitFor<StyleLoaded>(controller.events, (_) => true);
+    controller.loadStyleJson(colorStyle('#3366cc'));
+    await loaded;
+
+    const busyFor = Duration(seconds: 20);
+    final busy = [
+      for (var i = 0; i < 7; i++)
+        Isolate.run(() {
+          final stopwatch = Stopwatch()..start();
+          var kept = <List<int>>[];
+          while (stopwatch.elapsed < busyFor) {
+            kept = List.generate(1000, (i) => [i]);
+          }
+          return kept.length;
+        }),
+    ];
+
+    var flutterFrames = 0;
+    void countFrames(List<FrameTiming> timings) =>
+        flutterFrames += timings.length;
+    SchedulerBinding.instance.addTimingsCallback(countFrames);
+    var reported = 0;
+    final sub = controller.frames.listen((_) => reported++);
+    var longest = Duration.zero;
+    var calls = 0;
+    final stopwatch = Stopwatch()..start();
+    var i = 0;
+    while (stopwatch.elapsed < busyFor) {
+      controller.setCamera(
+        MapCamera(latitude: 0, longitude: -10 + i++ * 0.01, zoom: 3),
+      );
+      final call = Stopwatch()..start();
+      controller.selectNewest();
+      calls++;
+      if (call.elapsed > longest) longest = call.elapsed;
+      await Future<void>.delayed(const Duration(milliseconds: 8));
+    }
+    SchedulerBinding.instance.removeTimingsCallback(countFrames);
+    await sub.cancel();
+    await Future.wait(busy);
+    debugPrint(
+      'background isolates: longest selectNewest '
+      '${longest.inMicroseconds} us over $calls calls, $reported frames '
+      'reported in $flutterFrames Flutter frames; ${controller.stats()}',
+    );
+
+    // Only on Android did the choice send an event. There, a choice that
+    // waited for an event took at least Dart's 120 ms mutator preemption
+    // timeout. Elsewhere the time depends only on CPU contention.
+    if (Platform.isAndroid) {
+      expect(longest, lessThan(const Duration(milliseconds: 100)));
+    }
+    expect(reported, greaterThanOrEqualTo(flutterFrames ~/ 2));
+  });
+
   testWidgets('calls after dispose report an error', (tester) async {
     final controller = await MapTextureController.create(
       pixelRatio: 2,
@@ -511,6 +578,49 @@ void main() {
       await tester.pumpWidget(const SizedBox());
       controller.dispose();
     }
+  });
+
+  // Design D579 of the post-events-without-isolate-entry change.
+  testWidgets('no event after dispose, and the event port closes', (
+    tester,
+  ) async {
+    if (skipOnWeb(nativeHooks)) return;
+    final ports = openEventPortsForTesting();
+    final controller = await showMap(tester);
+    controllers.remove(controller);
+    expect(openEventPortsForTesting(), ports + 1);
+    final loaded = waitFor<StyleLoaded>(controller.events, (_) => true);
+    controller.loadStyleJson(colorStyle('#3366cc'));
+    await loaded;
+    var disposed = false;
+    final late = <Object>[];
+    void record(Object value) {
+      if (disposed) late.add(value);
+    }
+
+    final subs = [
+      controller.events.listen(record),
+      controller.frames.listen(record),
+      controller.readyFrames.listen(record),
+    ];
+    for (var i = 0; i < 20; i++) {
+      controller.setCamera(
+        MapCamera(latitude: 0, longitude: i.toDouble(), zoom: 2),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 4));
+    }
+    controller.dispose();
+    disposed = true;
+    final stopwatch = Stopwatch()..start();
+    while (openEventPortsForTesting() > ports &&
+        stopwatch.elapsed < const Duration(seconds: 1)) {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+    for (final sub in subs) {
+      await sub.cancel();
+    }
+    expect(late, isEmpty);
+    expect(openEventPortsForTesting(), ports);
   });
 
   testWidgets('idle map renders no frames for 10 seconds', (tester) async {

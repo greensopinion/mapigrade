@@ -36,6 +36,13 @@
 
 namespace map_texture {
 
+// Where a map sends its events: the native port of map_texture_create() and
+// the function that posts to it. Port 0 (ILLEGAL_PORT) sends nothing.
+struct EventSink {
+  int64_t port = 0;
+  map_texture_post_cobject post = nullptr;
+};
+
 // One entry of mln_map_list_style_layers(), for tests.
 struct StyleLayerInfo {
   std::string id;
@@ -79,7 +86,7 @@ class MapTexture : public std::enable_shared_from_this<MapTexture> {
       int64_t handle, int64_t engine, double pixel_ratio, bool copy_free,
       std::optional<uint64_t> maximum_cache_size,
       std::vector<HttpHeaderRule> header_rules, std::string user_agent,
-      map_texture_event_callback callback, std::string* out_error,
+      EventSink events, std::string* out_error,
       std::optional<OwnedCamera> owned_camera = std::nullopt,
       std::optional<uint64_t> terrain_drape_memory_limit = std::nullopt);
 
@@ -208,9 +215,14 @@ class MapTexture : public std::enable_shared_from_this<MapTexture> {
   // frame it builds. If a frame is finished that Dart hasn't chosen, records
   // the choice, marks the slot's texture available, sets `out_slot` and
   // `out_info`, and returns true; otherwise returns false and records nothing.
-  // For a surface target, the choice gives the frame's image to Flutter and
-  // reports a frame-displayed event without a display time.
+  // For a surface target, the choice gives the frame's image to Flutter; it
+  // sends no event, and Dart reports the frame as displayed (design D580).
   bool SelectNewest(int* out_slot, FrameInfo* out_info);
+  // Whether choosing a frame with SelectNewest() displays it: true for a
+  // surface target, whose frames Flutter takes when Dart chooses them.
+  bool ChoiceDisplaysFrame() {
+    return target_->AsSurfaceTarget() != nullptr;
+  }
 
   // The thread that receives a surface target's images: the image of the
   // frame `frame_id` arrived. If a slot queues the frame, publishes it, runs
@@ -262,7 +274,7 @@ class MapTexture : public std::enable_shared_from_this<MapTexture> {
   MapTexture(int64_t handle, int64_t engine, double pixel_ratio,
              std::optional<uint64_t> maximum_cache_size,
              std::vector<HttpHeaderRule> header_rules, std::string user_agent,
-             map_texture_event_callback callback,
+             EventSink events,
              std::optional<OwnedCamera> owned_camera,
              std::optional<uint64_t> terrain_drape_memory_limit);
 
@@ -494,8 +506,8 @@ class MapTexture : public std::enable_shared_from_this<MapTexture> {
   void Emit(int32_t type, const char* message = nullptr,
             const FrameInfo* frame = nullptr, int64_t display_time_us = 0,
             int slot = 0);
-  // Any thread. Unless the map is disposed, sends the callback an event of
-  // `type` for this map, with the other fields that `fill` sets.
+  // Any thread. Unless the map is disposed, posts an event of `type` for this
+  // map to the event port, with the other fields that `fill` sets.
   void Deliver(int32_t type,
                const std::function<void(map_texture_event&)>& fill);
   void ReportStatus(const char* what, mln_status status,
@@ -560,9 +572,11 @@ class MapTexture : public std::enable_shared_from_this<MapTexture> {
   std::mutex target_tasks_mutex_;
   bool target_tasks_stopped_ = false;
 
-  // Guards callback_; cleared at dispose so that no event follows it.
+  // Guards events_; its port is cleared at dispose so that no event follows
+  // it. Held only while an event is filled and posted, which doesn't wait
+  // for Dart (design D578).
   std::mutex callback_mutex_;
-  map_texture_event_callback callback_;
+  EventSink events_;
 
   // The last value of SetSleep(), platform thread.
   std::mutex sleep_mutex_;

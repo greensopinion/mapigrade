@@ -4,6 +4,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:ffi' hide Size;
+import 'dart:isolate';
 import 'dart:typed_data';
 import 'dart:ui';
 
@@ -20,6 +21,18 @@ import 'pending_style_calls.dart';
 // kMaxBufferCount in src/core/buffer_state.h.
 const _maxSlots = 6;
 
+var _openEventPorts = 0;
+
+/// The number of event ports of maps that are open: a disposed map's port
+/// stays open until its end message arrives (design D579 of the
+/// post-events-without-isolate-entry change).
+int openEventPortsForTesting() => _openEventPorts;
+
+void _closeEventPort(RawReceivePort port) {
+  port.close();
+  _openEventPorts--;
+}
+
 /// Creates the native map of [MapTextureController.create].
 Future<MapTextureController> createMapTextureController({
   required double pixelRatio,
@@ -32,9 +45,13 @@ Future<MapTextureController> createMapTextureController({
 }) async {
   final engine = await engineToken();
   late final _FfiMapTextureController controller;
-  final callable = NativeCallable<MapTextureEventCallback>.listener(
-    (Pointer<MapTextureEventStruct> event) => controller._onEvent(event),
+  // The map posts its events to this port without entering an isolate
+  // (design D578 of the post-events-without-isolate-entry change).
+  final port = RawReceivePort(
+    (Object? message) => controller._onMessage(message),
+    'mapigrade map events',
   );
+  _openEventPorts++;
   final (handle, error) = using((arena) {
     // Each rule's URL, then its names and values.
     final strings = [
@@ -69,7 +86,8 @@ Future<MapTextureController> createMapTextureController({
       engine,
       pixelRatio,
       copyFree ? 1 : 0,
-      callable.nativeFunction,
+      port.sendPort.nativePort,
+      NativeApi.postCObject,
       headerStrings,
       headerCounts,
       httpHeaders.length,
@@ -89,12 +107,12 @@ Future<MapTextureController> createMapTextureController({
     return (handle, error);
   });
   if (handle <= 0) {
-    callable.close();
+    _closeEventPort(port);
     throw MapTextureException(
       error ?? 'map_texture_create failed with $handle',
     );
   }
-  controller = _FfiMapTextureController(handle, copyFree, callable);
+  controller = _FfiMapTextureController(handle, copyFree, port);
   return controller;
 }
 
@@ -230,12 +248,12 @@ MapTextureStats _statsOf(MapTextureStatsStruct s) => MapTextureStats(
 );
 
 class _FfiMapTextureController implements MapTextureController {
-  _FfiMapTextureController(this._handle, this.copyFree, this._callable) {
+  _FfiMapTextureController(this._handle, this.copyFree, this._port) {
     _readTextureIds();
   }
 
   final int _handle;
-  final NativeCallable<MapTextureEventCallback> _callable;
+  final RawReceivePort _port;
   final Pointer<MapTextureFrameStruct> _chosen =
       calloc<MapTextureFrameStruct>();
   // Reused by every gesture call, which runs synchronously on this isolate.
@@ -362,6 +380,11 @@ class _FfiMapTextureController implements MapTextureController {
       view: _viewOf(f.view),
     );
     _selectedFrame = frame;
+    // On Android the choice displays the frame, and the map sends no event
+    // for it. Through the port, the report arrives after the Flutter frame and
+    // after the events sent before it, as an event would (design D580 of the
+    // post-events-without-isolate-entry change).
+    if (f.displayed == 1) _port.sendPort.send(frame);
     return frame;
   }
 
@@ -922,8 +945,8 @@ class _FfiMapTextureController implements MapTextureController {
     mapTextureDispose(_handle);
     _queries.failAll(StateError('the map was disposed'));
     _styleCalls.failAll(StateError('the map was disposed'));
-    // No event is sent after dispose returns, so the callable can close.
-    _callable.close();
+    // The port closes when the end message that the dispose posted arrives,
+    // after the map's last event, so that every event is freed (D579).
     calloc.free(_chosen);
     calloc.free(_textureIdBuffer);
     calloc.free(_gestureInput);
@@ -950,6 +973,18 @@ class _FfiMapTextureController implements MapTextureController {
       throw const MapTextureDisposedException();
     }
     throw MapTextureException('native call failed with status $status');
+  }
+
+  void _onMessage(Object? message) {
+    if (message is int) {
+      _onEvent(Pointer.fromAddress(message));
+    } else if (message is FrameCamera) {
+      if (_disposed) return;
+      _displayedFrame = message;
+      _frames.add(message);
+    } else {
+      _closeEventPort(_port);
+    }
   }
 
   void _onEvent(Pointer<MapTextureEventStruct> pointer) {
