@@ -1,4 +1,4 @@
-## Unreleased
+## 1.0.6
 
 - Fixed: on Android, while the app showed a map and ran Dart code in background isolates, for example with `compute` or `Isolate.run`, the UI could freeze until the background work ended, long enough for Android to report that the app isn't responding.
 
