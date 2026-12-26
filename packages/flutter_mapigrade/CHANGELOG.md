@@ -1,3 +1,7 @@
+## Unreleased
+
+- Fixed: on Android, while the app showed a map and ran Dart code in background isolates, for example with `compute` or `Isolate.run`, the UI could freeze until the background work ended, long enough for Android to report that the app isn't responding.
+
 ## 1.0.5
 
 - Fixed: on Android, maps loaded slowly on networks that announce IPv6 but don't deliver it.
