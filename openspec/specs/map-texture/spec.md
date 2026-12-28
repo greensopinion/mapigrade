@@ -63,7 +63,7 @@ The system SHALL render the map at the widget's logical size multiplied by the d
 - **THEN** after the rotation, the map fills the widget's new bounds without stretching, and features keep their size in logical pixels
 
 ### Requirement: Camera of each displayed frame
-The system SHALL report to Dart the camera (center, zoom, bearing and pitch, and for a `MapigradeMap` every field of the `map-widget` requirement "Camera model"), the viewport size and the projection that each frame was rendered with. The projection SHALL be the matrix with which the frame drew the map, so that Dart converts coordinates to the frame's screen positions as the frame drew them. The report SHALL identify the frame, so that Dart can tell which camera a frame corresponds to. On macOS and iOS, the system SHALL send the report when Flutter takes the frame for display, and the report SHALL include the time at which Flutter took it, on the same clock as Flutter's frame timings, so that Dart can match the frame to the Flutter frame that displayed it. On Android, the system SHALL send the report when Dart chooses the frame for display (requirement "Display slots"), and on web when Dart chooses the frame for display (requirement "Frame choice on web"); on both, the report SHALL have no display time. Each camera update from Dart SHALL carry a sequence number, and the report SHALL include the sequence number of the camera update that the frame was rendered with. The system SHALL also report each frame when it has finished rendering, before Flutter displays it, with the same camera, viewport size, identifier and sequence number, and, except on web, with the display slot that holds it.
+The system SHALL report to Dart the camera (center, zoom, bearing and pitch, and for a `MapigradeMap` every field of the `map-widget` requirement "Camera fields"), the viewport size and the projection that each frame was rendered with. The projection SHALL be the matrix with which the frame drew the map, so that Dart converts coordinates to the frame's screen positions as the frame drew them. The report SHALL identify the frame, so that Dart can tell which camera a frame corresponds to. On macOS and iOS, the system SHALL send the report when Flutter takes the frame for display, and the report SHALL include the time at which Flutter took it, on the same clock as Flutter's frame timings, so that Dart can match the frame to the Flutter frame that displayed it. On Android, the system SHALL send the report when Dart chooses the frame for display (requirement "Display slots"), and on web when Dart chooses the frame for display (requirement "Frame choice on web"); on both, the report SHALL have no display time. Each camera update from Dart SHALL carry a sequence number, and the report SHALL include the sequence number of the camera update that the frame was rendered with. The system SHALL also report each frame when it has finished rendering, before Flutter displays it, with the same camera, viewport size, identifier and sequence number, and, except on web, with the display slot that holds it.
 
 #### Scenario: Frame camera is reported
 - **WHEN** a new frame becomes available for display
@@ -146,7 +146,7 @@ The system SHALL release the map, its render resources, its threads and its Flut
 - **THEN** the system completes or abandons the frame, releases its resources, and does not crash or deadlock
 
 ### Requirement: Supported platforms
-The system SHALL support macOS 14.3 or later on arm64, iOS 15.0 or later on arm64 devices, the iOS simulator on arm64 Macs, Android 10 (API level 29) or later on devices and emulators with the ABI `arm64-v8a`, `armeabi-v7a` or `x86_64`, and, when the package contains browser modules as the `package-distribution` requirement "Browser modules of the pinned build" describes, the current desktop versions of Chrome, Safari and Firefox with WebGPU or WebGL2. A package without browser modules SHALL NOT support web. With a hosted pin, as the `package-distribution` requirement "Native libraries from the pinned release" defines it, the system SHALL support Android only on the ABIs of the hosted build's Android presets, and only macOS and iOS when the hosted pin states no Android archives. The same Dart API SHALL work on every supported platform without platform-specific calls from the application.
+The system SHALL support macOS 14.3 or later on arm64, iOS 15.0 or later on arm64 devices, the iOS simulator on arm64 Macs, Android 10 (API level 29) or later on devices and emulators with the ABI `arm64-v8a`, `armeabi-v7a` or `x86_64`, and, when the package contains browser modules as the `package-distribution` requirement "Browser modules of the pinned build" describes, the current desktop versions of Chrome, Safari and Firefox with WebGPU or WebGL2. A package without browser modules SHALL NOT support web. With a hosted pin, as the `package-distribution` requirement "Native libraries from the pinned build" defines it, the system SHALL support Android only on the ABIs of the hosted build's Android presets. The same Dart API SHALL work on every supported platform without platform-specific calls from the application.
 
 #### Scenario: Example runs on each platform
 - **WHEN** the test harness is built and run on macOS, on an iPhone, on the iOS simulator, on an Android device, on an arm64 Android emulator and on an x86_64 Android emulator, using the same Dart code
@@ -173,7 +173,7 @@ The system SHALL support macOS 14.3 or later on arm64, iOS 15.0 or later on arm6
 - **THEN** the app starts, Dart resolves every native function of the plugin, and the map appears
 
 #### Scenario: Hosted pin on Android
-- **WHEN** an application that depends on `mapigrade` with a hosted pin that states Android archives is built in release mode and installed on the reference Android device
+- **WHEN** an application that depends on `mapigrade` with a hosted pin is built in release mode and installed on the reference Android device
 - **THEN** the app starts, Dart resolves every native function of the plugin, and the map appears with a style and tiles loaded over HTTPS
 
 #### Scenario: Test harness in a browser
@@ -575,3 +575,18 @@ On macOS, the system SHALL NOT crash the application when a map sleeps, stops ke
 #### Scenario: No registrations accumulate
 - **WHEN** on macOS a map has slept and woken 100 times, and Flutter has finished its reads
 - **THEN** the map has as many texture registrations as after its creation, and none after Dart disposes it
+
+### Requirement: Events don't wait for Dart
+On macOS, iOS and Android, sending an event of a map to Dart SHALL NOT wait for Dart code to run, for the Dart garbage collector, or for an isolate to start. The calls that Dart makes on the platform thread to choose a frame for display and to dispose a map SHALL NOT wait for a thread that sends an event. Events SHALL reach Dart in the order in which the system sent them.
+
+#### Scenario: Frame choice while background isolates run Dart code
+- **WHEN** on Android, background isolates of the application run Dart code that allocates without pause, while the map renders on every Flutter frame and Dart chooses a frame in every build
+- **THEN** no frame choice waits for a thread that sends an event, and the map keeps displaying new frames
+
+#### Scenario: Dispose while events are sent
+- **WHEN** Dart disposes a map while the map's threads send events
+- **THEN** dispose doesn't wait for Dart code, the garbage collector or an isolate start, and no event of the map reaches Dart after dispose returns
+
+#### Scenario: Frame choice on Android sends no event
+- **WHEN** on Android, Dart chooses a finished frame for display
+- **THEN** the system sends no event for the choice, and Dart reports the chosen frame's camera, as requirement "Camera of each displayed frame" specifies, from the frame that the choice returns

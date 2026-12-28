@@ -26,7 +26,7 @@ Defines how `MapigradeMap` turns touch, trackpad, mouse and keyboard input into 
 - **THEN** after the drag the coordinate that was under the finger when it went down is under the finger, within 1 logical pixel
 
 ### Requirement: Touch gestures
-With every part of the gesture options on, touch input SHALL pan the map with one or two fingers, zoom with a pinch, turn the bearing with a twist, change the pitch with two fingers moving up or down together, zoom in by one level with a double tap, and zoom out by one level with a two-finger tap. A release while panning, zooming, turning or tilting fast enough SHALL glide on. The glide SHALL decay as the platform's scroll views do: on iOS, macOS and web by friction with a half-life of 346 ms, and on Android by the FFI's curve model with Android's fling defaults. A bearing within 7 degrees of north when a gesture ends SHALL snap to north. While the snap to north is on, a twist SHALL turn the bearing by less than the angle of the fingers when the bearing is within 12 degrees of north, and without a jump where this resistance begins and ends.
+With every part of the gesture options on, touch input SHALL pan the map with one or two fingers, zoom with a pinch, turn the bearing with a twist, change the pitch with two fingers moving up or down together, zoom in by one level with a double tap, and zoom out by one level with a two-finger tap. A release while panning, zooming, turning or tilting fast enough SHALL glide on. The glide SHALL decay as the requirement "Glide decay" describes. A bearing within 7 degrees of north when a gesture ends SHALL snap to north. While the snap to north is on, a twist SHALL turn the bearing by less than the angle of the fingers when the bearing is within 12 degrees of north, and without a jump where this resistance begins and ends.
 
 #### Scenario: Pitch with two fingers
 - **WHEN** the user moves two fingers up together on the map
@@ -134,3 +134,18 @@ On web, `MapigradeMap` SHALL take the input that the browser reports to Flutter:
 #### Scenario: Keyboard in a browser
 - **WHEN** in a browser the user clicks the map and presses the right arrow key
 - **THEN** the map pans by 100 logical pixels
+
+### Requirement: Glide decay
+On iOS and macOS a glide SHALL decay by friction with a half-life of 346 ms, as the platform's scroll views do. On Android and on web a glide SHALL decay as the FFI's default does. A pan released slower than 200 logical pixels per second SHALL NOT glide.
+
+#### Scenario: Glide on iOS
+- **WHEN** on iOS a pan is released at 1,000 logical pixels per second
+- **THEN** the map glides on between 450 and 520 logical pixels before it stops
+
+#### Scenario: Glide on Android
+- **WHEN** on Android a pan is released at 1,000 logical pixels per second
+- **THEN** the map glides on between 180 and 220 logical pixels before it stops
+
+#### Scenario: Slow release
+- **WHEN** a pan is released at 150 logical pixels per second
+- **THEN** the map stops where the finger lifted

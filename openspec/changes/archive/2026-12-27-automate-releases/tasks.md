@@ -37,7 +37,7 @@
 
 ## 8. End-to-end check
 
-- [ ] 8.1 The maintainer makes the next release with `scripts/release.sh prepare` and `scripts/release.sh publish`. Verify that pub.dev lists both packages at the new version with Android, iOS, macOS and web, that the tag `v<version>` is on the merged release commit, and that `deploy-demo.yml` ran for the tag.
+- [x] 8.1 The maintainer makes the next release with `scripts/release.sh prepare` and `scripts/release.sh publish`. Verify that pub.dev lists both packages at the new version with Android, iOS, macOS and web, that the tag `v<version>` is on the merged release commit, and that `deploy-demo.yml` ran for the tag. Done with 1.0.6 on 2026-12-26: pub.dev lists both packages at 1.0.6 with all four platforms, `v1.0.6` is on the merged release commit c508136, and `publish.yml` and `deploy-demo.yml` succeeded for the tag.
 
 ## Workflow follow-up
 

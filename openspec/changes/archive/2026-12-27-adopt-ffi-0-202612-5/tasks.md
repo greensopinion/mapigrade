@@ -63,7 +63,7 @@
 
 - [x] 10.1 Run `flutter analyze` and `flutter test` for all packages, `flutter pub publish --dry-run` for both, and `openspec validate adopt-ffi-0-202612-5 --strict`; verify that all pass. If `--strict` rejects only the length of requirements, ask the user whether to accept the run without it
 - [x] 10.2 Run `scripts/consumer_build.sh`, and build the example for iOS in release mode from a clean clone of the branch; verify that both succeed and that the app starts on the iPhone 13
-- [ ] 10.3 Ask the user before pushing and opening a pull request; verify that every CI workflow passes
+- [x] 10.3 Ask the user before pushing and opening a pull request; verify that every CI workflow passes. PR #118 passed all 16 checks and was merged.
 - [ ] 10.4 Ask the user before a run of the device tests on the cloud devices; verify that they pass, or record that the user skipped the run
 
 ## Workflow follow-up

@@ -128,7 +128,7 @@ The demo SHALL play a flyover when the flyover screen has loaded its style and i
 
 #### Scenario: Deterministic camera
 - **WHEN** the flyover's camera is computed twice for the same viewport size at the same time since the start
-- **THEN** both computations give the same center, center altitude, zoom, bearing, pitch and padding
+- **THEN** both computations give the same center, center altitude, zoom, bearing, pitch and focus
 
 #### Scenario: Stage order
 - **WHEN** the flyover plays to the end
